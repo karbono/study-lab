@@ -3,7 +3,7 @@
 window.StudyMachines = (ctx, hub) => {
   const { el, btn, box, row, p, info, detail, select, input, t, copyBox } = ctx;
   const { pill, CAPS, many } = hub;
-  const ui = { list: null, key: "", command: "", bundled: false, add: "", form: {}, found: null, busy: "", note: "", bad: false, pve: null };
+  const ui = { list: null, key: "", command: "", bundled: false, add: "", form: {}, found: null, busy: "", note: "", bad: false, pve: null, plan: [], cat: null, open: new Set() };
 
   // The included machine arrives with an English name.
   const named = m => m.source === "lab" && m.name === "Practice machine" ? t("Practice machine", "Máquina de prácticas") : m.name;
@@ -17,9 +17,16 @@ window.StudyMachines = (ctx, hub) => {
     unknown: () => t("That machine is no longer in the list.", "Esa máquina ya no está en la lista."),
     full: () => t("There are too many machines. Remove one first.", "Hay demasiadas máquinas. Quita una antes."),
     reset: () => t("It could not go back to the clean state.", "No se pudo volver al estado limpio."),
-    line: () => t("That is not the line the script printed. Copy it whole.", "Esa no es la línea que ha escrito el script. Cópiala entera."),
+    line: () => t("A line of the current script is needed. Run vm/proxmox.sh again and paste all of it.", "Hace falta una línea del script actual. Vuelve a ejecutar vm/proxmox.sh y pégala entera."),
     denied: () => t("Proxmox does not give Study Lab permission. Run the script again and paste the new line.", "Proxmox no da permiso a Study Lab. Vuelve a ejecutar el script y pega la línea nueva."),
-    template: () => t("The template is not there. Run the script again and paste the new line.", "No está la plantilla. Vuelve a ejecutar el script y pega la línea nueva."),
+    cpu: () => t("That system needs a newer processor. Choose version 9, Debian or Ubuntu.", "Ese sistema necesita un procesador más nuevo. Elige la versión 9, Debian o Ubuntu."),
+    image: () => t("That system could not be downloaded. Check the address and that Study Lab reaches the internet.", "No se ha podido descargar ese sistema. Revisa la dirección y que Study Lab salga a internet."),
+    software: () => t("Something in the software is not valid. Check the names of the packages.", "Hay algo en el software que no vale. Revisa los nombres de los paquetes."),
+    install: () => t("It could not be installed. The machine says:", "No se ha podido instalar. La máquina dice:"),
+    off: () => t("This server is set not to run anything on other machines (STUDY_ENABLE_CHECKS=0).", "Este servidor está configurado para no ejecutar nada en otras máquinas (STUDY_ENABLE_CHECKS=0)."),
+    rival: () => t("Nginx and Apache want the same port. Choose one.", "Nginx y Apache quieren el mismo puerto. Elige uno."),
+    noroot: () => t("Study Lab is not an administrator of that machine, so it cannot install anything.", "Study Lab no es administrador de esa máquina, así que no puede instalar nada."),
+    nosystemd: () => t("That needs a virtual machine: this one has no services.", "Eso necesita una máquina virtual: esta no tiene servicios."),
     failed: () => t("Proxmox could not do it. The reason is in its list of tasks.", "Proxmox no ha podido hacerlo. El motivo está en su lista de tareas."),
     silent: () => t("The machine did not give an address in time. Check that your network has DHCP.", "La máquina no ha dado una dirección a tiempo. Comprueba que tu red tiene DHCP."),
     tools: () => t("The machine could not install its tools. Check that it reaches the internet, delete it and create it again.", "La máquina no ha podido instalar sus herramientas. Comprueba que sale a internet, bórrala y créala otra vez."),
@@ -34,7 +41,7 @@ window.StudyMachines = (ctx, hub) => {
   }
   async function load() {
     const j = await api();
-    Object.assign(ui, { list: j.machines, key: j.key, command: j.command, bundled: j.bundled, pve: j.proxmox || null });
+    Object.assign(ui, { list: j.machines, key: j.key, command: j.command, bundled: j.bundled, plan: j.plan || [], cat: j.catalogue, pve: j.proxmox ? { ...j.proxmox, isos: ui.pve?.isos } : null });
   }
   const here = () => ctx.page() === "target";
   const paint = () => { if (here()) ctx.refresh(); };
@@ -58,7 +65,8 @@ window.StudyMachines = (ctx, hub) => {
 
   // ---- machines on the learner's Proxmox ----
   const STEPS = {
-    "": () => t("Starting…", "Empezando…"), clone: () => t("Copying the template…", "Copiando la plantilla…"), configure: () => t("Configuring it…", "Configurándola…"), start: () => t("Starting it…", "Encendiéndola…"),
+    "": () => t("Starting…", "Empezando…"), download: () => t("Downloading the system…", "Descargando el sistema…"), make: () => t("Making the machine…", "Creando la máquina…"),
+    install: () => t("Installing the system by itself. It takes 10 to 20 minutes…", "Instalando el sistema solo. Tarda entre 10 y 20 minutos…"), software: () => t("Installing", "Instalando"), start: () => t("Starting it…", "Encendiéndola…"),
     connect: () => t("Waiting for it to answer…", "Esperando a que responda…"), tools: () => t("Installing the tools…", "Instalando las herramientas…"), snapshot: () => t("Saving its clean state…", "Guardando su estado limpio…"),
     stop: () => t("Switching it off…", "Apagándola…"), clean: () => t("Going back to the clean state…", "Volviendo al estado limpio…"), delete: () => t("Deleting it…", "Borrándola…"),
   };
@@ -80,7 +88,7 @@ window.StudyMachines = (ctx, hub) => {
   async function pve(body) {
     if (ui.busy) return;
     Object.assign(ui, { busy: "pve", pveNote: "", pveAbout: body.vm || 0 });
-    try { ui.pve = await api(body, "/api/proxmox"); } catch (e) { ui.pveNote = pveError(e.message); }
+    try { ui.pve = { isos: /connect$/.test(body.action) ? undefined : ui.pve?.isos, ...await api(body, "/api/proxmox") }; } catch (e) { ui.pveNote = pveError(e.message); }
     ui.busy = "";
     if (body.action === "connect" && !ui.pveNote) ui.form.line = "";
     paint();
@@ -88,9 +96,11 @@ window.StudyMachines = (ctx, hub) => {
   const pveBusy = () => !!ui.busy || ui.pve?.job?.state === "running";
   // State of the last job, next to the machine it is about.
   function jobNote(vm) {
-    const j = ui.pve?.job || {}, mine = j.state && (vm ? j.vm === vm : !j.vm || !ui.pve.vms?.some(v => v.id === j.vm));
+    const j = ui.pve?.job || {}, mine = j.state && !(j.machine && !j.vm) && (vm ? j.vm === vm : !j.vm || !ui.pve.vms?.some(v => v.id === j.vm));
     const running = mine && j.state === "running", bad = mine && j.state === "failed", refused = ui.pveNote && (vm || 0) === (ui.pveAbout || 0);
-    const x = el("p", "machine-note" + (running ? " working" : bad ? " bad" : ""), running ? STEPS[j.step || ""]() : bad ? pveError(j.error) : refused ? ui.pveNote : "");
+    const step = () => (STEPS[j.step] || STEPS[""])() + (j.item ? " " + j.item : "") + (j.step === "software" ? "…" : "");
+    const x = el("p", "machine-note" + (running ? " working" : bad ? " bad" : ""), running ? step() : bad ? pveError(j.error) : refused ? ui.pveNote : "");
+    if (bad && j.detail) x.append(el("code", "wide-code", j.detail));
     if (refused) x.classList.add("bad");
     x.setAttribute("role", "status");
     return x;
@@ -105,7 +115,125 @@ window.StudyMachines = (ctx, hub) => {
   }, false, { disabled: pveBusy() });
   // A VM that is being made, or that could not be finished, has no machine yet.
   const vmCard = v => box(el("div", "row", el("h3", "grow", v.name), pill(v.state === "gone" ? t("No longer in Proxmox", "Ya no está en Proxmox") : ui.pve.job?.state === "running" && ui.pve.job.vm === v.id ? t("In progress", "En marcha") : t("Unfinished", "Sin terminar"), "warn")),
-    info("Proxmox · " + ui.pve.node + " · " + v.id), row(vmDelete(v)), jobNote(v.id));
+    info("Proxmox · " + ui.pve.node + " · " + v.id), v.manual && !pveBusy() ? byHand(v) : null, row(vmDelete(v)), jobNote(v.id));
+  // An installer that asks: the learner answers in the console of Proxmox.
+  function byHand(v) {
+    const go = el("a", "btn", t("Open its console", "Abrir su consola"));
+    Object.assign(go, { href: v.console, target: "_blank", rel: "noopener noreferrer" });
+    return el("div", "stack", p(t("Install the system in its console. When it is ready, paste this in it and press Connect:", "Instala el sistema en su consola. Cuando esté listo, pega esto dentro y pulsa Conectar:")), copyBox(ui.command),
+      info(t("If its address does not appear, install the package qemu-guest-agent in it. Windows and others without these commands can be used, but Study Lab does not check exercises there.", "Si no aparece su dirección, instala dentro el paquete qemu-guest-agent. Windows y otros sin estos comandos sirven para practicar, pero Study Lab no corrige ejercicios ahí.")),
+      row(go, btn(t("Connect", "Conectar"), () => pve({ action: "start", vm: v.id }), true)));
+  }
+
+  // ---- what a machine will be: system, software and size ----
+  const GROUP = { containers: () => t("Containers", "Contenedores"), web: () => t("Web", "Web"), data: () => t("Data", "Datos"), automation: () => t("Automation", "Automatización"), code: () => t("Programming", "Programación"),
+    network: () => t("Network", "Red"), watch: () => t("Monitoring", "Monitorización"), apps: () => t("Applications", "Aplicaciones") };
+  const blank = bare => ({ software: new Set(bare ? [] : hub.env()?.suggest || []), packages: "", image: "", port: "", own: "", system: "almalinux-10", memory: "", cores: "2", disk: "16", url: "" });
+  const picks = {};
+  const pickOf = k => picks[k] ||= blank();
+  const nameOf = id => ui.cat.software.find(x => x.id === id)?.name || id;
+  function labelled(text, x) {
+    const l = el("label", "", text);
+    l.htmlFor = x.id;
+    return el("div", "create-field", l, x);
+  }
+  function text(f, key, id, label, holder, area) {
+    const x = input(holder, f[key], !!area, { id, ...(area ? {} : { type: "text" }) });
+    x.autocomplete = "off"; x.spellcheck = false; x.autocapitalize = "off";
+    x.oninput = () => { f[key] = x.value; f.changed?.(); };
+    return labelled(label, x);
+  }
+  function choose(f, label, options, key) {
+    const x = select(label, options, f[key], v => { f[key] = v; paint(); });
+    return el("div", "create-field", el("label", "", label), x);
+  }
+  const fold = (key, label, ...rest) => {
+    const x = detail(label, ...rest);
+    x.open = ui.open.has(key);
+    x.ontoggle = () => { ui.open[x.open ? "add" : "delete"](key); };
+    return x;
+  };
+  function softwarePicker(key, services = true, have = []) {
+    const f = pickOf(key), suggest = hub.env()?.suggest || [], able = ui.cat.software.filter(x => (services || !x.systemd) && !have.includes(x.id));
+    const chip = x => {
+      const b = el("button", "fchip" + (f.software.has(x.id) ? " on" : ""), x.name);
+      b.type = "button";
+      b.dataset.software = x.id;
+      b.setAttribute("aria-pressed", String(f.software.has(x.id)));
+      b.onclick = () => { f.software[f.software.has(x.id) ? "delete" : "add"](x.id); if (x.rival) f.software.delete(x.rival); paint(); };
+      return b;
+    };
+    const mine = able.filter(x => suggest.includes(x.id)), chosen = able.filter(x => f.software.has(x.id) && !suggest.includes(x.id));
+    return el("div", "stack", mine.length ? el("div", "stack tight", info(t("This course uses:", "Este curso usa:")), el("div", "chip-row", mine.map(chip))) : null,
+      chosen.length ? el("div", "chip-row", chosen.map(chip)) : null,
+      fold(key + ":all", t("Choose software", "Elegir software") + " · " + able.length, ui.cat.groups.map(g => [g, able.filter(x => x.group === g)]).filter(([, rows]) => rows.length)
+        .map(([g, rows]) => el("div", "stack tight", el("strong", "small", GROUP[g]?.() || g), el("div", "chip-row", rows.map(chip))))),
+      fold(key + ":more", t("Something that is not in the list", "Algo que no está en la lista"),
+        text(f, "packages", key + "-packages", t("Packages of the system", "Paquetes del sistema"), "htop jq"),
+        services ? el("div", "create-grid", text(f, "image", key + "-image", t("Container image", "Imagen de contenedor"), "nginx:latest"), text(f, "port", key + "-port", t("Port to open it", "Puerto para abrirla"), "80")) : null,
+        text(f, "own", key + "-own", t("Your own installation script. It runs as administrator.", "Tu propio script de instalación. Se ejecuta como administrador."), "curl -fsSL https://… | sh", true)));
+  }
+  const bodyOf = f => ({ software: [...f.software], packages: f.packages.trim(), image: f.image.trim(), port: +f.port || 0, own: f.own });
+  const quote = x => /^[\w.:/+-]+$/.test(x) ? x : "'" + x.replace(/'/g, "'\\''") + "'";
+  // The same order, for the terminal.
+  function command(where, name, f) {
+    const iso = f.system.startsWith("iso|") ? f.system.split("/").pop() : "", b = bodyOf(iso && !ui.pve?.isos?.find(x => "iso|" + x.id === f.system)?.alone ? blank(true) : f);
+    return [b.own.trim() ? "cat script.sh | ./study" : "./study", where === "install" ? "install" : "create", quote(name || "lab1"), where === "vm" ? "--on vagrant" : "",
+      where === "install" ? "" : iso ? "--iso " + quote(iso) : "--system " + quote(f.system === "url" ? f.url || "https://…" : f.system), b.software.length ? "--software " + b.software.join(",") : "", b.packages ? "--packages " + quote(b.packages) : "",
+      b.image ? "--image " + quote(b.image) + (b.port ? " --port " + b.port : "") : "", where !== "install" && f.memory ? "--memory " + f.memory : "", where !== "install" && f.cores !== "2" ? "--cores " + f.cores : "",
+      where === "proxmox" && f.disk !== "16" ? "--disk " + f.disk : "", b.own.trim() ? "--script -" : ""].filter(Boolean).join(" ");
+  }
+  function composer(where, extra) {
+    const f = pickOf(where), pveHere = where === "proxmox", GB = n => t((n / 1024).toString(), (n / 1024).toString().replace(".", ",")) + " GB";
+    f.name ??= "lab" + (ui.list.length + ui.plan.length + 1);
+    const need = Math.max(1536, ...[...f.software].map(x => ui.cat.software.find(y => y.id === x)?.memory || 0));
+    const systems = [...ui.cat.systems.filter(x => !pveHere || x.needs <= (ui.pve.cpu || 3)).map(x => [x.id, x.name]),
+      ...(pveHere ? (ui.pve.isos || []).map(x => ["iso|" + x.id, t("Your ISO: ", "Tu ISO: ") + x.name]) : []), ...(pveHere ? [["url", t("Another image, by its address", "Otra imagen, por su dirección")]] : [])];
+    const iso = f.system.startsWith("iso|") && ui.pve?.isos?.find(x => "iso|" + x.id === f.system);
+    const line = el("div", "stack"), show = () => line.replaceChildren(copyBox(command(where, f.name.trim(), f)));
+    f.changed = show;
+    show();
+    return [el("div", "create-grid", text(f, "name", where + "-name", t("Name", "Nombre"), "lab1"), choose(f, t("System", "Sistema"), systems, "system")),
+      f.system === "url" ? text(f, "url", where + "-url", t("Address of a cloud image (qcow2)", "Dirección de una imagen cloud (qcow2)"), "https://…/system.qcow2") : null,
+      iso ? info(iso.alone ? t("It installs by itself, without questions. It takes 10 to 20 minutes.", "Se instala solo, sin preguntas. Tarda entre 10 y 20 minutos.") : t("This installer asks questions: you answer them in the console of Proxmox and then you connect it.", "Este instalador hace preguntas: las respondes en la consola de Proxmox y luego la conectas.")) : null,
+      iso && !iso.alone ? null : el("h4", "", t("Software", "Software")), iso && !iso.alone ? null : softwarePicker(where),
+      el("div", "create-grid", choose(f, t("Memory", "Memoria"), [["", t("Recommended: ", "Recomendada: ") + GB(need)], ...[2048, 4096, 8192, 16384].map(n => [String(n), GB(n)])], "memory"),
+        choose(f, t("Processors", "Procesadores"), ["1", "2", "4", "8"].map(n => [n, n]), "cores"), pveHere ? choose(f, t("Disk", "Disco"), ["16", "32", "64", "128"].map(n => [n, n + " GB"]), "disk") : null),
+      // Read when it is sent: writing in a field does not paint the page again.
+      ...extra(f, () => ({ ...(iso && !iso.alone ? {} : bodyOf(f)), name: f.name.trim(), system: iso ? iso.id : f.system === "url" ? f.url.trim() : f.system, memory: +f.memory || 0, cores: +f.cores, disk: +f.disk })),
+      fold(where + ":line", t("The same from the terminal", "Lo mismo desde la terminal"), info(t("In the folder of Study Lab. In Windows, .\\study.cmd instead of ./study.", "En la carpeta de Study Lab. En Windows, .\\study.cmd en vez de ./study.")), line)];
+  }
+  // More software on a machine that is already connected.
+  function installPanel(m, vm) {
+    if (!m.seen || !m.caps.includes("root") || !ui.cat) return null;
+    const key = "m-" + m.id, f = pickOf(key), j = ui.pve?.job || {}, mine = j.machine === m.id && !m.vm;
+    f.keep ??= false;
+    for (const x of ui.cat.software) if (x.systemd && !m.caps.includes("systemd") || m.software?.some(y => y.id === x.id)) f.software.delete(x.id);
+    const line = el("div", "stack"), show = () => line.replaceChildren(copyBox(command("install", m.name, f)));
+    f.changed = show;
+    show();
+    const keep = el("input", "");
+    Object.assign(keep, { type: "checkbox", checked: f.keep, onchange: () => { f.keep = keep.checked; } });
+    const note = el("p", "machine-note" + (mine && j.state === "running" ? " working" : mine && j.state === "failed" ? " bad" : ""), mine ? j.state === "running" ? t("Installing ", "Instalando ") + (j.item || "") + "…" : j.state === "failed" ? pveError(j.error) : t("Installed.", "Instalado.") : "");
+    if (mine && j.state === "failed" && j.detail) note.append(el("code", "wide-code", j.detail));
+    note.setAttribute("role", "status");
+    return fold(key, t("Install software", "Instalar software"), softwarePicker(key, m.caps.includes("systemd"), (m.software || []).map(x => x.id)),
+      vm ? el("label", "", keep, " " + t("Keep it when I go back to clean, together with everything done on it until now.", "Conservarlo al dejarla limpia, junto con todo lo que hayas hecho en ella hasta ahora.")) : null,
+      m.source === "lab" ? info(t("This machine loses it when you go back to clean.", "Esta máquina lo pierde al dejarla limpia.")) : null,
+      row(btn(t("Install", "Instalar"), () => { ui.open.delete(key + ":all"); pve({ ...bodyOf(f), action: "install", id: m.id, keep: f.keep }); }, true, { disabled: pveBusy() })), note,
+      fold(key + ":line", t("The same from the terminal", "Lo mismo desde la terminal"), line));
+  }
+  // What was installed, with the address and the password of what is used from the browser.
+  function installed(m) {
+    const rows = m.software || [];
+    if (!rows.length) return null;
+    const NOTE = { new: t("the first visit creates your user", "la primera visita crea tu usuario"), secret: t("the first key is in: docker logs jenkins", "la primera clave está en: docker logs jenkins"), slow: t("it takes a few minutes to start", "tarda unos minutos en arrancar") };
+    return el("div", "stack tight", el("div", "chip-row", rows.map(x => pill(x.name))), rows.filter(x => x.port && ![27017, 5000].includes(x.port)).map(x => {
+      const a = el("a", "", x.name + " · " + m.host + ":" + x.port);
+      Object.assign(a, { href: `http://${m.host.includes(":") ? "[" + m.host + "]" : m.host}:${x.port}`, target: "_blank", rel: "noopener noreferrer" });
+      return el("div", "small", a, x.password ? el("span", "muted", " · " + x.user + " / ") : null, x.password ? el("code", "", x.password) : null, NOTE[x.note] ? el("span", "muted", " · " + NOTE[x.note]) : null);
+    }));
+  }
   function proxmoxForm() {
     const f = ui.form, x = ui.pve;
     if (!x?.connected) {
@@ -113,20 +241,15 @@ window.StudyMachines = (ctx, hub) => {
       line.autocomplete = "off"; line.spellcheck = false;
       line.oninput = () => { f.line = line.value; };
       return box(el("h3", "", WAYS[2][1]()), p(t("Copy the file vm/proxmox.sh to your Proxmox and run it there as root, once:", "Copia el fichero vm/proxmox.sh a tu Proxmox y ejecútalo allí como root, una sola vez:")), copyBox("bash proxmox.sh"),
-        info(t("It leaves an official AlmaLinux template and a user that can only touch the machines of Study Lab. At the end it prints one line.", "Deja una plantilla oficial de AlmaLinux y un usuario que solo puede tocar las máquinas de Study Lab. Al final escribe una línea.")),
+        info(t("It makes no machine: it creates a user that can only touch the ones of Study Lab. At the end it prints one line.", "No crea ninguna máquina: prepara un usuario que solo puede tocar las de Study Lab. Al final escribe una línea.")),
         line, row(btn(t("Connect Proxmox", "Conectar Proxmox"), () => pve({ action: "connect", line: f.line || "" }), true, { id: "pve-connect", disabled: !!ui.busy })), jobNote(0));
     }
-    const name = input("lab1", f.vmName ?? "lab" + (x.vms.length + 1), false, { id: "pve-name", type: "text" });
-    name.setAttribute("aria-label", t("Name", "Nombre"));
-    name.oninput = () => { f.vmName = name.value; };
-    const label = el("label", "", t("Name", "Nombre"));
-    label.htmlFor = "pve-name";
-    const size = select(t("Memory", "Memoria"), [["1536", "1,5 GB"], ["2048", "2 GB"], ["4096", "4 GB"]].map(([k, v]) => [k, t(v.replace(",", "."), v)]), f.memory || "1536", v => { f.memory = v; });
+    if (x.isos === undefined && !x.error) { x.isos = []; api({ action: "isos" }, "/api/proxmox").then(j => { ui.pve.isos = j.isos; if (j.isos.length) paint(); }, () => { x.isos = undefined; }); }
+    if (x.error === "line") return box(el("h3", "", WAYS[2][1]()), p(pveError("line")), row(btn(t("Paste a new line", "Pegar una línea nueva"), () => { ui.pve.connected = false; paint(); }, true)));
     return box(el("h3", "", t("New virtual machine", "Máquina virtual nueva")), x.error ? el("p", "machine-note bad", pveError(x.error)) : null,
-      el("div", "create-grid", el("div", "create-field", label, name), el("div", "create-field", el("label", "", t("Memory", "Memoria")), size)),
-      info(t("AlmaLinux with a second empty disk of 5 GB. It takes about five minutes and you can close this page.", "AlmaLinux con un segundo disco vacío de 5 GB. Tarda unos cinco minutos y puedes cerrar esta página.")),
-      row(btn(t("Create it", "Crearla"), () => { const n = name.value.trim(); delete f.vmName; pve({ action: "create", name: n, memory: +(f.memory || 1536), cores: 1 }); }, true, { id: "pve-create", disabled: pveBusy() || x.vms.length >= x.max }),
-        x.vms.length ? null : btn(t("Disconnect Proxmox", "Desconectar Proxmox"), () => pve({ action: "disconnect" }), false, { disabled: pveBusy() })), jobNote(0));
+      ...composer("proxmox", (f, body) => [info(t("With a second empty disk of 5 GB. It takes from one to several minutes and you can close this page.", "Con un segundo disco vacío de 5 GB. Tarda entre uno y varios minutos y puedes cerrar esta página.")),
+        row(btn(t("Create it", "Crearla"), () => { pve({ ...body(), action: "create" }).then(() => { if (!ui.pveNote) { delete f.name; paint(); } }); }, true, { id: "pve-create", disabled: pveBusy() || x.vms.length >= x.max }),
+          x.vms.length ? null : btn(t("Disconnect Proxmox", "Desconectar Proxmox"), () => pve({ action: "disconnect" }), false, { disabled: pveBusy() })), jobNote(0)]));
   }
 
   function machineCard(m) {
@@ -137,6 +260,7 @@ window.StudyMachines = (ctx, hub) => {
     const card = box(el("div", "row", el("h3", "grow", named(m)), pill(vm?.state === "stopped" ? t("Switched off", "Apagada") : m.seen ? used ? t("In use", "En uso") : t("Connected", "Conectada") : t("Not connected", "Sin conectar"), m.seen && vm?.state !== "stopped" ? "ok" : "warn")),
       info([m.os, m.user + "@" + m.host + (m.port === 22 ? "" : ":" + m.port)].filter(Boolean).join(" · ")),
       m.caps.length ? el("div", "chip-row", m.caps.map(c => pill(CAPS[c]()))) : null,
+      installed(m),
       m.seen && !m.caps.includes("root") ? info(t("Without administrator rights: exercises about users, services or disks stay on paper.", "Sin permisos de administrador: los ejercicios de usuarios, servicios o discos se quedan en papel.")) : null,
       row(m.seen && !used && on ? btn(t("Use it in this course", "Usarla en este curso"), use, true, { disabled: off }) : null,
         on ? btn(t("Test", "Probar"), () => act("test:" + m.id, t("Connecting…", "Conectando…"), async () => { await api({ action: "test", id: m.id }); return t("It works.", "Funciona."); }), !m.seen, { disabled: off }) : null,
@@ -146,6 +270,7 @@ window.StudyMachines = (ctx, hub) => {
             act("reset:" + m.id, t("Cleaning…", "Limpiando…"), async () => { await api({ action: "reset", id: m.id, confirm: m.id }); return t("Clean and ready.", "Limpia y lista."); });
         }, false, { disabled: off }) : null),
       status(mine || ui.last === m.id), vm ? jobNote(vm.id) : null,
+      installPanel(m, vm),
       detail(t("How to enter", "Cómo entrar"), info(t("Run this in a terminal of your computer, in the folder of Study Lab.", "Ejecútalo en un terminal de tu ordenador, en la carpeta de Study Lab.")), copyBox(enter(m)),
         info(t("Identity: ", "Identidad: ") + m.fingerprint),
         vm ? vmDelete(vm) : btn(t("Remove from the list", "Quitar de la lista"), () => {
@@ -160,10 +285,11 @@ window.StudyMachines = (ctx, hub) => {
 
   const WAYS = [
     ["lab", () => t("The one from Study Lab", "La de Study Lab"), () => t("A disposable Linux next to the app. One command and it connects by itself.", "Un Linux desechable junto a la app. Una orden y se conecta sola.")],
-    ["vm", () => t("Virtual machines", "Máquinas virtuales"), () => t("Complete ones, with disks, services and reboots, on your computer.", "Completas, con discos, servicios y reinicios, en tu ordenador.")],
-    ["proxmox", () => t("On my Proxmox", "En mi Proxmox"), () => t("Created, started and cleaned from here, without opening Proxmox.", "Se crean, se encienden y se limpian desde aquí, sin abrir Proxmox.")],
+    ["vm", () => t("Virtual machines", "Máquinas virtuales"), () => t("On this computer, with VirtualBox, VMware, Parallels or libvirt.", "En este ordenador, con VirtualBox, VMware, Parallels o libvirt.")],
+    ["proxmox", () => t("On my Proxmox", "En mi Proxmox"), () => t("From an official image or from your own ISO, without opening Proxmox.", "Desde una imagen oficial o desde tu propia ISO, sin abrir Proxmox.")],
     ["own", () => t("One I already have", "Una que ya tengo"), () => t("Any Linux with SSH: a VM, a mini PC, a cloud server.", "Cualquier Linux con SSH: una VM, un mini PC, un servidor en la nube.")],
   ];
+  let again = null;
   function addPanel() {
     const tiles = el("div", "tiles ways", WAYS.map(([k, title, text]) => {
       const b = el("button", "tile compact" + (ui.add === k ? " chosen" : ""), el("span", "tile-title", title()), el("span", "tile-text", text()));
@@ -173,7 +299,7 @@ window.StudyMachines = (ctx, hub) => {
       b.onclick = () => { Object.assign(ui, { add: ui.add === k ? "" : k, found: null, note: "", bad: false }); paint(); };
       return b;
     }));
-    const again = btn(t("I have run it. Look for it", "Ya la he ejecutado. Buscarla"), () => act("look", t("Looking…", "Buscando…"), async () => {
+    again = () => btn(t("I have run it. Look for it", "Ya la he ejecutado. Buscarla"), () => act("look", t("Looking…", "Buscando…"), async () => {
       const before = ui.list.filter(m => m.seen).length;
       await load();
       if (ui.list.filter(m => m.seen).length <= before) throw Error(t("it is not there yet. Wait a moment and try again.", "todavía no aparece. Espera un momento y vuelve a probar."));
@@ -182,12 +308,20 @@ window.StudyMachines = (ctx, hub) => {
     }), true, { disabled: !!ui.busy, id: "look-again" });
     const body = { "": () => null,
       lab: () => box(el("h3", "", WAYS[0][1]()), p(t("In the folder of Study Lab:", "En la carpeta de Study Lab:")), copyBox("echo COMPOSE_PROFILES=lab >> .env\ndocker compose up -d --build"),
-        info(t("It has files, users, permissions, network and web. For services, disks or SELinux you need a virtual machine.", "Tiene ficheros, usuarios, permisos, red y web. Para servicios, discos o SELinux hace falta una máquina virtual.")), row(again), status(true)),
-      vm: () => box(el("h3", "", WAYS[1][1]()), p(t("Install Vagrant and VirtualBox. Then, in the folder of Study Lab:", "Instala Vagrant y VirtualBox. Después, en la carpeta de Study Lab:")), copyBox("cd vm\nvagrant up\nvagrant snapshot save clean"),
-        p(t("It creates the machine, connects it here and saves its clean state. To go back to it:", "Crea la máquina, la conecta aquí y guarda su estado limpio. Para volver a él:")), copyBox("vagrant snapshot restore clean --no-provision"),
-        info(t("The first time it downloads the system, so it takes several minutes. There are more options in vm/README.md.", "La primera vez descarga el sistema y tarda varios minutos. Hay más opciones en vm/README.md.")), row(again), status(true)),
+        info(t("It has files, users, permissions, network and web. For services, disks or SELinux you need a virtual machine.", "Tiene ficheros, usuarios, permisos, red y web. Para servicios, discos o SELinux hace falta una máquina virtual.")), row(again()), status(true)),
+      vm: vagrantForm,
       proxmox: proxmoxForm, own: ownForm }[ui.add]();
-    return el("div", "stack", el("h2", "", ui.list.length ? t("Connect another", "Conectar otra") : t("Connect a machine", "Conecta una máquina")), tiles, body);
+    return el("div", "stack", el("h2", "", ui.list.length ? t("Another machine", "Otra máquina") : t("Your first machine", "Tu primera máquina")), tiles, body);
+  }
+  function vagrantForm() {
+    const made = x => ui.list.some(m => m.name === x.name);
+    return box(el("h3", "", WAYS[1][1]()), ...ui.plan.map(x => el("div", "row", el("span", "grow", el("strong", "", x.name), " · " + (ui.cat.systems.find(y => y.id === x.system)?.name || x.system) + (x.what.length ? " · " + x.what.map(nameOf).join(", ") : "")),
+      pill(made(x) ? t("Created", "Creada") : t("Waiting for vagrant up", "Falta vagrant up"), made(x) ? "ok" : "warn"),
+      made(x) ? null : btn(t("Remove", "Quitar"), () => act("unplan", "", () => api({ action: "unplan", name: x.name })), false, { disabled: !!ui.busy }))),
+    ui.plan.length >= 3 ? null : el("div", "stack", ...composer("vm", (f, body) => [row(btn(t("Add it", "Añadirla"), () => act("plan", "", async () => { await api({ ...body(), action: "plan" }); delete f.name; return t("Written down. Now create it with the command below.", "Apuntada. Ahora créala con la orden de abajo."); }), !ui.plan.length, { id: "plan-add", disabled: !!ui.busy }))])),
+    el("h4", "", t("Create them", "Crearlas")), p(t("Install Vagrant and one of those programs. Then, in the folder of Study Lab:", "Instala Vagrant y uno de esos programas. Después, en la carpeta de Study Lab:")), copyBox("cd vm\nvagrant up\nvagrant snapshot save clean"),
+    info(ui.plan.length ? t("It creates the ones above, connects them here and installs their software. ", "Crea las de arriba, las conecta aquí e instala su software. ") : t("Without choosing anything it creates one with AlmaLinux 10. ", "Si no eliges nada, crea una con AlmaLinux 10. "), ), p(t("To go back to the clean state:", "Para volver al estado limpio:")), copyBox("vagrant snapshot restore clean --no-provision"),
+    row(again()), status(true));
   }
   function ownForm() {
     const f = ui.form, field = (k, label, holder, type = "text") => {
@@ -237,9 +371,13 @@ window.StudyMachines = (ctx, hub) => {
     ctx.view.append(...ui.list.map(machineCard), ...(ui.pve?.vms || []).filter(v => !ui.list.some(m => m.vm === v.id)).map(vmCard), addPanel());
     watchJob();
     const paper = env.config.mode === "theory";
-    ctx.view.append(detail(t("Other ways", "Otras formas"), env.machine ? row(btn(t("Practise on paper in this course", "Practicar en papel en este curso"), () => act("paper", "", () => hub.api({ action: "configure", config: { mode: "theory", caps: [] } })))) : null,
+    const other = detail(t("Other ways", "Otras formas"), env.machine ? row(btn(t("Practise on paper in this course", "Practicar en papel en este curso"), () => act("paper", "", () => hub.api({ action: "configure", config: { mode: "theory", caps: [] } })))) : null,
       paper && ui.list.some(m => m.seen) ? info(t("This course is set to paper. Choose a machine above to change it.", "Este curso está en papel. Elige una máquina arriba para cambiarlo.")) : null,
-      hub.manual()));
+      hub.manual());
+    // Choosing something inside paints the page again: it stays as it was left.
+    other.open = !!ui.other;
+    other.ontoggle = () => { ui.other = other.open; };
+    ctx.view.append(other);
   }
 
   // ---- preparing an exercise ----

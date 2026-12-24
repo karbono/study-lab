@@ -1,0 +1,5 @@
+#!/bin/sh
+# The machines of Study Lab from the terminal: ./study --help
+cd "$(dirname "$0")" || exit 1
+[ -t 0 ] && [ -t 1 ] || quiet=-T
+exec docker compose exec $quiet study python core/lab.py "$@"

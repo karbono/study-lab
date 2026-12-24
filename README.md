@@ -51,12 +51,14 @@ Open **Practise → Machines** and choose:
 | --- | --- | --- |
 | **The one from Study Lab** | `echo COMPOSE_PROFILES=lab >> .env` and `docker compose up -d --build` | Files, users, permissions, network, web |
 | **Virtual machines on your computer** | `cd vm` and `vagrant up` ([guide](vm/README.md)) | Everything: services, disks, SELinux, firewall |
-| **Virtual machines on your Proxmox** | Run [one script](vm/README.md#on-your-proxmox) there. Then create, start and clean them from the web | The same, on your server |
+| **Virtual machines on your Proxmox** | Run [one script](vm/README.md#on-your-proxmox) there. Then create, start and clean them from the web, also from your own ISOs | The same, on your server |
 | **One you already have** | Its address in the web, and one command to paste on it | Any Linux with SSH |
 
 | Machines | Checked by itself | Hands-on exam |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/en-machines.webp" alt="The connected practice machine"> | <img src="docs/screenshots/en-checked.webp" alt="An exercise checked over SSH"> | <img src="docs/screenshots/en-exam.webp" alt="An exam against the clock"> |
+| <img src="docs/screenshots/en-machines.webp" alt="Choosing the system and the software of a new machine"> | <img src="docs/screenshots/en-checked.webp" alt="An exercise checked over SSH"> | <img src="docs/screenshots/en-exam.webp" alt="An exam against the clock"> |
+
+Choose the system (AlmaLinux, Rocky, CentOS, Fedora, Debian or Ubuntu) and the software (Docker, Kubernetes, PostgreSQL, GitLab, Grafana… 36 in the list, and any other), and everything is installed without asking. The same can be done [from the terminal](vm/README.md#from-the-terminal): `./study create web --system debian-13 --software docker`.
 
 The first three connect themselves. From then on every exercise has **Prepare** and **Check**, and the exam page offers a hands-on one. The app has its own SSH key, confirms the identity of each machine and stores no passwords. Use machines that are only for practice: exercises need administrator rights.
 
@@ -71,6 +73,7 @@ The first three connect themselves. From then on every exercise has **Prepare** 
 - **Study at your own pace**: a session chains chapter, review and practice, with no time limit unless you want one.
 - **Phone first**: installable, works offline and keeps your progress in step across devices.
 - **Practice on real machines**: connect one and the app prepares each exercise there and checks the result over SSH. [How](#practise-on-real-machines).
+- **Machines ready to use**: choose a system and its software, on your computer or on your Proxmox. [Guide](vm/README.md).
 - **Hands-on exams**: against the clock, without hints, and corrected by the machine.
 - **A private copy that is yours**: courses, progress and notes in your own Git repository. [How](#your-private-copy).
 - **AI, optional**: without it, search and tutor work with excerpts of your material. You can connect a local model or any API compatible with OpenAI.

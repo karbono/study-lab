@@ -41,6 +41,7 @@ import labs
 import backup
 import machines
 import proxmox
+import software
 
 ROOT = catalog.ROOT/"rhcsa"
 WEB = CORE/"web"
@@ -457,11 +458,18 @@ def machine_api(body=None):
     folder = machine_folder()
     if body is None:
         return 200,{"machines":[machines.public(m) for m in machine_list()],"key":machines.authorized_line(folder),
-                    "command":machines.enroll_command(folder),"bundled":bool(os.getenv("STUDY_LINK_DIR"))}
+                    "command":machines.enroll_command(folder),"bundled":bool(os.getenv("STUDY_LINK_DIR")),
+                    "plan":[dict(x,what=x["what"]["software"]) for x in software.plan(folder)],"catalogue":software.catalogue()}
     action,ident = body.get("action"),body.get("id")
     try:
         if action=="scan":
             return 200,machines.scan(body.get("host"),body.get("port",22))
+        if action=="plan":
+            software.want(folder,body)
+            return 200,{"ok":True}
+        if action=="unplan":
+            software.forget(folder,body.get("name"))
+            return 200,{"ok":True}
         if action=="add":
             return 200,{"machine":machines.public(machines.add(folder,body))}
         if not isinstance(ident,str):
@@ -527,7 +535,7 @@ def course_labs(ident,body=None):
                 return 409,{"error":"machine-"+str(error)}
         raise ValueError("action")
     return 200,{"config":config,"caps":labs.CAPS,"defaults":labs.DEFAULT_CAPS,"direct":direct,
-                "machine":machines.public(machine) if machine else None,"canConnect":API_MODE=="auth",
+                "suggest":software.suggest(course),"machine":machines.public(machine) if machine else None,"canConnect":API_MODE=="auth",
                 "labs":{x["id"]:labs.availability(x,config) for x in rows}}
 
 

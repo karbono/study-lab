@@ -238,6 +238,8 @@ def add(folder,body,source="added",run=subprocess.run,vm=None):
             raise MachineError("full")
         before.update(old or {})
         m = old or {"id":_ident(name,{x["id"] for x in data})}
+        if m.get("hostkey")!=hostkey:
+            m["software"] = []  # another system, or the same one made again
         m.update(name=name,host=host,port=port,user=user,hostkey=hostkey,source=source,**({"vm":vm} if vm else {}))
         if not old:
             m.update(caps=[],os="",hostname="",reset=False,seen=0)
@@ -290,6 +292,7 @@ def reset(folder,ident,run=subprocess.run):
         raise MachineError("reset")
     if "@@M clean" not in remote(folder,m,"/usr/local/sbin/study-reset && echo '@@M clean'\n",120,True,run):
         raise MachineError("reset")
+    update(folder,ident,{"software":[]})
     return test(folder,ident,run)
 
 
@@ -317,7 +320,7 @@ def discover(folder,link):
 
 
 def public(m):
-    return {k:m.get(k) for k in ("id","name","host","port","user","source","os","hostname","caps","reset","seen","vm")}|{"fingerprint":fingerprint(m["hostkey"])}
+    return {k:m.get(k) for k in ("id","name","host","port","user","source","os","hostname","caps","reset","seen","vm","software")}|{"fingerprint":fingerprint(m["hostkey"])}
 
 
 def main():

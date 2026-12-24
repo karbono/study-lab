@@ -42,7 +42,7 @@ Se conectan en **Practicar → Máquinas**. Lo que conviene saber:
 - **Permisos.** La orden que pegas crea el usuario `study` con permisos de administrador y deja ahí la clave pública de la app. La clave privada no sale del volumen `progress`.
 - **Identidad.** Si una máquina muestra otra identidad, la app deja de hablar con ella. Si la has vuelto a crear, conéctala otra vez.
 - **Qué puede hacer un ejercicio.** Un curso nunca trae órdenes: elige entre comprobaciones y preparaciones fijas. Una preparación solo toca la carpeta del ejercicio y lo que creó otra anterior en `/srv`, `/opt`, `/var/www` o `/tmp`. Lo que ya tuvieras ahí se queda como está.
-- **Desde un terminal.** `docker compose exec study python core/machines.py list` enseña las conectadas.
+- **Desde un terminal.** `./study --help` las crea, las conecta y las limpia. [Guía](../vm/README.md#desde-la-terminal).
 
 Para Kubernetes, OpenShift y otros perfiles, mira [laboratorios](../providers/README.md).
 

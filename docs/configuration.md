@@ -42,7 +42,7 @@ They are connected in **Practise → Machines**. What to know:
 - **Permissions.** The command you paste creates the user `study` with administrator rights and leaves there the public key of the app. The private key never leaves the volume `progress`.
 - **Identity.** If a machine shows another identity, the app stops talking to it. If you made it again, connect it once more.
 - **What an exercise may do.** A course never brings commands: it chooses among fixed checks and preparations. A preparation only touches the exercise folder and what an earlier one made in `/srv`, `/opt`, `/var/www` or `/tmp`. Whatever you already had there stays as it is.
-- **From a terminal.** `docker compose exec study python core/machines.py list` shows the connected ones.
+- **From a terminal.** `./study --help` creates, connects and cleans them. [Guide](../vm/README.md#from-the-terminal).
 
 For Kubernetes, OpenShift and other lab profiles, see [labs](../providers/README.md).
 
