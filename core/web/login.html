@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study Lab</title>
+<link rel="icon" href="/portable/favicon.ico" sizes="any">
+<link rel="icon" href="/portable/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0d0e11">
+<link rel="stylesheet" href="/style.css">
+<script>
+  try {
+    const theme = localStorage.getItem("study-theme");
+    document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+  } catch {}
+</script>
+<style>
+  .login { max-width: 27rem; margin: 0 auto; padding: 0 18px 3rem; flex: none; }
+  .login form { display: grid; gap: .8rem; margin-top: 1rem; }
+  .login input { min-height: 48px; font-size: 16px; }
+  .login button { min-height: 50px; font-size: 16px; }
+  .login .bad { color: var(--bad); min-height: 1.4em; margin: 0; }
+  .login .where { margin-top: 1.5rem; font-size: .95rem; } .login .where code { display: block; margin-top: .5rem; white-space: normal; overflow-wrap: anywhere; }
+  .login .source { margin-top: 2rem; font-size: .9rem; } .login .source a { color: var(--muted); }
+  .stage.full { min-height: min(420px, 52svh); }
+  .stage > .w { max-width: 27rem; }
+  @media (min-width: 900px) { .stage h1 { max-width: none; font-size: 3.6rem; } }
+</style>
+</head>
+<body>
+<header class="f stage full"><img src="/portable/photos/library.webp" alt=""><div class="w"><h1>Study Lab</h1></div></header>
+<main class="login">
+  <form>
+    <label for="token">Access key</label>
+    <input id="token" type="password" required autocomplete="current-password">
+    <button class="primary">Sign in</button>
+    <p class="bad" role="alert"></p>
+  </form>
+  <p class="muted where"><span>It is your STUDY_API_TOKEN or, if you set none, the one made on the first start. To see it, run this on the computer where Study Lab is:</span> <code>docker compose exec study cat progress/.access-key</code></p>
+  <p class="source"><a href="https://github.com/karbono/study-lab" rel="noopener noreferrer">Study Lab · AGPL-3.0 · <span>source code</span></a></p>
+</main>
+<script src="/language-default.js"></script>
+<script>
+const es = window.STUDY_DEFAULT_LANGUAGE === "es";
+document.documentElement.lang = es ? "es" : "en";
+document.querySelector("button").textContent = es ? "Entrar" : "Sign in";
+if (es) document.querySelector(".where span").textContent = "Es tu STUDY_API_TOKEN o, si no pusiste ninguna, la que se creó en el primer arranque. Para verla, ejecuta esto en el ordenador donde está Study Lab:";
+document.querySelector(".source span").textContent = es ? "código fuente" : "source code";
+document.querySelector("label").textContent = es ? "Clave de acceso" : "Access key";
+document.querySelector("form").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const r = await fetch("/api/login",{method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:document.querySelector("#token").value})});
+    if (r.ok) return location.replace(location.search==="?academy" ? "/portable/index.html" : (id => /^[a-z0-9][a-z0-9_-]{0,62}$/.test(id || "") ? "/c/"+id : "/")(new URLSearchParams(location.search).get("course")));
+    if (r.status===503) {
+      document.querySelector(".bad").textContent = es ? "Configura STUDY_API_TOKEN en el servidor." : "Set STUDY_API_TOKEN on the server.";
+      return;
+    }
+  } catch {}
+  document.querySelector(".bad").textContent = es ? "No se pudo iniciar sesión." : "Could not log in.";
+};
+</script>
+</body>
+</html>

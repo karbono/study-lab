@@ -1,0 +1,20 @@
+[
+  {
+    "id": "linux-demo-1",
+    "q": "Muestra el directorio actual. Print the current directory.",
+    "a": "pwd",
+    "cmd": "pwd"
+  },
+  {
+    "id": "linux-demo-2",
+    "q": "Configura report.txt para lectura y escritura del propietario, lectura del grupo y ningún acceso del resto. Owner rw, group r, others none.",
+    "a": "chmod 640 report.txt",
+    "cmd": "chmod 640 report.txt"
+  },
+  {
+    "id": "linux-demo-3",
+    "q": "Muestra tus grupos. List your group names.",
+    "a": "id -Gn",
+    "cmd": "id -Gn"
+  }
+]

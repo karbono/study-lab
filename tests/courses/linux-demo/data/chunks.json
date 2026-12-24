@@ -1,0 +1,26 @@
+[
+  {
+    "id": "linux-demo-1",
+    "title": "01 · Rutas / Paths",
+    "text": "Una ruta absoluta comienza en /. An absolute path starts at /.\nMuestra el directorio actual. Print the current directory.\npwd",
+    "source": "Linux · Primeros pasos / First steps · 1",
+    "seconds": null,
+    "url": ""
+  },
+  {
+    "id": "linux-demo-2",
+    "title": "02 · Permisos / Permissions",
+    "text": "En chmod, 4 significa lectura, 2 escritura y 1 ejecución. Read, write and execute have values 4, 2 and 1.\nConfigura report.txt para lectura y escritura del propietario, lectura del grupo y ningún acceso del resto. Owner rw, group r, others none.\nchmod 640 report.txt",
+    "source": "Linux · Primeros pasos / First steps · 2",
+    "seconds": null,
+    "url": ""
+  },
+  {
+    "id": "linux-demo-3",
+    "title": "03 · Grupos / Groups",
+    "text": "El grupo determina los permisos de grupo aplicables. Check ownership with ls -l.\nMuestra tus grupos. List your group names.\nid -Gn",
+    "source": "Linux · Primeros pasos / First steps · 3",
+    "seconds": null,
+    "url": ""
+  }
+]

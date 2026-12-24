@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Study Lab</title>
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="appearance.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="photos.js"></script>
+  <script defer src="academy.js"></script>
+  <script defer src="flow.js"></script>
+  <script defer src="survey.js"></script>
+  <script defer src="finder.js"></script>
+  <script defer src="pwa.js"></script>
+  <script defer src="modules.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<a class="skip-link" id="skip" href="#view"></a>
+<div class="shell">
+  <div class="main-col">
+    <header>
+      <div class="top"><div class="w">
+        <div id="top-home"></div>
+        <nav class="dock" id="dock" hidden></nav>
+        <div class="top-course" id="top-course"></div>
+        <button class="menu-btn" id="btn-menu" type="button" aria-controls="side" aria-expanded="false"></button>
+      </div></div>
+      <div class="f stage slim" id="stage"><div class="w">
+        <h1 id="page-title" aria-live="polite">Study Lab</h1>
+        <div id="page-sub" hidden></div>
+        <div id="stage-more"></div>
+      </div></div>
+    </header>
+    <div role="alert" id="notice"></div>
+    <main id="view" class="stack" tabindex="-1">…</main>
+  </div>
+  <div class="scrim" id="scrim"></div>
+  <aside class="side" id="side">
+    <div class="side-course" id="bar"></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <div class="row" id="sync-row" hidden><span class="ssh-dot" id="sync-dot"></span></div>
+      <div class="side-foot-common" id="foot"></div>
+    </div>
+  </aside>
+</div>
+</body>
+</html>

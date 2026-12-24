@@ -1,0 +1,1 @@
+{"provider":"proxmox","mode":"api","vms":{"vm1":310,"vm2":311,"vm3":312},"hosts":{"vm1":"192.0.2.10","vm2":"192.0.2.11","vm3":"192.0.2.12"},"snapshot":"clean"}

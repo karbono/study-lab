@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!LICENSE
+!core/
+!core/**
+!providers/
+!providers/**
+!examples/
+!examples/**
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.env
+**/*.pem
+**/*.key
+**/lab.conf

@@ -1,0 +1,680 @@
+"use strict";
+// Course path, practice, target and merge review. Each view hides itself when a course has nothing for it.
+window.StudyModules = ctx => {
+  const { el, icon, btn, box, row, p, info, detail, select, input, t, excerpt, copyBox, kicker } = ctx;
+  const ui = { unit: "", tab: "theory", kind: "", script: {}, output: {}, result: {}, target: null, open: new Set(), scope: "pending", text: {} };
+  let env = null;
+
+  const KIND = {
+    exercise: () => t("Exercise", "Ejercicio"), incident: () => t("Incident", "Incidente"), project: () => t("Project", "Proyecto"),
+  };
+  const LEVEL = [null, () => t("Basic", "Básico"), () => t("Intermediate", "Intermedio"), () => t("Advanced", "Avanzado")];
+  const LEVEL_CLASS = [null, "d-easy", "d-medium", "d-hard"];
+  const CAPS = {
+    files: () => t("Files", "Ficheros"), network: () => t("Ports", "Puertos"), http: () => t("HTTP requests", "Peticiones HTTP"),
+    systemd: () => "systemd", docker: () => "Docker", kubernetes: () => "Kubernetes", root: () => t("Administrator", "Administrador"),
+    reboot: () => t("Reboot", "Reinicio"),
+  };
+  const GAP = {
+    theory: () => t("explanation", "explicación"), example: () => t("example", "ejemplo"),
+    practice: () => t("practice", "práctica"), assessment: () => t("way to check it", "forma de comprobarlo"),
+  };
+  const SOURCE_KIND = {
+    official: () => t("Official documentation", "Documentación oficial"), book: () => t("Book", "Libro"), course: () => t("Course", "Curso"),
+    notes: () => t("Personal notes", "Apuntes"), unknown: () => t("Not specified", "Sin indicar"),
+  };
+  const stage = window.StudyAcademy.stage;
+  const many = (n, en, es) => n + " " + t(...[en, es].map(x => x.split("|")[+n === 1 ? 0 : 1] ?? x));
+  const pill = (text, cls = "") => el("span", "pill " + cls, text);
+  const units = () => ctx.course().units || [];
+  // Same order as the chapters, easier first.
+  const labs = () => {
+    const at = new Map(units().map((u, i) => [u.id, i]));
+    return [...ctx.course().labs || []].sort((a, b) => (at.get(a.unit) ?? 999) - (at.get(b.unit) ?? 999) || a.level - b.level);
+  };
+  // Folds inside a repainted page stay as the reader left them.
+  function keep(key, d) {
+    d.open = ui.open.has(key);
+    d.addEventListener("toggle", () => ui.open[d.open ? "add" : "delete"](key));
+    return d;
+  }
+  const sourceName = key => ctx.course().sources?.[key]?.title || key;
+  const saved = id => ctx.state().units[id];
+  const labState = id => ctx.state().labs[id] || {};
+
+  // Short text with paragraphs, lists, links, code and **bold**. Never interpreted as HTML.
+  function rich(text) {
+    const inline = line => line.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/).filter(Boolean).map(part =>
+      part.length > 2 && part[0] === "`" ? el("code", "", part.slice(1, -1)) :
+      part.length > 4 && part.startsWith("**") ? el("strong", "", part.slice(2, -2)) :
+      /^\[[^\]]+\]\(https?:/.test(part) ? link(part) : part);
+    const link = part => {
+      const [, name, url] = part.match(/^\[([^\]]+)\]\((.+)\)$/), a = el("a", "", name);
+      a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      return a;
+    };
+    const parts = String(text || "").split(/^(?:```|~~~)[^\n]*\n([\s\S]*?)^(?:```|~~~)[ \t]*$/m);
+    return el("div", "rich", parts.flatMap((part, i) => i % 2 ? [{ code: part.trimEnd() }] : part.split(/\n{2,}/).filter(x => x.trim()).map(x => x.replace(/^\n|\n$/g, "")))
+      .flatMap(block => {
+      if (block.code !== undefined) return [copyBox(block.code)];
+      // A list may follow its introduction without an empty line.
+      const runs = [], item = l => /^\s*[-*] /.test(l);
+      for (const l of block.split("\n")) {
+        if (runs.length && item(runs.at(-1)[0]) === item(l)) runs.at(-1).push(l); else runs.push([l]);
+      }
+      return runs.map(lines => item(lines[0]) ? el("ul", "", lines.map(l => el("li", "", inline(l.replace(/^\s*[-*] /, ""))))) :
+        el("p", "", lines.flatMap((l, i) => i ? [el("br"), ...inline(l)] : inline(l))));
+    }));
+  }
+
+  function done(u) {
+    const mark = saved(u.id);
+    if (mark) return mark.rev > 0;
+    // Lessons completed before units existed still count.
+    const own = new Set(u.chunks || []);
+    const lessons = ctx.course().lessons.filter(l => own.has(l.sources?.[0]));
+    return !!lessons.length && lessons.every(l => ctx.state().read[ctx.lessonKey(l)]);
+  }
+  const updated = u => done(u) && saved(u.id) && saved(u.id).rev < u.rev;
+  const nextUnit = (seen = []) => { const list = units().filter(u => !seen.includes("chapter:" + u.id)); return list.find(u => !done(u)) || list.find(updated); };
+  // Practice that is still open, better if it belongs to what was read a moment ago.
+  function nextLab(seen, minutes) {
+    const list = labs().filter(l => !labState(l.id).done && !seen.includes("lab:" + l.id) && l.minutes <= minutes);
+    return list.find(l => seen.slice(-3).includes("chapter:" + l.unit)) || list[0];
+  }
+
+  // ---- topics and chapters ----
+  // Chapters grouped by what they are about, when their titles make it clear.
+  let grouped = null;
+  function themes() {
+    const list = units();
+    if (grouped?.list !== list) grouped = { list, value: StudyPhotos.topics(list, ctx.meta()) };
+    return grouped.value;
+  }
+  const themeOf = u => themes()?.find(x => x.units.includes(u));
+  const photo = u => themeOf(u)?.photo || ctx.cover();
+  const name = x => t(x.en, x.es);
+  function themeCard(x) {
+    const count = x.units.filter(done).length, now = x.units.includes(nextUnit());
+    return { title: name(x), picture: x.photo, value: Math.round(100 * count / x.units.length), now, go: () => openTheme(x),
+      note: count === x.units.length ? t("Done", "Hecho") : (now ? t("Next, ", "Ahora, ") : "") + (count ? count + t(" of ", " de ") + x.units.length : many(x.units.length, "chapter|chapters", "capítulo|capítulos")) };
+  }
+  function openTheme(x) {
+    if (x.units.length === 1) return ctx.show("path", x.units[0].id);
+    ctx.show("path", "");
+    document.getElementById("topic-" + x.id)?.scrollIntoView({ block: "start" });
+  }
+  function chapterRow(u) {
+    const at = units().indexOf(u), fresh = updated(u), ok = done(u) && !fresh, pills = unitPills(u);
+    const b = el("button", "chapter unit-tile" + (ok ? " done" : fresh ? " warn" : "") + (u === nextUnit() ? " now" : ""),
+      el("span", "n", fresh ? "!" : ok ? "✓" : String(at + 1)), el("b", "", u.title), el("span", "t", u.minutes ? StudyAcademy.time(u.minutes) : ""), pills.some(Boolean) ? el("span", "chip-row", pills) : null);
+    b.type = "button";
+    b.onclick = () => ctx.show("path", u.id);
+    if (ok) b.setAttribute("aria-label", u.title + " · " + t("done", "hecho"));
+    return b;
+  }
+  function path(id) {
+    if (id !== undefined) { ui.unit = id; ui.tab = "theory"; }
+    const u = units().find(x => x.id === ui.unit);
+    if (u) return unitView(u);
+    const all = units(), count = all.filter(done).length, next = nextUnit(), groups = themes();
+    const go = next ? btn("", () => ctx.show("path", next.id), true, { id: "next-chapter" }) : null;
+    if (go) { go.className = "btn"; go.append(icon("play"), count ? t("Continue", "Seguir") : t("Start", "Empezar")); }
+    stage({ picture: ctx.cover(), title: t("Topics", "Temas"), more: [go],
+      sub: [count === all.length ? t("Every chapter is complete.", "Has completado todos los capítulos.") : count + t(" of ", " de ") + many(all.length, "chapter|chapters", "capítulo|capítulos") + (next ? t(". Next: ", ". Sigue: ") + next.title : "")] });
+    if (!groups) return ctx.view.append(el("div", "chapters", all.map(chapterRow)));
+    ctx.view.append(el("div", "", groups.map(x => {
+      const n = x.units.filter(done).length, head = el("div", "f theme-photo", el("div", "", el("h2", "", name(x)), el("p", "", n + t(" of ", " de ") + many(x.units.length, "chapter|chapters", "capítulo|capítulos"))));
+      head.prepend(StudyPhotos.img(x.photo));
+      const box = el("section", "theme", head, x.units.length > 1 ? StudyAcademy.segments(x.units.map(u => ({ title: u.title, done: done(u) && !updated(u), warn: updated(u), now: u === next, go: () => ctx.show("path", u.id) }))) : null,
+        el("div", "chapters", x.units.map(chapterRow)));
+      box.id = "topic-" + x.id;
+      return box;
+    })));
+  }
+  function unitPills(u) {
+    const mine = labs().filter(l => l.unit === u.id), count = k => mine.filter(l => l.kind === k).length;
+    return [updated(u) ? pill(t("Updated since you read it", "Actualizado desde que lo leíste"), "warn") : null,
+      u.examples.length ? pill(many(u.examples.length, "example|examples", "ejemplo|ejemplos")) : null,
+      u.alternatives.length ? pill(many(u.alternatives.length, "alternative|alternatives", "alternativa|alternativas")) : null,
+      count("exercise") ? pill(KIND.exercise()) : null, count("incident") ? pill(KIND.incident(), "warn") : null,
+      count("project") ? pill(KIND.project(), "info") : null];
+  }
+  function unitView(u) {
+    const all = units(), at = all.indexOf(u), group = themeOf(u), mine = k => labs().filter(l => l.unit === u.id && l.kind === k), exam = ctx.meta()?.plan?.goal === "exam";
+    stage({ size: "mid", picture: photo(u), title: u.title, back: { label: t("Topics", "Temas"), go: () => ctx.show("path", "") },
+      sub: [[group ? name(group) : "", (group ? t("chapter ", "capítulo ") : t("Chapter ", "Capítulo ")) + (at + 1) + t(" of ", " de ") + all.length, u.minutes ? StudyAcademy.time(u.minutes) : ""].filter(Boolean).join(" · ")],
+      more: [done(u) && !updated(u) ? el("span", "chip", t("Complete", "Completado")) : null, updated(u) ? el("span", "chip", t("Updated since you read it", "Actualizado desde que lo leíste")) : null,
+        u.required ? el("span", "chip", exam ? t("On the exam", "Entra en el examen") : t("Essential", "Imprescindible")) : null] });
+    const before = (u.prereqs || []).map(id => all.find(x => x.id === id)).filter(Boolean);
+    if (before.length) ctx.view.append(el("div", "chip-row", info(t("It helps to know", "Conviene saber antes")), before.map(x => {
+      const b = btn(x.title, () => ctx.show("path", x.id));
+      b.className = "fchip";
+      return b;
+    })));
+    const tabs = [["theory", t("Explanation", "Explicación")],
+      u.examples.length + u.alternatives.length ? ["examples", t("Examples", "Ejemplos") + " · " + (u.examples.length + u.alternatives.length)] : null,
+      u.talks?.length ? ["talks", t("Class", "Clase")] : null,
+      mine("exercise").length ? ["exercise", t("Practice", "Práctica") + " · " + mine("exercise").length] : null,
+      mine("incident").length ? ["incident", KIND.incident()] : null, mine("project").length ? ["project", KIND.project()] : null,
+      u.matrix.length ? ["sources", t("Sources", "Fuentes") + " · " + u.matrix.length] : null].filter(Boolean);
+    if (!tabs.some(x => x[0] === ui.tab)) ui.tab = "theory";
+    const area = el("div", "lee"), row1 = el("div", "", tabs.map(([k, label]) => {
+      const b = btn(label, () => {
+        ui.tab = k;
+        paint();
+        // The new tab starts at its beginning, not where the last one was left.
+        const top = area.getBoundingClientRect().top - bar.offsetHeight + scrollY - (innerWidth < 900 ? 0 : 68);
+        if (scrollY > top) scrollTo(0, top);
+      });
+      b.dataset.tab = k;
+      return b;
+    })), bar = el("div", "tab seg-tabs", row1);
+    function paint() {
+      for (const b of row1.children) {
+        b.classList.toggle("on", b.dataset.tab === ui.tab);
+        b.setAttribute("aria-pressed", String(b.dataset.tab === ui.tab));
+      }
+      const main = el("div", "stack lec", ({ theory: () => theoryTab(u), examples: () => examplesTab(u), talks: () => talksTab(u), sources: () => [matrix(u)] }[ui.tab] ||
+        (() => mine(ui.tab).map(l => labCard(l, mine(ui.tab).length < 3))))());
+      const aside = ui.tab === "theory" ? sideOf(u, mine) : null;
+      area.classList.toggle("two", !!aside);
+      area.replaceChildren(...[main, aside].filter(Boolean));
+    }
+    paint();
+    if (!env) loadEnv().then(x => { if (x && area.isConnected) paint(); });
+    const after = all[at + 1];
+    ctx.view.append(bar, area, row(
+      btn(done(u) && !updated(u) ? t("Mark as pending", "Marcar pendiente") : t("Mark complete", "Completar"), () => {
+        ctx.state().units[u.id] = { rev: done(u) && !updated(u) ? 0 : u.rev, at: Date.now() };
+        ctx.save();
+        if (!done(u)) return ctx.show("path", u.id);
+        const count = all.filter(done).length, whole = count === all.length;
+        StudyFlow.cheer(whole ? t("Every chapter is complete", "Has completado todos los capítulos") : t("Chapter complete", "Capítulo completado"), whole ? ctx.meta()?.title || "" : count + t(" of ", " de ") + all.length, whole);
+        // In a session it goes on with whatever comes next: a review, practice or another chapter.
+        if (StudyFlow.live()) StudyFlow.forward(); else ctx.show("path", after ? after.id : u.id);
+      }, true, { id: "unit-done" }),
+      ctx.tutor(u.title),
+      btn(t("Save to notebook", "Guardar en el cuaderno"), () => ctx.jot(u.title + "\n" + u.theory.text.slice(0, 400)))));
+  }
+  // Next to the text: one question of this chapter, where it comes from and the way to practise it.
+  function sideOf(u, mine) {
+    const own = new Set(u.chunks || []), text = new Set((u.cards || []).map(c => c.question));
+    const deck = ctx.cards().filter(c => own.has(c.source) || text.has(c.question)).sort((a, b) => (ctx.state().stats[a.key]?.due || 0) - (ctx.state().stats[b.key]?.due || 0));
+    const quiz = el("section", "pan res");
+    const ask = i => {
+      const c = deck[i % deck.length], again = deck.length > 1 ? btn(t("Another one", "Otra pregunta"), () => ask(i + 1)) : null;
+      const reveal = btn(t("See the answer", "Ver la respuesta"), () => reveal.replaceWith(el("div", "stack", el("p", "answer", c.answer), row(
+        ...[[t("I missed it", "He fallado"), false], [t("I knew it", "La sabía"), true]].map(([label, ok]) => btn(label, () => {
+          ctx.grade(c, ok);
+          quiz.replaceChildren(el("h2", "", t("Do you have it?", "¿Lo tienes?")), el("p", "", ok ? t("Good. It will come back later, further apart.", "Bien. Volverá más adelante, cada vez más tarde.") : t("It will come back soon. Read that part again.", "Volverá pronto. Relee esa parte.")), ...(again ? [again] : []));
+        }, ok))))), true);
+      quiz.replaceChildren(el("h2", "", t("Do you have it?", "¿Lo tienes?")), el("p", "", c.question), reveal);
+    };
+    if (deck.length) ask(0);
+    const from = u.matrix.length ? u.matrix.map(m => [sourceName(m.source), m.role === "canonical"]) : [...new Set([u.theory.source].filter(Boolean))].map(k => [sourceName(k), true]);
+    const first = ["exercise", "incident", "project"].find(k => mine(k).length);
+    const act = first ? btn(t("Practise it", "Practicarlo"), () => document.querySelector(`[data-tab="${first}"]`).click()) : null;
+    if (act) act.className = "btn wide";
+    // Saying that there is none is better than making it up.
+    const none = first ? null : el("section", "pan", el("h2", "", t("Practice", "Práctica")), el("p", "", t("Your sources bring no practice for this chapter.", "Tus fuentes no traen práctica para este capítulo.")),
+      row(btn(t("Add material", "Añadir material"), () => location.assign("index.html?course=" + encodeURIComponent(ctx.id()) + "&view=add"))));
+    const all = [deck.length ? quiz : null, from.length ? el("section", "pan", el("h2", "", t("Where it comes from", "De dónde sale")), el("ul", "fu", from.map(([k, main]) => el("li", main ? "main" : "", el("span", "", k))))) : null, act, none].filter(Boolean);
+    return all.length ? el("aside", "lat", all) : null;
+  }
+  const talksTab = u => [box(el("h3", "", t("Recorded lessons", "Clases grabadas")), info(t("What the teacher says, minute by minute.", "Lo que cuenta el profesor, minuto a minuto.")),
+    el("div", "stack talks", u.talks.map(x => {
+      const d = detail(x.title + " · " + x.minutes + " min", el("span"));
+      d.addEventListener("toggle", () => { if (d.open && !d.dataset.ready) { d.dataset.ready = "1"; d.lastChild.replaceWith(excerpt(x.sources)); } });
+      return d;
+    })))];
+  function origin(item) {
+    if (item.origin === "ai") return t("Written with AI and reviewed before publishing.", "Redactado con IA y revisado antes de publicarlo.");
+    if (item.origin === "manual") return t("Written by you.", "Redactado por ti.");
+    return t("Taken from ", "Tomado de ") + sourceName(item.source) + ".";
+  }
+  function theoryTab(u) {
+    const settled = u.conflicts.filter(c => c.choice);
+    return [el("div", "stack reading", u.theory.text ? rich(u.theory.text) : info(t("No explanation yet.", "Aún no hay explicación.")),
+      u.theory.text ? info(origin(u.theory)) : null, u.theory.sources.length ? excerpt(u.theory.sources) : null),
+    u.nuances.length ? box(el("h3", "", t("Other sources add", "Otras fuentes añaden")), el("ul", "", u.nuances.map(n =>
+      el("li", "", n.text, " ", el("span", "muted small", "· " + sourceName(n.source)))))) : null,
+    settled.length ? detail(t("Sources that disagreed", "Fuentes que no coincidían") + " · " + settled.length, settled.map(conflictText)) : null].filter(Boolean);
+  }
+  function conflictText(c) {
+    const line = (side, other) => el("p", c.choice === other ? "discarded" : "", (c.choice === other ? "✗ " : "✓ ") + c[side].text,
+      " ", el("span", "muted small", "· " + sourceName(c[side].source)));
+    return el("div", "stack", line("a", "b"), line("b", "a"),
+      c.choice === "both" ? info(t("Both hold, depending on the context.", "Las dos valen, según el contexto.")) : null);
+  }
+  function examplesTab(u) {
+    const card = (e, extra) => box(el("div", "chip-row", e.level && !extra ? pill(LEVEL[e.level](), LEVEL_CLASS[e.level]) : null, pill(e.approach)),
+      el("h3", "", e.title), extra, e.text ? rich(e.text) : null, e.code ? copyBox(e.code) : null,
+      info(origin(e) + (e.also?.length ? t(" Also in ", " También en ") + e.also.map(sourceName).join(", ") + "." : "")));
+    return [...u.examples.map(e => card(e)),
+      u.alternatives.length ? el("h3", "alt-head", t("Another way to do it", "Otra forma de hacerlo")) : null,
+      ...u.alternatives.map(a => card(a, a.when ? el("p", "note", el("strong", "", t("When to choose it: ", "Cuándo elegirla: ")), a.when) : null))].filter(Boolean);
+  }
+  const REASON = {
+    kind: v => SOURCE_KIND[v](), date: v => v === "?" ? t("no date", "sin fecha") : v,
+    old: v => t("outdated: ", "anticuado: ") + v, words: v => many(v, "word of explanation|words of explanation", "palabra de explicación|palabras de explicación"),
+    code: v => many(v, "code sample|code samples", "ejemplo de código|ejemplos de código"), hands: v => many(v, "hands-on section|hands-on sections", "sección práctica|secciones prácticas"),
+    wrong: () => t("contradiction decided against it", "contradicción resuelta en su contra"),
+  };
+  function score(m) {
+    const bar = el("div", "progress", el("span"));
+    bar.firstChild.style.width = Math.round(m.total * 100) + "%";
+    return el("div", "source-score", bar, info(m.reasons.map(([k, v]) => REASON[k]?.(v)).filter(Boolean).join(" · ")));
+  }
+  function matrix(u) {
+    return box(el("h3", "", t("Where this chapter comes from", "De dónde sale este capítulo")), u.matrix.map(m =>
+      el("div", "source-row", el("div", "row", el("strong", "grow", sourceName(m.source)),
+        m.role === "canonical" ? pill(t("Main source", "Fuente principal"), "ok") : null, pill(Math.round(m.total * 100) + "/100")),
+      score(m), info(m.sections.map(s => s.title).join(" · ")))),
+    u.duplicates ? info(many(u.duplicates, "repeated passage was folded.|repeated passages were folded.", "repetición agrupada.|repeticiones agrupadas.")) : null,
+    info(t("The score compares clarity, date, type of source and practice. It does not prove a source is right.",
+      "La nota compara claridad, fecha, tipo de fuente y práctica. No demuestra que una fuente tenga razón.")));
+  }
+
+  // ---- objectives map ----
+  function coverage() {
+    const mark = (ok, label) => {
+      const x = el("td", ok ? "cov-ok" : "cov-gap", ok ? "✓" : "–");
+      x.setAttribute("aria-label", label + ": " + (ok ? t("covered", "cubierto") : t("missing", "falta")));
+      return x;
+    };
+    const all = units(), missing = all.filter(u => u.gaps.length);
+    ctx.view.append(el("div", "summary", ctx.ring(all.length - missing.length, all.length), el("div", "summary-text",
+      el("p", "lead", missing.length ? many(missing.length, "objective has gaps|objectives have gaps", "objetivo tiene lagunas|objetivos tienen lagunas") : t("Every objective is covered.", "Todos los objetivos están cubiertos.")),
+      info(t("A complete objective has an explanation, an example, practice and a way to check the result.", "Un objetivo completo tiene explicación, ejemplo, práctica y una forma de comprobar el resultado.")),
+      btn(t("Review this course", "Revisar este curso"), () => ctx.revise(), false, { id: "revise-course" }))));
+    const heads = [["theory", t("Theory", "Teoría")], ["example", t("Example", "Ejemplo")], ["practice", t("Practice", "Práctica")], ["assessment", t("Check", "Prueba")]];
+    ctx.view.append(box(el("div", "table-wrap", el("table", "cov-table", el("thead", "", el("tr", "", el("th", "", t("Objective", "Objetivo")), heads.map(h => el("th", "", h[1])))),
+      el("tbody", "", all.map(u => {
+        const b = btn(u.title, () => ctx.show("path", u.id));
+        b.className = "link";
+        return el("tr", "", el("td", "", b), heads.map(([k, label]) => mark(!u.gaps.some(g => g.kind === k), label)));
+      }))))));
+  }
+
+  // ---- practice ----
+  async function loadEnv() {
+    try {
+      const r = await fetch("/api/labs?course=" + encodeURIComponent(ctx.id()), { cache: "no-store" });
+      env = r.ok ? await r.json() : null;
+    } catch { env = null; }
+    return env;
+  }
+  async function labApi(body) {
+    const r = await fetch("/api/labs?course=" + encodeURIComponent(ctx.id()), { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(240000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(j.error || `HTTP ${r.status}`);
+    return j;
+  }
+  const stateOf = l => env?.labs?.[l.id] || { state: "ready", missing: [] };
+  function solve(l, how) {
+    ctx.state().labs[l.id] = { ...labState(l.id), done: how, at: Date.now() };
+    ctx.save();
+  }
+  function labsView() {
+    const all = labs();
+    if (!env) loadEnv().then(x => { if (x && ctx.page() === "labs") ctx.show("labs"); });
+    const count = all.filter(l => labState(l.id).done).length;
+    ctx.view.append(el("div", "summary", ctx.ring(count, all.length), el("div", "summary-text",
+      el("p", "lead", count + " / " + all.length + t(" solved", " resueltos")),
+      info(t("The checker looks at the result, not at the commands you used.", "El comprobador mira el resultado, no los comandos que has usado.")),
+      env ? info(t("Environment: ", "Entorno: ") + MODE[env.config.mode][0]()) : null,
+      btn(t("Set up the environment", "Configurar el entorno"), () => ctx.show("target")))));
+    const kinds = ["", ...Object.keys(KIND).filter(k => all.some(l => l.kind === k))];
+    if (kinds.length > 2) ctx.view.append(el("div", "chip-row", kinds.map(k => {
+      const b = btn(k ? KIND[k]() : t("All", "Todos"), () => { ui.kind = k; ctx.show("labs"); });
+      b.className = "fchip" + (ui.kind === k ? " on" : "");
+      b.setAttribute("aria-pressed", String(ui.kind === k));
+      return b;
+    })));
+    const list = all.filter(l => !ui.kind || l.kind === ui.kind), title = new Map(units().map(u => [u.id, u.title]));
+    // Many exercises are easier to find under the chapter they belong to.
+    list.forEach((l, i) => {
+      if (list.length > 6 && title.has(l.unit) && l.unit !== list[i - 1]?.unit) ctx.view.append(el("h2", "lab-chapter", title.get(l.unit)));
+      ctx.view.append(labCard(l, false));
+    });
+  }
+  function labCard(l, open) {
+    const body = el("div", "stack fold-content"), st = labState(l.id), at = stateOf(l);
+    const d = el("details", "card lab-card", el("summary", "", el("span", "fh",
+      el("span", "fh-mark" + (st.done ? " ok" : ""), st.done ? "✓" : ""), el("span", "tile-title grow", l.title),
+      pill(KIND[l.kind](), l.kind === "incident" ? "warn" : l.kind === "project" ? "info" : ""), pill(LEVEL[l.level](), LEVEL_CLASS[l.level]),
+      pill(l.minutes + " min"))), body);
+    d.dataset.lab = l.id;
+    const fill = () => { if (!body.childNodes.length) body.append(...labBody(l, at, () => ctx.refresh())); };
+    d.ontoggle = () => { if (d.open) fill(); if (!open) ui.open[d.open ? "add" : "delete"](l.id); };
+    if (open || ui.open.has(l.id)) { d.open = true; fill(); }
+    return d;
+  }
+  function labBody(l, at, redraw) {
+    const st = labState(l.id), out = [];
+    if (at.state !== "ready") out.push(el("div", "note", at.state === "variant"
+      ? t("Your environment lacks: ", "A tu entorno le falta: ") + at.missing.map(c => CAPS[c]()).join(", ") + t(". Use the paper version below.", ". Usa la versión en papel de abajo.")
+      : t("Not available in your environment. It needs: ", "No disponible en tu entorno. Necesita: ") + at.missing.map(c => CAPS[c]()).join(", ") + "."));
+    out.push(rich(l.statement));
+    if (l.tasks.length) out.push(el("ol", "tasks", l.tasks.map(x => el("li", "", x))));
+    if (l.variant && at.state === "variant") out.push(box(el("h3", "", t("Paper version", "Versión en papel")), rich(l.variant)));
+    // Offline the environment is unknown, so both ways stay at hand.
+    else if (l.variant && !env) out.push(detail(t("Without a machine", "Sin máquina"), rich(l.variant)));
+    const shown = Math.min(st.hints || 0, l.hints.length);
+    out.push(...l.hints.slice(0, shown).map((h, i) => el("div", "hint open", el("span", "hint-num", String(i + 1)), el("p", "", h))));
+    if (shown < l.hints.length) out.push(btn(t("Give me a hint", "Dame una pista") + ` · ${shown + 1}/${l.hints.length}`, () => {
+      ctx.state().labs[l.id] = { ...labState(l.id), hints: shown + 1 };
+      ctx.save(); redraw();
+    }));
+    if (l.checks.length && at.state === "ready") out.push(checker(l, redraw));
+    const manual = btn(st.done ? t("Mark as pending", "Marcar pendiente") : l.checks.length ? t("I solved it without the checker", "Lo he resuelto sin comprobador") : t("I solved it", "Lo he resuelto"), () => {
+      if (st.done) { ctx.state().labs[l.id] = { ...st, done: "" }; ctx.save(); } else solve(l, "self");
+      redraw();
+    }, !l.checks.length && !st.done);
+    if (l.solution) out.push(detail(t("Solution", "Solución"), solution(l)));
+    if (l.origin === "source" && l.sources.length) out.push(excerpt(l.sources));
+    if (l.rollback) out.push(detail(t("Start again", "Volver a empezar"), copyBox(l.rollback)));
+    out.push(row(manual, ctx.tutor(l.title + " " + l.statement.slice(0, 200))));
+    return out;
+  }
+  // One answer per task, the text of the source, or commands to copy.
+  function solution(l) {
+    const lines = l.solution.split("\n").map(x => x.match(/^\d+\. (.+)$/)?.[1]);
+    if (l.tasks.length > 1 && lines.length === l.tasks.length && lines.every(Boolean)) return el("ol", "tasks", lines.map(x => el("li", "", el("code", "", x))));
+    return /^(```|~~~)/m.test(l.solution) ? rich(l.solution) : copyBox(l.solution);
+  }
+  function checker(l, redraw) {
+    const area = el("div", "stack check-result"), status = info("");
+    status.setAttribute("role", "status");
+    const fail = e => { status.textContent = e.message === "Unexpected host"
+      ? t("That output comes from another machine. Check the expected hostname.", "Esa salida viene de otra máquina. Revisa el hostname esperado.") : e.message === "Output belongs to another lab"
+      ? t("That output is not from this exercise. Copy it from the @@STUDY lines.", "Esa salida no es de este ejercicio. Cópiala desde las líneas @@STUDY.")
+      : t("Could not check: ", "No se pudo comprobar: ") + e.message; };
+    const finish = r => {
+      ui.result[l.id] = r;
+      if (r.result === "passed") solve(l, "checked");
+      redraw();
+    };
+    area.append(el("h3", "", t("Check the result", "Comprobar el resultado")));
+    if (ui.result[l.id]) area.append(results(ui.result[l.id]));
+    if (env?.direct && env.config.configured && env.config.mode !== "theory") {
+      const where = env.config.guest || env.config.container;
+      area.append(btn(t("Check on ", "Comprobar en ") + where, async e => {
+        const button = e.currentTarget;
+        if (!confirm(t("Run the read-only checks on ", "¿Ejecutar las comprobaciones de solo lectura en ") + where + "?")) return;
+        button.disabled = true;
+        status.textContent = t("Checking…", "Comprobando…");
+        try { finish(await labApi({ action: "run", lab: l.id, confirm: ctx.id() + ":" + l.id })); } catch (x) { fail(x); }
+        button.disabled = false;
+      }, true));
+    }
+    if (!ui.script[l.id]) area.append(btn(t("Show the checker", "Ver el comprobador"), async () => {
+      try { ui.script[l.id] = (await labApi({ action: "script", lab: l.id })).script; redraw(); } catch (e) { fail(e); }
+    }, !env?.direct, { id: "show-" + l.id }));
+    else {
+      const field = input(t("Paste the output here", "Pega aquí la salida"), ui.output[l.id] || "", true, { id: "output-" + l.id });
+      field.oninput = () => { ui.output[l.id] = field.value; };
+      area.append(info(t("1. Run this on the practice machine. It only reads.", "1. Ejecuta esto en la máquina de prácticas. Solo lee.")), copyBox(ui.script[l.id]),
+        info(t("2. Paste what it prints.", "2. Pega lo que escriba.")), field,
+        btn(t("Assess", "Evaluar"), async () => {
+          try { finish(await labApi({ action: "grade", lab: l.id, output: field.value })); } catch (e) { fail(e); }
+        }, true, { id: "assess-" + l.id }));
+    }
+    area.append(status);
+    return area;
+  }
+  function results(r) {
+    const mark = { pass: "✓", fail: "✗", unverified: "?" }, cls = { pass: "ok", fail: "bad", unverified: "" };
+    return el("div", "stack lab-result " + r.result, el("strong", "big-status", {
+      passed: t("Solved. The final state is right.", "Resuelto. El estado final es correcto."),
+      failed: t("Not yet. Look at the hints.", "Todavía no. Mira las pistas."),
+      incomplete: t("Part of it could not be checked. That is not a failure.", "Hay partes que no se han podido comprobar. No cuenta como fallo."),
+    }[r.result]), el("ul", "steps", r.steps.map(s => el("li", cls[s.state], el("span", "mark", mark[s.state]), el("div", "",
+      s.label, s.seen ? el("span", "muted small", " · " + s.seen) : null,
+      s.state === "fail" && s.hint ? el("p", "step-hint", s.hint) : null,
+      s.state === "unverified" ? info(t("Could not be verified", "No se pudo verificar")) : null)))));
+  }
+
+  // ---- practice target ----
+  const MODE = {
+    theory: [() => t("Theory only", "Solo teoría"), () => t("Paper exercises. Nothing to install.", "Ejercicios en papel. No hay que instalar nada.")],
+    ssh: [() => "SSH", () => t("A machine you already have, reached with a study- alias from ~/.ssh/config.", "Una máquina que ya tienes, con un alias study- de ~/.ssh/config.")],
+    vm: [() => t("Virtual machine", "Máquina virtual"), () => t("A disposable VM with a clean snapshot to go back to.", "Una VM desechable con un snapshot limpio al que volver.")],
+    container: [() => t("Container", "Contenedor"), () => t("Fast and disposable. No systemd or reboot unless your image provides it.", "Rápido y desechable. Sin systemd ni reinicio salvo que tu imagen los traiga.")],
+  };
+  const FIELDS = {
+    guest: [() => t("SSH alias", "Alias SSH"), "study-linux"], hostname: [() => t("Expected hostname", "Hostname esperado"), "lab1"],
+    template: [() => t("VM template", "Plantilla de VM"), "rocky10-base"], snapshot: [() => "Snapshot", "clean"],
+    context: [() => t("Docker context", "Contexto de Docker"), "study-docker"], container: [() => t("Container name", "Nombre del contenedor"), "study-demo"],
+  };
+  const NEEDS = { theory: [], ssh: ["guest", "hostname"], vm: ["guest", "hostname", "template", "snapshot"], container: ["context", "container"] };
+  function targetView() {
+    if (!env) {
+      ctx.view.append(info("…"));
+      loadEnv().then(x => {
+        if (ctx.page() !== "target") return;
+        if (x) return ctx.show("target");
+        ctx.view.replaceChildren(info(t("Needs a connection to the server.", "Necesita conexión con el servidor.")));
+      });
+      return;
+    }
+    const c = ui.target ||= structuredClone(env.config);
+    const tiles = el("div", "tiles", Object.entries(MODE).map(([k, [name, text]]) => {
+      const b = el("button", "tile compact" + (c.mode === k ? " chosen" : ""), el("span", "tile-title", name()), el("span", "tile-text", text()));
+      b.type = "button";
+      b.dataset.mode = k;
+      b.setAttribute("aria-pressed", String(c.mode === k));
+      b.onclick = () => { if (k !== c.mode) ui.target = k === env.config.mode ? null : { mode: k, caps: [...env.defaults[k]] }; ctx.show("target"); };
+      return b;
+    }));
+    const fields = NEEDS[c.mode].map(k => {
+      const x = input(FIELDS[k][1], c[k] || "", false, { id: "target-" + k, type: "text" });
+      x.oninput = () => { c[k] = x.value.trim(); };
+      const l = el("label", "", FIELDS[k][0]());
+      l.htmlFor = x.id;
+      return el("div", "create-field", l, x);
+    });
+    const caps = c.mode === "theory" ? null : el("div", "create-checks", env.caps.map(k => {
+      const x = el("input", "");
+      x.type = "checkbox";
+      x.checked = c.caps.includes(k);
+      x.onchange = () => { c.caps = x.checked ? [...c.caps, k] : c.caps.filter(y => y !== k); };
+      return el("label", "", x, CAPS[k]());
+    }));
+    const status = info("");
+    status.setAttribute("role", "status");
+    status.id = "target-status";
+    const tally = { ready: 0, variant: 0, unavailable: 0 };
+    for (const l of labs()) tally[stateOf(l).state]++;
+    ctx.view.append(tiles, box(el("h3", "", MODE[c.mode][0]()), fields.length ? el("div", "create-grid", fields) : null,
+      caps ? el("div", "stack", info(t("What this machine can do. Exercises that need more switch to their paper version.", "Qué puede hacer esta máquina. Los ejercicios que pidan más pasan a su versión en papel.")), caps) : null,
+      row(btn(t("Save environment", "Guardar entorno"), async () => {
+        try {
+          const { configured, ...config } = c;
+          env = await labApi({ action: "configure", config });
+          // Checkers and results belong to the previous machine.
+          Object.assign(ui, { target: null, script: {}, output: {}, result: {} });
+          ctx.show("target");
+          document.getElementById("target-status").textContent = t("Saved.", "Guardado.");
+        } catch (e) { status.textContent = !/^Invalid/.test(e.message) ? t("Could not save: ", "No se pudo guardar: ") + e.message : t("Check the names. Aliases start with study- and never include passwords.", "Revisa los nombres. Los alias empiezan por study- y nunca llevan contraseñas."); }
+      }, true, { id: "save-target" })), status),
+    box(el("h3", "", t("With the saved environment", "Con el entorno guardado")), el("div", "chip-row",
+      pill(tally.ready + t(" ready", " listos"), "ok"), tally.variant ? pill(tally.variant + t(" on paper", " en papel"), "warn") : null,
+      tally.unavailable ? pill(tally.unavailable + t(" unavailable", " no disponibles")) : null),
+    info(env.direct ? t("This server can run the read-only checks after you confirm each one.", "Este servidor puede ejecutar las comprobaciones de solo lectura, con tu confirmación en cada una.")
+      : t("The app does not connect to any machine. You run the checker and paste its output.", "La app no se conecta a ninguna máquina. Tú ejecutas el comprobador y pegas la salida.")),
+    info(t("Saving never creates, starts or changes machines. No passwords or keys are stored here.", "Guardar no crea, arranca ni cambia máquinas. Aquí no se guardan contraseñas ni claves."))));
+  }
+
+  // ---- merge review ----
+  function review(draft, send, busy) {
+    const r = draft.review, root = el("div", "stack");
+    root.id = "review";
+    const of = u => r.blockers.filter(b => b.unit === u.id);
+    const name = k => r.sources[k]?.title || k;
+    const pending = draft.units.filter(u => of(u).length);
+    root.append(el("div", "summary", ctx.ring(draft.units.length - pending.length, draft.units.length), el("div", "summary-text",
+      el("p", "lead", r.blockers.length ? many(r.blockers.length, "decision left before publishing|decisions left before publishing", "decisión pendiente antes de publicar|decisiones pendientes antes de publicar")
+        : t("Nothing pending. You can publish.", "Nada pendiente. Ya puedes publicar.")),
+      info(t("Grouping, scores and gaps are automatic. Whether something is true is your call.", "Agrupar, puntuar y buscar lagunas es automático. Decidir si algo es cierto te toca a ti.")))));
+
+    root.append(keep("rv-sources", detail(t("Sources", "Fuentes") + " · " + Object.keys(r.sources).length, info(t("Type and date affect which explanation is proposed first.", "El tipo y la fecha influyen en qué explicación se propone primero.")),
+      Object.entries(r.sources).map(([k, s]) => {
+        const kind = select(t("Type of source", "Tipo de fuente") + " · " + s.title, Object.entries(SOURCE_KIND).map(([v, f]) => [v, f()]),
+          r.decisions.kinds?.[k] || s.kind, v => send({ kinds: { [k]: v } }), { disabled: busy });
+        const date = input(t("Year", "Año"), r.decisions.dates?.[k] ?? s.date, false, { type: "text" });
+        date.inputMode = "numeric";
+        date.className = "year";
+        date.onchange = () => send({ dates: { [k]: date.value.trim() } });
+        return el("div", "source-row", el("strong", "", s.title), row(kind, date));
+      }))));
+
+    root.append(aiPanel(draft, send.token, send.apply));
+
+    const scopes = [["pending", t("Pending", "Pendientes") + " · " + pending.length], r.update ? ["changed", t("What is new", "Novedades") + " · " + draft.units.filter(u => u.change || u.suggest).length] : null,
+      ["all", t("All", "Todas") + " · " + draft.units.length]].filter(Boolean);
+    if (!scopes.some(s => s[0] === ui.scope)) ui.scope = "pending";
+    const scope = !pending.length && ui.scope === "pending" ? (r.update ? "changed" : "all") : ui.scope;
+    root.append(el("div", "chip-row", scopes.map(([k, label]) => {
+      const b = btn(label, () => { ui.scope = k; ctx.refresh(); });
+      b.className = "fchip" + (scope === k ? " on" : "");
+      b.setAttribute("aria-pressed", String(scope === k));
+      return b;
+    })));
+    const list = draft.units.filter(u => scope === "all" || (scope === "changed" ? u.change || u.suggest : of(u).length));
+    for (const u of list) root.append(reviewUnit(u));
+    if (!list.length) root.append(el("p", "muted", t("Nothing here.", "Nada por aquí.")));
+    return root;
+
+    function reviewUnit(u) {
+      const todo = of(u), body = el("div", "stack fold-content"), key = "rv:" + u.id;
+      const change = { new: t("New", "Nuevo"), theory: t("Text changes", "Cambia el texto"), more: t("Gains material", "Gana material") }[u.change];
+      const d = el("details", "card review-unit", el("summary", "", el("span", "fh",
+        el("span", "fh-mark" + (todo.length ? " warn" : " ok"), todo.length ? "!" : "✓"), el("span", "tile-title grow", u.title),
+        change ? pill(change, "info") : null, u.suggest ? pill(t("Better source found", "Hay una fuente mejor"), "warn") : null,
+        todo.length ? pill(many(todo.length, "pending|pending", "pendiente|pendientes"), "warn") : null)), body);
+      d.dataset.unit = u.id;
+      const open = ui.open.has(key) || (scope === "pending" && list[0] === u && !list.some(x => ui.open.has("rv:" + x.id)));
+      d.ontoggle = () => { if (d.open) { ui.open.add(key); if (!body.childNodes.length) fill(); } else ui.open.delete(key); };
+      if (open) { d.open = true; fill(); }
+      return d;
+
+      function fill() {
+        for (const c of u.conflicts) {
+          const side = (k, choice) => {
+            const b = el("button", "hint" + (c.choice === choice ? " open" : " locked"), el("span", "hint-num", c.choice === choice ? "✓" : k.toUpperCase()),
+              el("span", "", c[k].text, " ", el("span", "muted small", "· " + name(c[k].source))));
+            b.type = "button";
+            b.disabled = busy;
+            b.dataset.side = c[k].source;
+            b.onclick = () => send({ conflicts: { [c.id]: choice } });
+            return b;
+          };
+          body.append(box(el("h3", "", t("Do these agree? Pick the right one", "¿Coinciden? Elige la correcta")), side("a", "a"), side("b", "b"),
+            btn(t("Both are right, depending on the context", "Las dos valen, según el contexto"), () => send({ conflicts: { [c.id]: "both" } }), false, { disabled: busy })));
+        }
+        const gaps = u.gaps.filter(g => g.blocking && !g.accepted);
+        if (gaps.length) body.append(box(el("h3", "", t("Something is missing", "Falta algo")), p(t("This required objective has no ", "Este objetivo obligatorio no tiene ") + gaps.map(g => GAP[g.kind]()).join(t(" or ", " ni ")) + "."),
+          info(t("Add material, load an AI proposal or accept the gap for now.", "Añade material, carga una propuesta de IA o acepta la laguna por ahora.")),
+          btn(t("Accept for now", "Aceptar por ahora"), () => send({ accept: { [u.id]: [...u.gaps.filter(g => g.accepted), ...gaps].map(g => g.kind) } }), false, { disabled: busy })));
+        body.append(box(kicker(t("Explanation students will see", "Explicación que se verá")), u.theory.text ? rich(u.theory.text) : info("—"),
+          info(u.theory.origin === "source" ? t("Main source: ", "Fuente principal: ") + name(u.theory.source) : u.review && u.review !== "done" ? t("Written with AI. Not reviewed yet.", "Redactado con IA. Sin revisar.") : origin(u.theory)),
+          r.weak.some(w => w.unit === u.id) ? el("p", "note", t("Little overlap with the cited excerpts. Read it with care.", "Se parece poco a los fragmentos que cita. Léelo con atención.")) : null,
+          u.review && u.review !== "done" ? btn(t("I have read it. Approve the AI content", "Lo he leído. Aprobar lo escrito con IA"), () => send({ reviewed: { [u.id]: u.review } }), true, { disabled: busy }) : null,
+          detail(t("Edit the text", "Editar el texto"), (() => {
+            const field = input(t("Explanation", "Explicación"), u.theory.text, true);
+            field.rows = 8;
+            // A repaint after another decision must not lose what is being written.
+            field.value = ui.text[send.token + u.id] ?? u.theory.text;
+            field.oninput = () => { ui.text[send.token + u.id] = field.value; };
+            // The text stays here until the server has it.
+            const own = async text => {
+              const key = send.token + u.id, sent = ui.text[key];
+              // Anything typed while it was being saved also stays.
+              if (await send({ theory: { [u.id]: text } }) && ui.text[key] === sent) { delete ui.text[key]; ctx.refresh(); }
+            };
+            return el("div", "stack", field, row(btn(t("Use my text", "Usar mi texto"), () => own(field.value.trim() || null), false, { disabled: busy }),
+              u.theory.origin === "manual" ? btn(t("Undo my text", "Deshacer mi texto"), () => own(null), false, { disabled: busy }) : null));
+          })())));
+        if (u.matrix.length > 1) body.append(box(el("h3", "", t("Compare sources", "Comparar fuentes")), u.matrix.map(m => el("div", "source-row",
+          el("div", "row", el("strong", "grow", name(m.source)), m.source === u.suggest ? pill(t("Scores higher", "Puntúa más"), "warn") : null, pill(Math.round(m.total * 100) + "/100"),
+            m.role === "canonical" ? pill(t("Main source", "Fuente principal"), "ok") : m.theory ? btn(t("Use this one", "Usar esta"), () => send({ canonical: { [u.id]: m.source } }), false, { disabled: busy }) : null),
+          score(m)))));
+        const extra = draft.labs.filter(l => l.unit === u.id);
+        body.append(info([many(u.examples.length, "example|examples", "ejemplo|ejemplos"), many(u.alternatives.length, "alternative|alternatives", "alternativa|alternativas"),
+          many(extra.length, "practice|practices", "práctica|prácticas"), many(u.duplicates, "repeat folded|repeats folded", "repetición agrupada|repeticiones agrupadas")].join(" · ")));
+        // Everything the approval covers has to be readable here.
+        const written = [...[...u.examples, ...u.alternatives].filter(e => e.origin === "ai").map(e => el("div", "stack", el("strong", "", e.title),
+          e.when ? p(t("When to choose it: ", "Cuándo elegirla: ") + e.when) : null, e.text ? rich(e.text) : null, e.code ? copyBox(e.code) : null)),
+        ...extra.filter(l => l.origin === "ai").map(aiLab),
+        u.cards.length ? el("div", "stack", el("strong", "", t("Cards", "Tarjetas")), u.cards.map(c => el("div", "", p(c.question), info(c.answer)))) : null].filter(Boolean);
+        if (u.review && u.review !== "done" && written.length) body.append(detail(t("Read examples, practice and cards", "Leer ejemplos, práctica y tarjetas"), written));
+        const need = el("input", "");
+        need.type = "checkbox";
+        need.checked = u.required;
+        need.disabled = busy;
+        need.onchange = () => send({ required: { [u.id]: need.checked } });
+        body.append(el("div", "create-checks", el("label", "", need, t("Required objective", "Objetivo obligatorio"))));
+      }
+    }
+  }
+  function aiLab(l) {
+    const list = (title, rows) => rows.length ? [info(title), el("ul", "tasks", rows.map(x => el("li", "", x)))] : [];
+    return el("div", "stack", el("strong", "", KIND[l.kind]() + " · " + l.title), rich(l.statement), list(t("Tasks", "Tareas"), l.tasks), list(t("Hints", "Pistas"), l.hints),
+      list(t("Checks", "Comprobaciones"), l.checks.map(({ id, type, label, hint, ...what }) => [label, [type, ...Object.values(what)].join(" "), hint].filter(Boolean).join(" · "))),
+      [[t("Solution", "Solución"), l.solution], [t("Start again", "Volver a empezar"), l.rollback]].flatMap(([title, x]) => x ? [info(title), copyBox(x)] : []),
+      l.variant ? [info(t("Paper version", "Versión en papel")), rich(l.variant)] : null);
+  }
+  function aiPanel(draft, token, apply) {
+    const status = info(ui.note || "");
+    status.setAttribute("role", "status");
+    const fail = (name, e) => { ui.note = name + e.message; ctx.refresh(); };
+    const file = el("input", "");
+    file.type = "file";
+    file.accept = ".json,application/json";
+    file.id = "proposal-file";
+    file.setAttribute("aria-label", t("AI answer", "Respuesta de la IA"));
+    file.onchange = async () => {
+      const f = file.files[0];
+      if (!f) return;
+      try {
+        if (f.size > 3500000) throw Error(t("File too large", "Archivo demasiado grande"));
+        const raw = (await f.text()).trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+        ui.note = "";
+        await apply("proposal", { proposal: JSON.parse(raw) });
+        ui.open.delete("rv-ai");
+        ctx.refresh();
+      } catch (e) { fail(t("Proposal rejected: ", "Propuesta rechazada: "), e); }
+    };
+    return keep("rv-ai", detail(t("Improve the writing with AI (optional)", "Mejorar la redacción con IA (opcional)"),
+      p(t("Download the assignment, give it to a capable model of your choice, and load its answer here. The app never sends it by itself.",
+        "Descarga el encargo, dáselo al modelo potente que prefieras, y carga aquí su respuesta. La app no lo envía por su cuenta.")),
+      draft.review.included ? row(btn(t("Use the answer included with the material", "Usar la respuesta incluida con el material"), async () => {
+        try { ui.note = ""; await apply("proposal", { included: true }); ui.open.delete("rv-ai"); ctx.refresh(); }
+        catch (e) { fail(t("Proposal rejected: ", "Propuesta rechazada: "), e); }
+      }, false, { id: "use-included" })) : null,
+      info(t("The assignment contains excerpts of your material. Share it only where you may.", "El encargo contiene fragmentos de tu material. Compártelo solo donde puedas.")),
+      row(btn(t("Download assignment", "Descargar encargo"), async () => {
+        try {
+          const r = await fetch("/api/import/brief", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+          if (!r.ok) throw Error(`HTTP ${r.status}`);
+          const a = el("a", "");
+          a.href = URL.createObjectURL(await r.blob());
+          a.download = draft.id + ".brief.json";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+        } catch (e) { fail("", e); }
+      }, false, { id: "download-brief" })), el("label", "small muted", t("Load the answer", "Cargar la respuesta"), file), status));
+  }
+
+  function openLab(id) {
+    ui.kind = "";
+    ui.open.add(id);
+    ctx.show("labs");
+    ctx.view.querySelector(`[data-lab="${id}"]`)?.scrollIntoView({ block: "center" });
+  }
+
+  return { path, themes, themeCard, openTheme, photo, coverage, labs: labsView, target: targetView, review, loadEnv, done, updated, nextUnit, nextLab, themeOf, openLab };
+};

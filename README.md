@@ -1,0 +1,69 @@
+<div align="center">
+  <img src="core/web/portable/icon.svg" alt="" width="88" height="88">
+  <h1>Study Lab</h1>
+  <p><strong>Turn your own notes, books and videos into a course you can study.</strong><br>
+  Self-hosted, private, on your phone and your computer. No AI account needed.</p>
+  <p>
+    <a href="https://github.com/karbono/study-lab/actions/workflows/ci.yml"><img src="https://github.com/karbono/study-lab/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3b6fe0.svg" alt="AGPL-3.0"></a>
+    <img src="https://img.shields.io/badge/Docker-Compose-2496ed.svg" alt="Docker Compose">
+  </p>
+  <p><strong>English</strong> · <a href="README.es.md">Español</a></p>
+</div>
+
+<p align="center"><img src="docs/screenshots/en-academy-desktop.webp" alt="The academy with one course in progress" width="100%"></p>
+
+| Today | A chapter | Practice | Light mode |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/en-today.webp" alt="What to do today"> | <img src="docs/screenshots/en-chapter.webp" alt="A chapter with its theory"> | <img src="docs/screenshots/en-practice.webp" alt="Practice"> | <img src="docs/screenshots/en-chapters-light.webp" alt="List of chapters in light mode"> |
+
+<sub>Screenshots with invented courses.</sub>
+
+## Start
+
+You need [Docker](https://docs.docker.com/get-docker/) with Compose.
+
+```sh
+git clone https://github.com/karbono/study-lab.git
+cd study-lab
+docker compose up -d --build
+docker compose exec study cat progress/.access-key
+```
+
+The last command prints your access key, made on the first start. Open <http://127.0.0.1:8010> and enter it. The page follows the language of your browser, English or Spanish.
+
+## Your first course
+
+The academy starts empty and shows you the way:
+
+1. **Gather your material.** Paste notes, upload up to 12 files (16 MB in total) or leave a folder in `inbox/`. It reads PDF with text, unprotected EPUB, Markdown, HTML, plain text and VTT or SRT subtitles. With nothing at hand, **Search for free material** asks Internet Archive, Wikibooks, Wikiversity, GitHub and PeerTube, and shows author and licence.
+2. **Say what it is for.** An exam, work or curiosity, your time and what you already know. «I do not know» is a valid answer.
+3. **Read the report.** What your sources cover, what repeats, where they contradict each other and what is missing.
+4. **Review, publish and study.** Nothing enters a course until you approve it. **+ Add material** makes it grow later and keeps your progress.
+
+Would you rather look first? The app brings a [guided example](examples/README.md) with invented sources, in Spanish.
+
+## What it does
+
+- **Chapters from your sources**, with theory, examples, practice and the reference of where each thing comes from.
+- **Exercises, cards and mock exams** taken from your material. When there is not enough for a chapter, it says so instead of making it up.
+- **Study at your own pace**: a session chains chapter, review and practice, with no time limit unless you want one.
+- **Phone first**: installable, works offline and keeps your progress in step across devices.
+- **Real practice, optional**: checks for an environment of yours over SSH, Docker, Kubernetes, OpenShift or Proxmox. See [labs](providers/README.md).
+- **AI, optional**: without it, search and tutor work with excerpts of your material. You can connect a local model or any API compatible with OpenAI.
+- **Telegram bot, optional**: daily challenge and review cards. See [bot](core/bot/README.md).
+
+## Privacy
+
+Everything stays on your computer. The app has no telemetry and one learner per installation. It contacts others only when you search for free material (they get the words you type), when you configure an AI provider (it gets questions and excerpts) or when you enable a connector or the bot.
+
+Use material you are allowed to use. A course made from someone else's book or video is for you, not for publishing.
+
+## More
+
+- [Configuration](docs/configuration.md): phone and HTTPS, large folders and NAS, AI, transcription, connectors, backup and updates.
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Credits](CREDITS.md)
+
+## Licence
+
+[AGPL-3.0](LICENSE). You can use, change and share it. If you offer a changed version over a network, you must offer its source to the people who use it. Your courses are yours: the licence covers the app only. Photos and fonts keep [their own licences](CREDITS.md).

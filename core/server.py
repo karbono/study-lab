@@ -1,0 +1,894 @@
+"""Study Lab HTTP entry point. Native SSH and VM controls are opt-in."""
+import base64
+import hashlib
+import hmac
+import importlib.util
+import json
+import os
+import fcntl
+import re
+import secrets
+import subprocess
+import sys
+import random
+import stat
+import threading
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import tempfile
+CORE = Path(__file__).resolve().parent
+BASE = CORE.parent
+sys.path[:0] = [str(p) for p in (CORE, CORE/"ai", CORE/"importer", BASE/"providers")]
+import catalog
+import academy
+import covers
+import pwa
+import packages
+import downloads
+if importlib.util.find_spec("exam"):
+    import exam
+else:  # the public edition does not carry the RHCSA course
+    exam = None
+import labctl
+import labs
+
+ROOT = catalog.ROOT/"rhcsa"
+WEB = CORE/"web"
+CONF = BASE/"private"/"lab.conf"
+HOST = os.getenv("STUDY_BIND","127.0.0.1")
+PROGRESS = Path(os.getenv("STUDY_PROGRESS_DIR",BASE/"progress"))
+MEDIA = Path(os.getenv("STUDY_MEDIA_DIR",BASE/"media"))
+MOUNTS = {"course":MEDIA/"rhcsa", "subs":catalog.SUBS/"rhcsa"}
+SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+            "-o", "StrictHostKeyChecking=yes"]
+if os.environ.get("RHCSA_SSH_KEY"):
+    SSH_OPTS += ["-i", os.environ["RHCSA_SSH_KEY"], "-o", "IdentitiesOnly=yes"]
+RUN_TIMEOUT = 90  # seconds per command
+SETUP_TIMEOUT = 600  # scenario setup can pull a container image
+STEP_TIMEOUT = 25  # seconds per scenario check step (on the VM)
+MARKER_DIR = "/var/lib/rhcsa-scenarios"  # on the VM: one file per prepared scenario
+MAX_PROGRESS = 5 * 1024 * 1024  # bytes; real progress is a few KB
+_progress_lock = threading.Lock()
+AUTH_COOKIE = "study_lab_auth"
+AUTH_MAX_AGE = 180 * 24 * 3600  # seconds; change the token to log every browser out
+MIN_TOKEN = 16
+
+
+# ---- API login ----
+def load_token(env=os.environ):
+    """The shared API token from STUDY_API_TOKEN or STUDY_API_TOKEN_FILE.
+    Returns (token or None, problem or None). A too short token counts as none."""
+    token, src = env.get("STUDY_API_TOKEN"), "STUDY_API_TOKEN"
+    path = env.get("STUDY_API_TOKEN_FILE")
+    if not token and path:
+        src = path
+        try:
+            token = Path(path).read_text(encoding="utf-8").strip()
+            if os.stat(path).st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+                print(f"warning: {path} is readable by others, chmod 600 it", file=sys.stderr, flush=True)
+        except OSError as e:
+            return None, f"cannot read {path}: {e.strerror}"
+    if not token:
+        return None, "Empty token file" if path else None
+    if len(token) < MIN_TOKEN:
+        return None, f"the token in {src} is shorter than {MIN_TOKEN} characters"
+    return token, None
+
+
+def own_key(folder, env=os.environ):
+    """With STUDY_AUTO_KEY=1 and no token, the first start makes a key and keeps it next to the progress."""
+    if env.get("STUDY_AUTO_KEY") != "1" or env.get("STUDY_API_TOKEN") or env.get("STUDY_API_TOKEN_FILE"):
+        return None
+    path = Path(folder)/".access-key"
+    if path.exists() and not path.stat().st_size:
+        path.unlink(missing_ok=True)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=".access-key-") as f:  # mode 0600
+            f.write(secrets.token_urlsafe(24)+"\n")
+            f.flush()
+            try:
+                os.link(f.name, path)  # whole or not at all, and the first one wins
+            except FileExistsError:
+                pass
+            except OSError:  # a disk without hard links
+                path.write_text(Path(f.name).read_text())
+                path.chmod(0o600)
+    return path
+
+
+def is_loopback(host):
+    return host in ("localhost", "::1", "127.0.0.1")
+
+
+def api_mode(host, token, problem=None, open_flag=False):
+    """Private by default, even behind a local proxy. Only direct tests may opt out."""
+    if token:
+        return "auth"
+    if problem:
+        return "off"
+    return "open" if is_loopback(host) and open_flag else "off"
+
+
+def open_flag(env=os.environ):
+    return (env.get("STUDY_API_OPEN") or "").strip() == "1"
+
+
+def session_value(token):
+    """What the cookie holds: derived from the token, never the token itself."""
+    return hmac.new(token.encode(), b"study lab browser session", hashlib.sha256).hexdigest()
+
+
+KEY_FILE = own_key(PROGRESS)
+TOKEN, TOKEN_PROBLEM = load_token(dict(os.environ,STUDY_API_TOKEN_FILE=str(KEY_FILE)) if KEY_FILE else os.environ)
+API_MODE = api_mode(HOST, TOKEN, TOKEN_PROBLEM, open_flag())
+
+
+def read_conf():
+    conf = {}
+    try:
+        for line in CONF.read_text(encoding="utf-8").splitlines():
+            m = re.match(r'^\s*([A-Z0-9_]+)\s*=\s*"?([^"#]*)"?', line)
+            if m:
+                conf[m.group(1)] = m.group(2).strip()
+    except OSError:
+        pass
+    for key in ("SERVER1_HOST", "SSH_USER", "VM_HOSTS"):
+        if os.environ.get("RHCSA_" + key):
+            conf[key] = os.environ["RHCSA_" + key]
+    return conf
+
+
+# ---- progress file ----
+def read_progress(path):
+    """Returns (state or None, hash or None)."""
+    try:
+        raw = path.read_bytes() if not path.is_symlink() else None
+        if raw is None: return None,None
+    except FileNotFoundError:
+        return None, None
+    try:
+        state = json.loads(raw)
+    except ValueError:
+        state = None  # broken file (bad merge?): the hash still lets a client overwrite it
+    return state, hashlib.sha256(raw).hexdigest()
+
+
+def valid_state(state):
+    return (isinstance(state, dict) and state.get("version") in (1, 2)
+            and isinstance(state.get("videos", {}), dict))
+
+
+def write_progress(path,state, base):
+    """Save state if nobody changed the file since the client loaded `base`.
+    Returns (saved, state, hash)."""
+    path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with _progress_lock, open(path.with_name(path.name+".lock"),"a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        cur_state, cur_hash = read_progress(path)
+        if base != cur_hash:
+            return False, cur_state, cur_hash
+        # Sorted, indented JSON keeps git diffs small and readable.
+        raw = (json.dumps(state, indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode()
+        with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
+            tmp.write(raw)
+        os.replace(tmp.name,path)
+        return True, state, hashlib.sha256(raw).hexdigest()
+
+
+def target():
+    c = read_conf()
+    return f"{c.get('SSH_USER') or 'root'}@{c.get('SERVER1_HOST') or 'server1.example.com'}"
+
+
+def load(name):
+    return json.loads((ROOT / "data" / name).read_text(encoding="utf-8"))
+
+
+def find_command(kind, item_id, field="verify"):
+    """Look up a command in the data files. Returns None if not found."""
+    if kind == "challenge":
+        items = load("challenges.json")
+    elif kind == "ticket":
+        items = load("tickets.json")
+    elif kind == "mock":
+        items = [t for m in load("mocks.json") for t in m["tasks"]]
+    elif kind == "lab":
+        items, field = load("labs.json"), "check" if field == "verify" else field
+    else:
+        return None
+    for it in items:
+        if it.get("id") == item_id:
+            return it.get(field)
+    return None
+
+
+def run_remote(script, dest=None, timeout=RUN_TIMEOUT):
+    """Run a bash script on the target over SSH. Returns a result dict."""
+    dest = dest or target()
+    try:
+        p = subprocess.run(["ssh", *SSH_OPTS, dest, "bash -s"], input=script,
+                           capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "exit": None, "output": f"Timed out after {timeout}s", "target": dest, "raw": ""}
+    out = (p.stdout + p.stderr).strip()
+    last = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ""
+    return {"ok": last == "OK", "exit": p.returncode, "output": out[-4000:], "target": dest,
+            "raw": p.stdout}
+
+
+# ---- scenarios (data/scenarios.json, built by tools/build_scenarios.py) ----
+def find_scenario(item_id):
+    try:
+        items = load("scenarios.json")
+    except OSError:
+        return None
+    for it in items:
+        if it.get("id") == item_id:
+            return it
+    return None
+
+
+def scenario_target(sc):
+    """user@host for the VM a scenario runs on. VM_HOSTS in lab.conf maps the
+    VM names to addresses ("vm1:192.0.2.10 vm2:192.0.2.11")."""
+    c = read_conf()
+    hosts = dict(pair.split(":", 1) for pair in (c.get("VM_HOSTS") or "").split() if ":" in pair)
+    vm = sc.get("vm") or "rhel2"
+    return f"{c.get('SSH_USER') or 'root'}@{hosts.get(vm, vm)}"
+
+
+def b64(text):
+    return base64.b64encode(text.encode()).decode()
+
+
+def marker(sc):
+    return f"{MARKER_DIR}/{sc['id']}"
+
+
+def setup_script(sc):
+    """The scenario setup, then a marker file so the checks know it ran."""
+    return (f"echo {b64(sc['setup'])} | base64 -d | bash || {{ echo 'Setup failed'; exit 1; }}\n"
+            f"mkdir -p {MARKER_DIR} && date +%s > {marker(sc)}\necho OK\n")
+
+
+def check_steps(sc):
+    """All steps of a scenario: the built-in "was it prepared" step first."""
+    first = {"label": "The scenario was prepared on this VM (Prepare button)",
+             "cmd": f"[ -f {marker(sc)} ]"}
+    return [first, *sc["checks"]]
+
+
+def check_script(sc):
+    return steps_script(check_steps(sc))
+
+
+def steps_script(steps):
+    """One bash script that runs every step by itself and prints, per step,
+    '@@STEP <n> <exit code>' followed by the step output and '@@END'.
+    Commands travel base64-encoded so no quoting can break them."""
+    lines = []
+    for i, step in enumerate(steps):
+        lines.append(f"out=$(timeout {STEP_TIMEOUT} bash -c \"$(echo {b64(step['cmd'])} | base64 -d)\" 2>&1 </dev/null); "
+                     f"rc=$?; printf '@@STEP %d %d\\n%s\\n@@END\\n' {i} \"$rc\" \"$out\"")
+    return "\n".join(lines) + "\n"
+
+
+def parse_steps(sc, stdout):
+    return parse_step_results(check_steps(sc), stdout)
+
+
+def parse_step_results(all_steps, stdout):
+    """Turn the output of steps_script into [{label, ok, output}]. A step that
+    printed nothing (SSH died half way) counts as failed."""
+    found = {}
+    for m in re.finditer(r"^@@STEP (\d+) (\d+)\n(.*?)\n?@@END$", stdout, re.S | re.M):
+        found[int(m.group(1))] = (m.group(2) == "0", m.group(3).strip()[-600:])
+    steps = []
+    for i, step in enumerate(all_steps):
+        ok, out = found.get(i, (False, "not run"))
+        steps.append({"label": step["label"], "ok": ok, "output": "" if ok else out})
+    return steps
+
+
+def run_scenario(sc, action):
+    dest = scenario_target(sc)
+    if action == "setup":
+        r = run_remote(setup_script(sc), dest, SETUP_TIMEOUT)
+        return {"ok": r["ok"], "output": r["output"], "target": dest}
+    r = run_remote(check_script(sc), dest, RUN_TIMEOUT + STEP_TIMEOUT * len(sc["checks"]))
+    steps = parse_steps(sc, r.pop("raw", ""))
+    res = {"ok": all(s["ok"] for s in steps), "steps": steps, "target": dest}
+    if r["exit"] != 0:
+        res["error"] = r["output"][-300:]
+    return res
+
+
+# ---- lab VMs (tools/labctl.py) ----
+_lab = None
+_lab_guard = threading.Lock()
+
+
+def lab():
+    global _lab
+    with _lab_guard:
+        if _lab is None:
+            _lab = labctl.Lab(read_conf())
+        return _lab
+
+
+def vm_dest(name):
+    c = read_conf()
+    hosts = labctl.parse_pairs(c.get("VM_HOSTS"))
+    return f"{c.get('SSH_USER') or 'root'}@{hosts.get(name, name)}"
+
+
+def ssh_ready(dest, timeout=8):
+    try:
+        return subprocess.run(["ssh", *SSH_OPTS, dest, "true"], capture_output=True, timeout=timeout).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def lab_status():
+    st = lab().status()
+    running = [vm for vm in st["vms"] if vm.get("status") == "running"]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for vm, ok in zip(running, pool.map(lambda v: ssh_ready(vm_dest(v["name"])), running)):
+            vm["ssh"] = ok
+    st["roles"] = {EXAM_VM: "exam", HELPER_VM: "helper"}
+    return st
+
+
+# ---- exam simulator (tools/exam.py) ----
+EXAM_VM = "rhel2"  # where the tasks are done
+HELPER_VM = "rhel1"  # NFS and time server for some tasks
+
+
+def exam_consts():
+    hosts = labctl.parse_pairs(read_conf().get("VM_HOSTS"))
+    return {"helper_ip": hosts.get(HELPER_VM, HELPER_VM), "server_ip": hosts.get(EXAM_VM, EXAM_VM)}
+
+
+def exam_objectives():
+    return {o["id"] for g in load("ex200-objectives.json")["groups"] for o in g["objectives"]}
+
+
+def run_exam(body):
+    """Returns (status, json). The exam is rebuilt from seed, size, focus and
+    console every time: no command ever comes from the browser."""
+    action = body.get("action")
+    if action not in ("new", "setup", "grade", "review"):
+        return 400, {"error": "action must be new, setup, grade or review"}
+    if exam is None:
+        return 503, {"error": "no exam bank on this server"}
+    try:
+        bank = exam.load_bank(ROOT/"data"/"exam-bank.json")
+    except (OSError, ValueError):
+        return 503, {"error": "no exam bank on this server"}
+    seed = body.get("seed")
+    if action == "new" and seed is None:
+        seed = random.SystemRandom().randrange(1, exam.MAX_SEED)
+    size, focus, console = body.get("size"), body.get("focus") or [], body.get("console", False)
+    if not exam.valid_request(bank, exam_objectives(), seed, size, focus, console):
+        return 400, {"error": "bad exam request"}
+    tasks = exam.generate(bank, seed, size, focus, console, exam_consts())
+    pub = exam.public(bank, tasks, seed, size, focus, console)
+    if action == "new":
+        return 200, {**pub, "vm": EXAM_VM, "helperVm": HELPER_VM}
+    if body.get("bank") != pub["bank"]:
+        return 409, {"error": "The exam bank changed since this exam was built. Start a new exam."}
+    dest = vm_dest(EXAM_VM)
+    if action == "review":
+        return 200, {"solutions": exam.solutions(tasks)}
+    if action == "setup":
+        helper = exam.helper_script(tasks)
+        if helper:
+            r = run_remote(helper, vm_dest(HELPER_VM), SETUP_TIMEOUT)
+            if not r["ok"]:
+                return 200, {"ok": False, "output": r["output"], "target": r["target"],
+                             "where": "helper"}
+        r = run_remote(exam.setup_script(bank, tasks, seed), dest, SETUP_TIMEOUT)
+        return 200, {"ok": r["ok"], "output": r["output"], "target": dest, "where": "exam"}
+    steps = exam.grade_steps(tasks, seed)
+    r = run_remote(steps_script(steps), dest, RUN_TIMEOUT + STEP_TIMEOUT * len(steps))
+    res = exam.score(tasks, steps, parse_step_results(steps, r.pop("raw", "")))
+    res["target"] = dest
+    if r["exit"] != 0:
+        res["error"] = r["output"][-300:]
+    return 200, res
+
+
+CHECKS_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_CHECKS")=="1"
+LAB_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_RHCSA_LABS")=="1"
+IMPORT = {"/api/import/"+x for x in ("draft","publish","review","proposal","brief","revise","drafts","open","discard","scan","plan","job",*catalog.FIND)}
+# Both interfaces use one stylesheet and one icon set. The alias keeps them inside the offline scope.
+SHARED = {"/portable/shell.css":["style.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
+          "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/flow.js":["flow.js"]}
+# Free photos and fonts of the app. The login page needs them too.
+ASSET = re.compile(r"/portable/(photos/[a-z]+(-s)?\.webp|fonts/[a-z]+\.woff2)")
+COVER = re.compile(r"/portable/covers/([a-z0-9][a-z0-9_-]{0,62})/([a-z0-9-]+\.[a-z]+)")
+LIMITS = {"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/proposal":4_000_000,
+          "/api/import/review":64_000,"/api/labs":100_000,"/api/cover":2_100_000}
+ALLOWED = {"localhost","127.0.0.1","[::1]"} | set(os.getenv("STUDY_HOSTS","").split(","))
+
+
+def shelf():
+    return PROGRESS/".covers"
+
+
+def course_labs(ident,body=None):
+    """Target settings and state checks for generic courses. Returns (status, json)."""
+    course = catalog.courses[ident]
+    folder = PROGRESS/".labs"
+    config = labs.load(folder,ident,catalog.metadata[ident]["labProvider"])
+    rows = catalog.visible_labs(course)
+    if body is not None and body.get("action")!="configure":
+        lab = next((x for x in rows if x["id"]==body.get("lab")),None)
+        if not lab:
+            return 404,{"error":"unknown lab"}
+        if body.get("action")=="script":
+            return 200,{"script":labs.script(lab)}
+        if body.get("action")=="grade":
+            return 200,labs.grade(lab,body.get("output"))
+        if body.get("action")=="run":
+            if not CHECKS_ENABLED:
+                return 403,{"error":"Direct checks are disabled on this server"}
+            if body.get("confirm")!=f"{ident}:{lab['id']}":
+                return 400,{"error":"Confirmation required"}
+            return 200,labs.execute(lab,config)
+        raise ValueError("action")
+    if body is not None:
+        config = labs.save(folder,ident,body.get("config"))
+    return 200,{"config":config,"caps":labs.CAPS,"defaults":labs.DEFAULT_CAPS,"direct":CHECKS_ENABLED,
+                "labs":{x["id"]:labs.availability(x,config) for x in rows}}
+
+
+class Handler(SimpleHTTPRequestHandler):
+    requested_course = None
+    timeout = 20
+
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,directory=str(WEB),**kwargs)
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        hosts = self.headers.get_all("Host",[])
+        if len(hosts)!=1 or re.sub(r":\d+$","",hosts[0].lower()) not in ALLOWED:
+            self.send_error(403)
+            return False
+        path,_,query = self.path.partition("?")
+        default = "rhcsa" if catalog.metadata.get("rhcsa",{}).get("native") else None
+        ids = urllib.parse.parse_qs(query,keep_blank_values=True).get("course",[default])
+        self.path = path
+        if len(ids)!=1 or (ids[0] is not None and ids[0] not in catalog.metadata) or (ids[0] is None and path=="/api/progress"):
+            self.send_error(404)
+            return False
+        self.requested_course = ids[0] if "course" in urllib.parse.parse_qs(query,keep_blank_values=True) else None
+        self.course = ids[0] or ""
+        self.today = urllib.parse.parse_qs(query).get("today",[None])[0]
+        self.native = catalog.metadata.get(self.course,{}).get("native",False)
+        self.progress = PROGRESS/(self.course+".json")
+        return True
+
+    def do_HEAD(self):
+        if self.path in pwa.PATHS and self.path != pwa.OFFLINE:
+            return pwa.serve(self,self.requested_course)
+        if self.path.startswith("/api/"):
+            return self.send_error(405)
+        return super().do_HEAD()
+
+    def log_message(self, fmt, *args):
+        # Keep the terminal quiet for video chunks; log API calls and errors.
+        if "/api/" in getattr(self,"path","") or (len(args)>1 and str(args[1])[:1] in "45"):
+            super().log_message(fmt, *args)
+
+    # ---- static files with Range support ----
+    def translate_path(self, path):
+        raw = urllib.parse.unquote(path)
+        fields = SHARED.get(raw) or raw.lstrip("/").split("/")
+        if raw=="/":
+            fields=["index.html"]
+        if any(f in ("",".","..") or f.startswith(".") or "\x00" in f or "\\" in f for f in fields):
+            return ""
+        first=fields[0]
+        if first=="courses":
+            if len(fields)<3 or fields[1] not in catalog.metadata:
+                return ""
+            base=catalog.ROOT/fields[1]
+            fields=fields[2:]
+            if fields!=["course-meta.json"] and fields[0] not in ("data","diagrams"):
+                return ""
+        elif first in ("data","diagrams"):
+            base = catalog.ROOT/self.course
+        elif first in MOUNTS:
+            base = (MEDIA if first=="course" else catalog.SUBS)/self.course
+            fields=fields[1:]
+        else:
+            base = WEB
+        full=base.joinpath(*fields)
+        if not full.resolve().is_relative_to(base.resolve()) or base.is_symlink() or any(base.joinpath(*fields[:i]).is_symlink() for i in range(1,len(fields)+1)):
+            return ""
+        if first in MOUNTS and full.suffix.lower() not in (".mp4",".webm",".vtt",".mp3",".srt",".ogg"):
+            return ""
+        if first in ("courses","data","diagrams") and full.suffix.lower() not in (".json",".svg",".png"):
+            return ""
+        return str(full) if full.is_file() else ""
+
+    def send_head(self):
+        if self.path.startswith("/c/"):
+            ident = self.path[3:]
+            if ident not in catalog.metadata:
+                self.send_error(404)
+                return None
+            self.send_response(302)
+            self.send_header("Location",("/index.html" if self.authorized() else "/login.html")+"?course="+ident)
+            self.send_header("Cache-Control","no-store")
+            self.end_headers()
+            return None
+        if self.path in ("/portable/index.html","/index.html","/") and not self.authorized() and API_MODE=="auth":
+            self.send_response(302)
+            self.send_header("Location","/login.html"+("?course="+self.requested_course if self.requested_course else "?academy" if self.path=="/portable/index.html" else ""))
+            self.end_headers()
+            return None
+        # The front door is the academy. RHCSA opens only when it is asked for by name.
+        if self.path in ("/","/index.html") and not (self.native and self.requested_course):
+            self.send_response(302)
+            dest = "/portable/index.html"
+            if self.requested_course:
+                dest += "?course=" + urllib.parse.quote(self.course,safe="")
+            self.send_header("Location", dest if self.authorized() else "/login.html")
+            self.end_headers()
+            return None
+        if not self.authorized() and not ASSET.fullmatch(self.path) and self.path not in ("/","/index.html","/login.html","/style.css","/language.js","/language-default.js","/app.js","/logic.js","/study-features.js","/icons.js","/icon.svg","/favicon.ico"):
+            self.send_error(401)
+            return None
+        rng = self.headers.get("Range")
+        path = self.translate_path(self.path)
+        if not path:
+            self.send_error(404)
+            return None
+        if self.path=="/language-default.js":
+            from io import BytesIO
+            own = '/^es\\b/i.test(navigator.language) ? "es" : "en"' if catalog.AUTO else json.dumps(catalog.LANGUAGE)
+            data = ("window.STUDY_DEFAULT_LANGUAGE = "+own+";\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Type","text/javascript")
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            return BytesIO(data)
+        if not rng or not os.path.isfile(path):
+            return super().send_head()
+        m = re.match(r"bytes=(\d*)-(\d*)$", rng.strip())
+        size = os.path.getsize(path)
+        if len(rng)>100 or not m or (m.group(1) == "" and m.group(2) == ""):
+            return super().send_head()
+        if m.group(1) == "":
+            start, end = max(0, size - int(m.group(2))), size - 1
+        else:
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else size - 1
+        end = min(end, size - 1)
+        if start > end or start >= size:
+            self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return None
+        f = open(path, "rb")
+        f.seek(start)
+        self.send_response(HTTPStatus.PARTIAL_CONTENT)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        self._range_left = end - start + 1
+        return f
+
+    def copyfile(self, source, outputfile):
+        left = getattr(self, "_range_left", None)
+        if left is None:
+            return super().copyfile(source, outputfile)
+        try:
+            while left > 0:
+                chunk = source.read(min(256 * 1024, left))
+                if not chunk:
+                    break
+                outputfile.write(chunk)
+                left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser stopped this video request; that is normal
+        finally:
+            self._range_left = None
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("X-Frame-Options","DENY")
+        if self.path.startswith(("/data/", "/courses/", "/api/")) or self.path.endswith((".js", ".css", ".html", "/")):
+            self.send_header("Cache-Control", "no-store")
+        elif ASSET.fullmatch(self.path):
+            self.send_header("Cache-Control", "public, max-age=604800")
+        super().end_headers()
+
+    def recent(self):
+        """Courses studied last go first."""
+        def saved(ident):
+            try:
+                return (PROGRESS/(ident+".json")).stat().st_mtime
+            except OSError:
+                return 0
+        return sorted(catalog.metadata,key=saved,reverse=True)
+
+    # ---- API ----
+    def send_json(self, obj, status=200):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    # ---- API login ----
+    def authorized(self):
+        if API_MODE == "open":
+            return not any(h.lower() in ("forwarded","x-real-ip") or h.lower().startswith("x-forwarded-")
+                           for h in self.headers)
+        if API_MODE == "off":
+            return False
+        auth = self.headers.get("Authorization") or ""
+        if auth.startswith("Bearer ") and hmac.compare_digest(auth[7:].strip().encode(), TOKEN.encode()):
+            return True
+        cookies = SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie") or "")
+        except CookieError:
+            return False
+        got = cookies.get(AUTH_COOKIE)
+        return bool(got) and hmac.compare_digest(got.value.encode(), session_value(TOKEN).encode())
+
+    def deny(self):
+        if API_MODE == "off":
+            return self.send_json({"error": "API disabled: no usable STUDY_API_TOKEN on this server "
+                                            "(see README.md)"}, 503)
+        return self.send_json({"error": "login required"}, 401)
+
+    def send_cookie(self, value, max_age):
+        # Secure when the browser came over https (the reverse proxy says so).
+        secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
+        body = json.dumps({"ok": bool(value)}).encode()
+        self.send_response(200)
+        self.send_header("Set-Cookie", f"{AUTH_COOKIE}={value}; Path=/; Max-Age={max_age}; "
+                                       f"HttpOnly; SameSite=Strict{secure}")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path in pwa.PATHS:
+            return pwa.serve(self,self.requested_course)
+        if self.path == "/api/auth":
+            return self.send_json({"required": API_MODE == "auth", "ok": self.authorized(),
+                                   "enabled": API_MODE != "off", "study": True})
+        if self.path.startswith("/api/") and not self.authorized():
+            return self.deny()
+        if self.path == "/api/package":
+            if not self.requested_course or self.native:
+                return self.send_error(404)
+            try:
+                payload = packages.export(catalog.courses[self.course])
+                raw = json.dumps(payload,ensure_ascii=False,separators=(",",":")).encode()
+                if len(raw)>packages.MAX_BYTES:
+                    raise ValueError()
+            except ValueError:
+                return self.send_json({"error":"Check sensitive content and size"},400)
+            self.send_response(200)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Content-Disposition",f'attachment; filename="{self.course}.study.json"')
+            self.send_header("Content-Length",str(len(raw)))
+            self.end_headers()
+            return self.wfile.write(raw)
+        if self.path == "/api/cover":
+            return self.send_json(covers.options(shelf(),self.course)) if self.course else self.send_error(404)
+        if m := COVER.fullmatch(self.path):
+            file = covers.path(shelf(),*m.groups()) if self.authorized() else None
+            if not file:
+                return self.send_error(404)
+            raw = file.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type",covers.TYPES[file.suffix[1:]])
+            self.send_header("Content-Length",str(len(raw)))
+            # The name changes with the content.
+            self.send_header("Cache-Control","private, max-age=31536000, immutable")
+            self.end_headers()
+            return self.wfile.write(raw)
+        if self.path == "/api/courses":
+            return self.send_json({"courses":[dict(m,cover=covers.load(shelf(),k)) for k,m in list(catalog.metadata.items())],"lang":catalog.LANGUAGE,"autoLang":catalog.AUTO,
+                "downloaders":downloads.enabled(),"transcribe":importlib.util.find_spec("faster_whisper") is not None,
+                "defaultLab":lab if (lab:=os.getenv("STUDY_DEFAULT_LAB")) in catalog.library.PROVIDERS else "theory",
+                "brand":os.getenv("STUDY_NAME","Study Lab")[:60],
+                "ai":"local" if os.getenv("STUDY_GGUF") and os.getenv("STUDY_LLAMA") else
+                     "api" if os.getenv("STUDY_AI_URL") and os.getenv("STUDY_AI_MODEL") else "offline"})
+        if self.path.startswith("/api/import/jobs/"):
+            job = self.path.rsplit("/",1)[1]
+            if downloads.JOB.fullmatch(job):
+                try:
+                    record = json.loads((PROGRESS/".queue"/(job+".json")).read_text())
+                    return self.send_json({"status":record["status"]})
+                except (OSError,ValueError,KeyError):
+                    pass
+            return self.send_json({"error":"Unknown job"},404)
+        if self.path == "/api/labs":
+            if not self.course or self.native:
+                return self.send_json({"error":"No configurable labs"},404)
+            return self.send_json(course_labs(self.course)[1])
+        if self.path == "/api/import/inbox":
+            return self.send_json({"folders":catalog._inbox(),"free":catalog.brought(),"examples":catalog.samples()})
+        if self.path == "/api/study":
+            return catalog.api(self,catalog.courses.copy(),lang=catalog.LANGUAGE)
+        if self.path in ("/api/status","/api/lab") and (not LAB_ENABLED or not self.native):
+            return self.send_json({"configured":False,"ssh":False,"target":"","vms":[],
+                                   "provider":catalog.metadata.get(self.course,{}).get("labProvider","theory")})
+        if self.path == "/api/status":
+            c = read_conf()
+            p = subprocess.run(["ssh", *SSH_OPTS, target(), "true"],
+                               capture_output=True, text=True, timeout=15)
+            return self.send_json({
+                "target": target(),
+                "ssh": p.returncode == 0,
+                "error": p.stderr.strip()[-300:],
+                "proxmoxSet": bool(c.get("PROXMOX_HOST")),
+            })
+        if self.path == "/api/academy":
+            day,rows = academy.today(self.today),[]
+            for ident in list(catalog.metadata):
+                file = PROGRESS/(ident+".json")
+                state,saved = read_progress(file)
+                rows.append(dict(academy.glance(ident,state,day,file.stat().st_mtime if saved else None),cover=covers.load(shelf(),ident)))
+            return self.send_json({"courses":rows,"today":day.isoformat()})
+        if self.path == "/api/progress":
+            state, h = read_progress(self.progress)
+            return self.send_json({"state": state, "hash": h})
+        if self.path == "/api/lab":
+            try:
+                return self.send_json(lab_status())
+            except labctl.LabError as e:
+                return self.send_json({"error": str(e)}, e.status)
+        return super().do_GET()
+
+    def do_POST(self):
+        origin = self.headers.get("Origin")
+        # Same host over http, or https behind a reverse proxy (X-Forwarded-Proto).
+        host = self.headers.get("Host")
+        own = {f"http://{host}", f"https://{host}"}
+        if origin and origin not in own:
+            return self.send_json({"error": "bad origin"}, 403)
+        if not (self.headers.get_content_type() == "application/json"):
+            return self.send_json({"error": "JSON only"}, 415)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n < 0 or n > (LIMITS.get(self.path,16384)):
+                return self.send_json({"error": "too big"}, 413)
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except (ValueError,RecursionError):
+            return self.send_json({"error": "bad JSON"}, 400)
+
+        if not isinstance(body, dict):
+            return self.send_json({"error": "bad JSON"}, 400)
+
+        if self.path == "/api/login":
+            if API_MODE != "auth":
+                return self.deny() if API_MODE == "off" else self.send_json({"ok": True})
+            given = body.get("token")
+            if not isinstance(given, str) or not hmac.compare_digest(given.strip().encode(), TOKEN.encode()):
+                return self.send_json({"error": "wrong token"}, 401)
+            return self.send_cookie(session_value(TOKEN), AUTH_MAX_AGE)
+        if self.path == "/api/logout":
+            return self.send_cookie("", 0)
+        if not self.authorized():
+            return self.deny()
+
+        if self.path == "/api/study":
+            return catalog.api(self,catalog.courses.copy(),body)
+        if self.path == "/api/import/download":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            try:
+                return self.send_json(downloads.submit(PROGRESS/".queue",body.get("url")),202)
+            except (ValueError,OSError):
+                return self.send_json({"error":"Unsupported URL or unavailable adapter"},400)
+        if self.path == "/api/labs":
+            if not self.course or self.native:
+                return self.send_json({"error":"No configurable labs"},404)
+            try:
+                status,result = course_labs(self.course,body)
+            except (ValueError,OSError) as error:
+                return self.send_json({"error":str(error)[:200] if isinstance(error,ValueError) else "unavailable"},400)
+            return self.send_json(result,status)
+        if self.path == "/api/cover":
+            if not self.requested_course:
+                return self.send_json({"error":"unknown course"},404)
+            try:
+                return self.send_json(covers.save(shelf(),self.course,body))
+            except ValueError as error:
+                return self.send_json({"error":str(error)[:200]},400)
+            except OSError:
+                return self.send_json({"error":"unavailable"},503)
+        if self.path in IMPORT:
+            status,result = catalog.change(self.path.rsplit("/",1)[1],body)
+            return self.send_json(result,status)
+        if self.path == "/api/progress":
+            if not isinstance(body.get("state"),dict) or (self.native and not valid_state(body["state"])) :
+                return self.send_json({"error": "not a tracker state"}, 400)
+            saved, state, h = write_progress(self.progress,body["state"], body.get("base"))
+            return self.send_json({"state": state, "hash": h}, 200 if saved else 409)
+        if not self.native or not LAB_ENABLED:
+            if self.native and self.path=="/api/exam" and body.get("action") in ("new","review"):
+                status,res=run_exam(body)
+                return self.send_json(res,status)
+            return self.send_json({"error":"Use the operator CLI or configure an authenticated RHCSA lab"},403)
+        if self.path == "/api/verify":
+            cmd = find_command(body.get("kind"), body.get("id"))
+            if not cmd:
+                return self.send_json({"error": "unknown item"}, 404)
+            res = run_remote(cmd)
+            res.pop("raw", None)
+            return self.send_json(res)
+        if self.path == "/api/break":
+            # Only tickets have break scripts. Lab "prep" commands are never run from here.
+            cmd = find_command("ticket", body.get("id"), "break")
+            if not cmd:
+                return self.send_json({"error": "unknown ticket"}, 404)
+            res = run_remote(cmd + "\necho OK\n")
+            res.pop("raw", None)
+            return self.send_json(res)
+        if self.path == "/api/scenario":
+            sc = find_scenario(body.get("id"))
+            if not sc:
+                return self.send_json({"error": "unknown scenario"}, 404)
+            if body.get("action") not in ("setup", "check"):
+                return self.send_json({"error": "action must be setup or check"}, 400)
+            return self.send_json(run_scenario(sc, body["action"]))
+        if self.path == "/api/exam":
+            status, res = run_exam(body)
+            return self.send_json(res, status)
+        if self.path == "/api/lab":
+            try:
+                return self.send_json(lab().action(body.get("vm"), body.get("action")))
+            except labctl.LabError as e:
+                return self.send_json({"error": str(e)}, e.status)
+        return self.send_json({"error": "not found"}, 404)
+
+
+def main():
+    catalog.init(PROGRESS/".drafts",shelf(),PROGRESS/".free")
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8010
+    if TOKEN_PROBLEM:
+        print(f"API token: {TOKEN_PROBLEM}", file=sys.stderr, flush=True)
+    if API_MODE == "off":
+        print(f"API disabled: no usable STUDY_API_TOKEN while listening on {HOST}. Set STUDY_API_TOKEN or STUDY_API_TOKEN_FILE.",
+              file=sys.stderr, flush=True)
+    elif API_MODE == "auth":
+        print("API login required (STUDY_API_TOKEN)", flush=True)
+        if KEY_FILE:  # the place, never the key: logs travel
+            print(f"The access key is in / La clave de acceso está en: {KEY_FILE}", flush=True)
+    else:
+        print(f"API open without login on {HOST} (STUDY_API_OPEN=1)", flush=True)
+    srv = ThreadingHTTPServer((HOST, port), Handler)
+    print(f"Study Lab · http://{HOST}:{port}/ · {len(catalog.courses)} courses · labs enabled: {LAB_ENABLED}",
+          flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print()
+
+
+if __name__ == "__main__":
+    main()

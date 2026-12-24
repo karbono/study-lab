@@ -1,0 +1,154 @@
+"""Exercises taken from the sources: what is recognised, where it goes and what is left out."""
+from pathlib import Path
+import sys
+import unittest
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT/"core/ai"),str(ROOT/"core")]
+import practice
+import synthesis
+import webpage
+
+
+def section(ident,title,text,source="Curso",lesson="",part="",file="a.html"):
+    return dict(id=ident,source=source,file=file,title=title,topic=title,text=text,chunks=[ident],lesson=lesson,part=part)
+
+
+def fence(*lines):
+    return "```\n"+"\n".join(lines)+"\n```"
+
+
+RPM = "Los paquetes se consultan con rpm.\n\n- rpm -q : consulta un paquete instalado\n- rpm -e : borra un paquete instalado del equipo\n- rpm -V : verifica los ficheros de un paquete\n\nrpm también lee ficheros sueltos."
+LINKS = "Los enlaces se crean con ln.\n\nln admite rutas absolutas. ln crea enlaces duros si no se dice otra cosa."
+PAGE = """<h1>Capítulo 3. Paquetes</h1><p>Se instalan programas.</p>
+<h2>3.1 Averiguar de qué paquete viene un fichero</h2>
+<h3>Problema</h3><p>Tienes un fichero y quieres saber qué paquete lo instaló.</p>
+<h3>Solución</h3><p>Pregunta a la base de datos de paquetes:</p><pre>$ rpm -qf /etc/passwd</pre>
+<h3>Ver también</h3><ul><li>man 8 rpm</li></ul>"""
+
+
+class Practice(unittest.TestCase):
+    def book(self,page=PAGE):
+        parts = webpage.sections("",page)
+        return [section(f"b{n}",title,text,"Libro") for n,(title,text) in enumerate(parts)]
+
+    def chapters(self,*rows,extra=()):
+        own = [dict(s,own=True) for s in rows]
+        units = [dict(id=s["id"]+"-u",title=s["lesson"] or s["title"],hidden=False,sections=[s],own=[s]) for s in own]
+        return units,[*own,*extra]
+
+    def find(self,*rows,extra=(),lang="es"):
+        return practice.find(*self.chapters(*rows,extra=extra),lang)
+
+    def test_the_label_keeps_the_title_it_belongs_to(self):
+        titles = [t for t,_ in webpage.sections("",PAGE)]
+        name = "3.1 Averiguar de qué paquete viene un fichero"
+        self.assertEqual(titles,["Capítulo 3. Paquetes",name+" › Problema",name+" › Solución",name+" › Ver también"])
+        # A long title is cut before its label, never after.
+        self.assertTrue(webpage.shorten("a"*200+" › Problema",160).endswith("a › Problema"))
+        self.assertEqual(len(webpage.shorten("a"*200+" › Problema",160)),160)
+        self.assertEqual(len(webpage.shorten("a"*200,160)),160)
+
+    def test_a_problem_goes_to_the_chapter_that_teaches_its_command(self):
+        rows = self.find(section("p","Paquetes",RPM),section("e","Enlaces",LINKS),extra=self.book())
+        found = [x for x in rows if x["title"].startswith("3.1")]
+        self.assertEqual([(x["unit"],x["title"]) for x in found],[("p-u","3.1 Averiguar de qué paquete viene un fichero")])
+        lab = found[0]
+        self.assertEqual(lab["statement"],"Tienes un fichero y quieres saber qué paquete lo instaló.")
+        self.assertIn("rpm -qf /etc/passwd",lab["solution"])
+        self.assertEqual(lab["hints"],["man 8 rpm"])
+        self.assertEqual((lab["origin"],lab["sources"],lab["kind"]),("source",["b1","b2"],"exercise"))
+
+    def test_what_fits_nowhere_is_left_out(self):
+        rows = self.find(section("e","Enlaces",LINKS),extra=self.book())
+        self.assertEqual([x for x in rows if x["title"].startswith("3.1")],[])
+
+    def test_commands_introduced_by_a_sentence(self):
+        text = "\n\n".join((
+            "Lista todos los paquetes instalados:",fence("$ rpm -qa"),
+            "El siguiente comando muestra los ficheros de un paquete:",fence("$ rpm -ql bash"),
+            "Podrías instalar un paquete descargado:",fence("$ sudo rpm -i bash.rpm"),
+            "Si esto no funciona, prueba otra cosa:",fence("$ rpm --rebuilddb"),      # needs what came before
+            "La base de datos está en /var/lib:",fence("$ rpm --initdb"),             # not an action
+            "Verifica con rpm -Va todo el sistema:",fence("$ rpm -Va"),               # gives the answer
+            "Crea el paquete y pruébalo:",fence("$ rpm -b x","$ rpm -i x"),           # a procedure, not one answer
+            "Muestra una configuración típica de rpm:",fence("# the file says so","key=1"),
+        ))
+        lab = next(x for x in self.find(section("p","Paquetes",text)) if x["tasks"])
+        self.assertEqual(lab["tasks"],["Lista todos los paquetes instalados","Muestra los ficheros de un paquete","Instalar un paquete descargado"])
+        self.assertEqual(lab["solution"],"1. rpm -qa\n2. rpm -ql bash\n3. sudo rpm -i bash.rpm")
+        self.assertEqual(lab["sources"],["p"])
+
+    def test_lists_define_commands(self):
+        shown = section("s","Paquetes",RPM+"\n\n"+fence("$ rpm -q bash")+"\n\n"+fence("$ rpm -qa"))
+        lab = next(x for x in self.find(shown) if x["tasks"])
+        self.assertIn("Borra un paquete instalado del equipo",lab["tasks"])
+        self.assertIn("2. rpm -e",lab["solution"].splitlines())
+
+    def test_a_comment_is_not_a_program(self):
+        text = "el paquete, el fichero, el enlace y el resto. "*30+"\n\nMuestra una configuración:\n\n"+fence("# el fichero de siempre")
+        self.assertEqual(self.find(section("p","Paquetes",text)),[])
+
+    def test_practical_lessons_of_the_course(self):
+        talk = section("t","Práctica con tar","vamos a ver cómo se hace esto paso a paso "*30,part="talk")
+        short = section("x","Práctica breve","vamos allá",part="talk")
+        plain = section("y","Teoría de tar","vamos a ver cómo se hace esto paso a paso "*30,part="talk")
+        rows = self.find(talk,short,plain)
+        self.assertEqual([(x["title"],x["sources"]) for x in rows],[("Práctica con tar",["t"])])
+        self.assertIn("«Práctica con tar»",rows[0]["statement"])
+        self.assertIn("Watch it once",self.find(talk,lang="en")[0]["statement"])
+
+    def test_nothing_is_made_up(self):
+        for text in ("La Edad Media empieza en 476 y acaba en 1492. Se divide en alta y baja.","","Ejemplo: sí."):
+            self.assertEqual(self.find(section("h","Edad Media",text)),[],text)
+        self.assertEqual(practice.find([],[]),[])
+
+    def test_identity_does_not_depend_on_the_rest(self):
+        first = self.find(section("p","Paquetes",RPM),extra=self.book())
+        again = self.find(section("p","Paquetes",RPM),section("e","Enlaces",LINKS),extra=self.book())
+        self.assertLessEqual({x["id"] for x in first},{x["id"] for x in again})
+
+    def test_answers_at_the_end_of_the_book(self):
+        ask = "Las soluciones están en el apéndice.\n\n1. Averigua qué paquete instaló el fichero de contraseñas del equipo.\n2. Lista después todos los ficheros de ese mismo paquete instalado.\n3. Este no tiene respuesta en el apéndice de este libro."
+        told = "1. Pregunta con `rpm`:\n\n"+fence("$ rpm -qf /etc/passwd")+"\n\n2. Se listan así:\n\n"+fence("$ rpm -ql setup")
+        book = [section("x1","Ejercicios de muestra",ask,"Libro","Capítulo 3. Paquetes"),section("x2","Resumen","Nada.","Libro","Capítulo 3. Paquetes"),
+                section("x3","Capítulo 2, Enlaces",fence("$ ln a b"),"Libro","Apéndice A"),section("x4","Capítulo 3, Paquetes",told,"Libro","Apéndice A")]
+        self.assertEqual([(x[0],x[4]["id"],x[5]["id"]) for x in practice.asked(book)],[("Paquetes · 1","x1","x4"),("Paquetes · 2","x1","x4")])
+        rows = [x for x in self.find(section("p","Paquetes",RPM),section("e","Enlaces",LINKS),extra=book) if x["title"].startswith("Paquetes ·")]
+        self.assertEqual([(x["unit"],x["sources"]) for x in rows],[("p-u",["x1","x4"])]*2)
+        self.assertEqual(len({x["id"] for x in rows}),2)
+        # Without the appendix there is no answer to compare with, so there is no exercise.
+        self.assertEqual(practice.asked(book[:3]),[])
+
+    def test_when_every_chapter_uses_the_same_program_the_words_decide(self):
+        talk = lambda word,more:(f"Aquí vemos {word} con detalle. "+more+" ")*60+"\n\n"+"\n\n".join(fence(f"$ kubectl get {word}{n}") for n in range(4))
+        rows = [section("v","Volumes",talk("volumes","Guardan datos en un disco persistente aunque el contenedor desaparezca.")),
+                section("s","Secrets",talk("secrets","Protegen contraseñas y certificados codificados en base64.")),
+                section("p","Probes",talk("probes","Vigilan la salud del contenedor y lo reinician.")),
+                section("n","Namespaces",talk("namespaces","Separan equipos y proyectos dentro del clúster."))]
+        recipe = lambda k,title,problem:[section(f"{k}1",f"{title} › Problema",problem,"Libro"),section(f"{k}2",f"{title} › Solución","Hazlo así:\n\n"+fence("$ kubectl apply -f x.yaml"),"Libro")]
+        book = [*recipe("a","Utilizar un volumen persistente","Quieres guardar los datos en un disco persistente."),*recipe("b","Preparar la merienda","Quieres algo rico.")]
+        found = [x for x in self.find(*rows,extra=book) if x["title"] in ("Utilizar un volumen persistente","Preparar la merienda")]
+        self.assertEqual([(x["title"],x["unit"]) for x in found],[("Utilizar un volumen persistente","v-u")])
+
+    def test_hidden_chapters_get_none(self):
+        units,sections = self.chapters(section("p","Paquetes",RPM),extra=self.book())
+        units[0]["hidden"] = True
+        self.assertEqual(practice.find(units,sections),[])
+
+    def test_the_merge_offers_them(self):
+        rows = [section("p","Paquetes con rpm",RPM+"\n\nLista los paquetes instalados:\n\n"+fence("$ rpm -qa"),lesson="Paquetes con rpm"),
+                section("e","Enlaces con ln",LINKS,lesson="Enlaces con ln",file="b.html"),*self.book()]
+        state = synthesis.initial(rows,{k:dict(title=k,kind=kind,date="") for k,kind in (("Curso","course"),("Libro","book"))})
+        state["spine"] = ["Curso"]
+        # As when a course is prepared: what the book says beyond the syllabus stays hidden.
+        state["decisions"]["hide"] = [u["id"] for u in synthesis.synthesize(state)[0] if not any(m["source"]=="Curso" for m in u["matrix"])]
+        units,labs = synthesis.synthesize(state)
+        unit = next(u for u in units if u["title"]=="Paquetes con rpm")
+        self.assertIn("3.1 Averiguar de qué paquete viene un fichero",[x["title"] for x in labs if x["unit"]==unit["id"]])
+        self.assertNotIn("practice",[g["kind"] for g in unit["gaps"]])
+        other = next(u for u in units if u["title"]=="Enlaces con ln")
+        self.assertIn("practice",[g["kind"] for g in other["gaps"]])
+
+
+if __name__=="__main__":
+    unittest.main()

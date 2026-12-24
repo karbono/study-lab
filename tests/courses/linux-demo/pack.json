@@ -1,0 +1,110 @@
+{
+  "id": "linux-demo",
+  "meta": {
+    "id": "linux-demo",
+    "title": "Linux · Primeros pasos / First steps",
+    "examCode": "",
+    "tracks": [
+      "linux-demo"
+    ],
+    "videoLabel": "",
+    "lang": "es",
+    "labProvider": "theory"
+  },
+  "title": "Linux · Primeros pasos / First steps",
+  "status": "published",
+  "lang": "es",
+  "lab": "theory",
+  "lessons": [
+    {
+      "title": "01 · Rutas / Paths",
+      "summary": "Una ruta absoluta comienza en /. An absolute path starts at /.",
+      "sources": [
+        "linux-demo-1"
+      ]
+    },
+    {
+      "title": "02 · Permisos / Permissions",
+      "summary": "En chmod, 4 significa lectura, 2 escritura y 1 ejecución. Read, write and execute have values 4, 2 and 1.",
+      "sources": [
+        "linux-demo-2"
+      ]
+    },
+    {
+      "title": "03 · Grupos / Groups",
+      "summary": "El grupo determina los permisos de grupo aplicables. Check ownership with ls -l.",
+      "sources": [
+        "linux-demo-3"
+      ]
+    }
+  ],
+  "objectives": [
+    "01 · Rutas / Paths",
+    "02 · Permisos / Permissions",
+    "03 · Grupos / Groups"
+  ],
+  "chunks": [
+    {
+      "id": "linux-demo-1",
+      "title": "01 · Rutas / Paths",
+      "text": "Una ruta absoluta comienza en /. An absolute path starts at /.\nMuestra el directorio actual. Print the current directory.\npwd",
+      "source": "Linux · Primeros pasos / First steps · 1",
+      "seconds": null,
+      "url": ""
+    },
+    {
+      "id": "linux-demo-2",
+      "title": "02 · Permisos / Permissions",
+      "text": "En chmod, 4 significa lectura, 2 escritura y 1 ejecución. Read, write and execute have values 4, 2 and 1.\nConfigura report.txt para lectura y escritura del propietario, lectura del grupo y ningún acceso del resto. Owner rw, group r, others none.\nchmod 640 report.txt",
+      "source": "Linux · Primeros pasos / First steps · 2",
+      "seconds": null,
+      "url": ""
+    },
+    {
+      "id": "linux-demo-3",
+      "title": "03 · Grupos / Groups",
+      "text": "El grupo determina los permisos de grupo aplicables. Check ownership with ls -l.\nMuestra tus grupos. List your group names.\nid -Gn",
+      "source": "Linux · Primeros pasos / First steps · 3",
+      "seconds": null,
+      "url": ""
+    }
+  ],
+  "cards": [
+    {
+      "question": "Muestra el directorio actual. Print the current directory.",
+      "answer": "pwd",
+      "source": "linux-demo-1"
+    },
+    {
+      "question": "Configura report.txt para lectura y escritura del propietario, lectura del grupo y ningún acceso del resto. Owner rw, group r, others none.",
+      "answer": "chmod 640 report.txt",
+      "source": "linux-demo-2"
+    },
+    {
+      "question": "Muestra tus grupos. List your group names.",
+      "answer": "id -Gn",
+      "source": "linux-demo-3"
+    }
+  ],
+  "exercises": [
+    {
+      "title": "01 · Rutas / Paths",
+      "task": "Muestra el directorio actual. Print the current directory.",
+      "answer": "pwd",
+      "kind": "command"
+    },
+    {
+      "title": "02 · Permisos / Permissions",
+      "task": "Configura report.txt para lectura y escritura del propietario, lectura del grupo y ningún acceso del resto. Owner rw, group r, others none.",
+      "answer": "chmod 640 report.txt",
+      "kind": "command"
+    },
+    {
+      "title": "03 · Grupos / Groups",
+      "task": "Muestra tus grupos. List your group names.",
+      "answer": "id -Gn",
+      "kind": "command"
+    }
+  ],
+  "warnings": []
+}

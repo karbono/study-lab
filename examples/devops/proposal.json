@@ -1,0 +1,232 @@
+{
+ "format": "study-lab/proposal-v1",
+ "course": "devops",
+ "units": [
+  {
+   "id": "permisos-de-ficheros",
+   "theory": {
+    "text": "Cada fichero responde a tres preguntas: qué puede hacer su dueño, qué puede hacer su grupo y qué puede hacer el resto. La respuesta se escribe con tres cifras, y cada cifra suma lectura (4), escritura (2) y ejecución (1).\n\nLee 640 columna a columna. El dueño tiene 6, que es 4 + 2: lee y escribe. El grupo tiene 4: solo lee. El resto tiene 0: no entra. Por eso 640 encaja con la configuración de un servicio: el servicio está en el grupo, la lee y no puede cambiarla.\n\nLas reglas son las mismas dentro de un contenedor.",
+    "sources": [
+     "08c9628e801f0a9e089f",
+     "dd4f65dd39dd1bf34bc8"
+    ]
+   },
+   "examples": [
+    {
+     "title": "Cerrar un fichero de configuración",
+     "level": 1,
+     "text": "Aplica el permiso y comprueba el resultado. No te fíes solo de que chmod no proteste.",
+     "code": "chmod 640 tienda.conf\nstat -c '%a %U %G' tienda.conf",
+     "lang": "sh",
+     "sources": [
+      "67ba941bdd5910ebc960"
+     ]
+    },
+    {
+     "title": "El mismo permiso con letras",
+     "level": 2,
+     "text": "La forma simbólica dice lo mismo sin sumas. Es cómoda para cambiar una sola columna.",
+     "code": "chmod u=rw,g=r,o= tienda.conf\nstat -c '%a' tienda.conf   # 640",
+     "lang": "sh",
+     "sources": [
+      "08c9628e801f0a9e089f"
+     ]
+    }
+   ],
+   "cards": [
+    {
+     "question": "Con 640, ¿puede el grupo escribir?",
+     "answer": "No. El 4 del grupo es solo lectura. Para escribir necesitaría un 6.",
+     "source": "08c9628e801f0a9e089f"
+    },
+    {
+     "question": "Un servicio debe leer su configuración sin poder cambiarla. ¿Qué permiso y qué grupo?",
+     "answer": "640, con el servicio dentro del grupo del fichero y sin ser su dueño.",
+     "source": "08c9628e801f0a9e089f"
+    }
+   ]
+  },
+  {
+   "id": "servicio-con-systemd",
+   "theory": {
+    "text": "Lanzar un programa a mano sirve para probar. Un servicio, además, lo arranca el sistema, lo vigila y guarda lo que escribe.\n\nLa unidad de systemd responde a tres cosas: con qué usuario se ejecuta, qué orden lanza y qué hacer si se cae. Un usuario propio limita el daño, porque un fallo de la tienda no tiene los permisos de root.\n\nArrancar y activar son acciones distintas. Arrancar es para ahora. Activar es para el próximo reinicio.",
+    "sources": [
+     "eeb623ae10188ec131f6"
+    ]
+   },
+   "cards": [
+    {
+     "question": "El servicio funciona, reinicias la máquina y no arranca. ¿Qué faltó?",
+     "answer": "Activarlo. start lo arranca ahora y enable lo deja para los próximos arranques.",
+     "source": "eeb623ae10188ec131f6"
+    }
+   ]
+  },
+  {
+   "id": "direccion-de-escucha-puertos",
+   "theory": {
+    "text": "Un proceso no escucha solo en un puerto: escucha en una dirección y un puerto. Con 127.0.0.1 acepta únicamente conexiones de su propia máquina. Con 0.0.0.0 acepta las de cualquier interfaz.\n\nEn un contenedor, la propia máquina es el contenedor. Una aplicación que escucha en 127.0.0.1 está viva y nadie puede llegar a ella desde fuera. El proxy sí responde, y como no alcanza la aplicación devuelve 502.\n\nAntes de culpar a la red, mira la dirección con ss.",
+    "sources": [
+     "065f0c68d46eb613d7ca",
+     "5a20d429327e80a77d9d"
+    ]
+   },
+   "examples": [
+    {
+     "title": "Ver dónde escucha",
+     "level": 1,
+     "text": "La columna de dirección local es la que decide quién puede conectarse.",
+     "code": "ss -ltn",
+     "lang": "sh",
+     "sources": [
+      "c77a6e905a73f03bc7e0"
+     ]
+    },
+    {
+     "title": "Comparar dentro y fuera",
+     "level": 2,
+     "text": "Si dentro responde y fuera no, el proceso está bien y la dirección no.",
+     "code": "docker exec tienda python -c \"import urllib.request as u; print(u.urlopen('http://localhost:8081').status)\"\ncurl -I localhost:8088",
+     "lang": "sh",
+     "sources": [
+      "5a20d429327e80a77d9d",
+      "c77a6e905a73f03bc7e0"
+     ]
+    }
+   ],
+   "cards": [
+    {
+     "question": "El proceso está vivo y el proxy devuelve 502. ¿Qué miras primero?",
+     "answer": "La dirección en la que escucha. Si es 127.0.0.1, el proxy no puede llegar.",
+     "source": "5a20d429327e80a77d9d"
+    }
+   ]
+  },
+  {
+   "id": "imagen-contenedor",
+   "theory": {
+    "text": "La imagen es la receta congelada: la aplicación y todo lo que necesita. El contenedor es un proceso creado a partir de ella.\n\nLos contenedores se tiran y se vuelven a crear, y eso es lo normal. De ahí salen dos hábitos: guardar fuera lo que deba sobrevivir y etiquetar cada imagen con una versión concreta, por ejemplo el commit. Sin esa etiqueta no sabes qué código está en marcha ni a cuál volver.",
+    "sources": [
+     "39e324bf9cb280d501ea",
+     "04dab61e721b0ee77d05"
+    ]
+   },
+   "cards": [
+    {
+     "question": "¿Por qué etiquetar la imagen con el commit?",
+     "answer": "Porque así sabes qué código está en marcha y puedes volver a uno anterior.",
+     "source": "04dab61e721b0ee77d05"
+    }
+   ]
+  },
+  {
+   "id": "pipeline-de-integracion-despliegue",
+   "theory": {
+    "text": "El pipeline hace siempre lo mismo y en el mismo orden: prueba, construye y despliega. Si una prueba falla, se para, y el error no llega a producción.\n\nEl verde tiene un significado limitado: ningún paso ha fallado. No dice que la web responda. Para saberlo hace falta un paso que lo pregunte.",
+    "sources": [
+     "848badc23dd0680057e9"
+    ]
+   },
+   "cards": [
+    {
+     "question": "El pipeline está en verde. ¿Funciona la web?",
+     "answer": "No lo sabes. El verde solo dice que ningún paso falló. Hace falta una petición real al final.",
+     "source": "848badc23dd0680057e9"
+    }
+   ]
+  },
+  {
+   "id": "despliegue-con-vuelta-atras",
+   "theory": {
+    "text": "Desplegar con seguridad es no perder la versión buena hasta haber probado la nueva. El orden es: apuntar qué versión está activa, activar la nueva, hacer una petición real y decidir. Si no responde bien, se vuelve a la anterior sin esperar a nadie.\n\nEsa petición es el smoke test. Es corta a propósito: comprueba que lo básico funciona donde lo va a usar la gente.",
+    "sources": [
+     "f96064bb245c5715e8c8"
+    ]
+   },
+   "examples": [
+    {
+     "title": "Un smoke test que decide",
+     "level": 1,
+     "text": "La opción -f hace que curl falle con un 502. Sin ella el despliegue parecería correcto.",
+     "code": "curl -fsS localhost:8088 || ./rollback.sh",
+     "lang": "sh",
+     "sources": [
+      "5e84adcd1b8add1248d9"
+     ]
+    },
+    {
+     "title": "Guardar, cambiar, comprobar y volver",
+     "level": 3,
+     "text": "La versión anterior se guarda antes de tocar nada. Es lo que hace posible la vuelta atrás.",
+     "code": "anterior=$(readlink current)\nln -sfn releases/v2 current\n./restart.sh\nif ! curl -fsS localhost:8088; then\n  ln -sfn \"$anterior\" current\n  ./restart.sh\nfi",
+     "lang": "sh",
+     "sources": [
+      "f96064bb245c5715e8c8",
+      "5e84adcd1b8add1248d9"
+     ]
+    }
+   ],
+   "alternatives": [
+    {
+     "title": "Compose",
+     "when": "Cuando la aplicación ya vive en contenedores en una sola máquina.",
+     "text": "El apunte original usa docker-compose, la orden antigua. Hoy se escribe docker compose, con espacio.",
+     "code": "docker compose pull\ndocker compose up -d --wait",
+     "sources": [
+      "5e84adcd1b8add1248d9"
+     ]
+    }
+   ],
+   "cards": [
+    {
+     "question": "¿Qué hay que guardar antes de activar una versión nueva?",
+     "answer": "Cuál es la versión activa. Sin ese dato no hay vuelta atrás.",
+     "source": "f96064bb245c5715e8c8"
+    }
+   ]
+  }
+ ],
+ "labs": [
+  {
+   "id": "imagen-version",
+   "unit": "imagen-contenedor",
+   "kind": "exercise",
+   "title": "¿Qué versión está en marcha?",
+   "level": 1,
+   "minutes": 15,
+   "statement": "Construye la imagen tienda:v1, crea un contenedor y demuestra qué imagen usa.",
+   "tasks": [
+    "Construye la imagen con una etiqueta de versión.",
+    "Crea el contenedor tienda.",
+    "Averigua con qué imagen se creó."
+   ],
+   "hints": [
+    "docker inspect muestra la imagen de un contenedor."
+   ],
+   "checks": [
+    {
+     "id": "vivo",
+     "type": "container",
+     "name": "tienda",
+     "state": "running",
+     "label": "El contenedor está en marcha",
+     "hint": "docker ps -a muestra también los que se han parado."
+    },
+    {
+     "id": "sano",
+     "type": "container",
+     "name": "tienda",
+     "state": "healthy",
+     "label": "La comprobación de salud pasa",
+     "hint": "Revisa HEALTHCHECK y espera unos segundos tras arrancar."
+    }
+   ],
+   "solution": "docker build -t tienda:v1 .\ndocker run -d --name tienda -p 8088:8081 tienda:v1\ndocker inspect -f '{{.Config.Image}}' tienda",
+   "rollback": "docker rm -f tienda",
+   "variant": "Sin Docker: explica qué se pierde y qué se conserva si borras el contenedor y lo creas otra vez desde tienda:v1.",
+   "sources": [
+    "a81f723e30298f64a1ba"
+   ]
+  }
+ ]
+}

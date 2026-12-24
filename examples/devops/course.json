@@ -1,0 +1,83 @@
+{
+  "title": "Del servicio Linux al despliegue continuo",
+  "lang": "es",
+  "lab": "docker",
+  "sources": {
+    "linux": {"title": "Manual sintético de Linux", "kind": "book", "date": "2025"},
+    "docker": {"title": "Curso sintético de Docker", "kind": "course", "date": "2026"},
+    "cicd": {"title": "Apuntes sintéticos de CI/CD", "kind": "notes", "date": "2022"}
+  },
+  "objectives": [
+    "Permisos de ficheros",
+    "Servicio con systemd",
+    "Dirección de escucha y puertos",
+    "Imagen y contenedor",
+    "Persistencia de datos",
+    "Pipeline de integración y despliegue",
+    "Despliegue con vuelta atrás"
+  ],
+  "labs": [
+    {
+      "id": "servicio-systemd", "unit": "Servicio con systemd", "kind": "exercise", "level": 1, "minutes": 25,
+      "title": "La tienda como servicio",
+      "statement": "Convierte la tienda en un servicio con usuario propio que arranque solo.",
+      "tasks": ["Crea la unidad tienda.service con un usuario sin privilegios.", "Actívala para que arranque con el sistema."],
+      "hints": ["enable y start son dos cosas distintas."],
+      "needs": ["root"],
+      "checks": [
+        {"id": "activo", "type": "service", "name": "tienda", "state": "active", "label": "El servicio está en marcha", "hint": "Lee journalctl -u tienda. Suele ser la ruta o el usuario."},
+        {"id": "arranque", "type": "service", "name": "tienda", "state": "enabled", "label": "Arranca con el sistema", "hint": "Has arrancado el servicio, pero no lo has activado."}
+      ],
+      "solution": "systemctl enable --now tienda",
+      "rollback": "systemctl disable --now tienda",
+      "variant": "Sin systemd: escribe la unidad en papel y explica qué hacen User=, Restart= y WantedBy=."
+    },
+    {
+      "id": "volumen", "unit": "Persistencia de datos", "kind": "exercise", "level": 2, "minutes": 20,
+      "title": "Datos que sobreviven",
+      "statement": "Recrea el contenedor de la tienda sin perder los pedidos.",
+      "tasks": ["Monta el volumen pedidos.", "Borra el contenedor y créalo de nuevo.", "Comprueba que los pedidos siguen ahí."],
+      "checks": [{"id": "vivo", "type": "container", "name": "tienda", "state": "running", "volume": "pedidos", "label": "La tienda está en marcha con su volumen", "hint": "Mira docker ps -a y docker inspect tienda. Sin el volumen pedidos, los datos se pierden."}],
+      "solution": "docker rm -f tienda\ndocker run -d --name tienda -v pedidos:/data tienda:v1",
+      "variant": "Sin Docker: dibuja qué se borra y qué queda al hacer docker rm, con y sin volumen."
+    },
+    {
+      "id": "pipeline-fallo", "unit": "Pipeline de integración y despliegue", "kind": "exercise", "level": 2, "minutes": 15,
+      "title": "Un pipeline que se detiene",
+      "statement": "Un compañero ha añadido `|| true` al paso de pruebas. Explica qué ocurre cuando una prueba falla y corrígelo.",
+      "hints": ["¿Con qué código termina el paso?"],
+      "solution": "Con || true el paso siempre termina bien y se despliega código roto. Quita || true."
+    },
+    {
+      "id": "incidente-502", "unit": "Dirección de escucha y puertos", "kind": "incident", "level": 2, "minutes": 20,
+      "title": "INC-502 · Pipeline en verde, web caída",
+      "statement": "El pipeline ha terminado en verde, pero la web devuelve 502. El proceso sigue vivo. Devuelve el servicio sin tocar el proxy.",
+      "tasks": ["Confirma el síntoma desde fuera.", "Compara dónde escucha la aplicación y a dónde llama el proxy.", "Corrige la configuración y reinicia."],
+      "hints": ["502 significa que el proxy responde y la aplicación no.", "Mira BIND en app.conf."],
+      "checks": [
+        {"id": "escucha", "type": "port", "port": 18081, "scope": "all-interfaces", "label": "La aplicación escucha en todas las interfaces", "hint": "Escucha en 127.0.0.1. El proxy llega desde otra dirección."},
+        {"id": "web", "type": "http", "url": "http://127.0.0.1:18088/", "status": 200, "label": "La web responde 200 a través del proxy", "hint": "¿Has reiniciado la aplicación después de cambiar app.conf?"},
+        {"id": "datos", "type": "contains", "path": "tienda/data/pedidos.txt", "text": "pedido-1", "label": "Los pedidos siguen intactos", "hint": "Has borrado datos al reiniciar. Recupera la copia."}
+      ],
+      "solution": "Cambia BIND=127.0.0.1 por BIND=0.0.0.0 en tienda/app.conf y ejecuta: python3 lab.py restart",
+      "rollback": "python3 lab.py init --force deja el laboratorio como al principio.",
+      "variant": "Sin máquina: el proxy llama a 192.0.2.5:8081 y ss muestra 127.0.0.1:8081. Explica el 502 y qué línea cambiarías."
+    },
+    {
+      "id": "proyecto-rollback", "unit": "Despliegue con vuelta atrás", "kind": "project", "level": 3, "minutes": 60,
+      "title": "Proyecto · Despliegue con rollback",
+      "statement": "Publica la versión v2 sin perder pedidos. Después intenta publicar v3, que está rota. La web debe seguir sirviendo v2.",
+      "tasks": ["Escribe un script que active una versión, la compruebe y vuelva atrás si falla.", "Despliega v2.", "Despliega v3 y comprueba que se deshace sola."],
+      "hints": ["Guarda la versión actual antes de cambiarla.", "Un smoke test es una petición HTTP de verdad."],
+      "checks": [
+        {"id": "version", "type": "link", "path": "tienda/current", "target": "releases/v2", "label": "La versión activa es v2", "hint": "Si apunta a v3, tu script no ha vuelto atrás."},
+        {"id": "web", "type": "http", "url": "http://127.0.0.1:18088/", "status": 200, "text": "tienda v2", "label": "La web sirve v2", "hint": "El enlace puede estar bien y el proceso seguir con la versión antigua. Reinicia."},
+        {"id": "datos", "type": "contains", "path": "tienda/data/pedidos.txt", "text": "pedido-1", "label": "Los pedidos se conservan", "hint": "Los datos deben vivir fuera de releases/."},
+        {"id": "intento", "type": "contains", "path": "tienda/deploy.log", "text": "rollback v3", "label": "El despliegue roto se deshizo", "hint": "Despliega v3 y registra la vuelta atrás en deploy.log."}
+      ],
+      "solution": "python3 lab.py deploy v2\npython3 lab.py deploy v3\n\nLa función deploy de lab.py guarda el enlace anterior, cambia, reinicia, hace la petición y restaura si no recibe un 200.",
+      "rollback": "python3 lab.py init --force",
+      "variant": "Sin máquina: escribe el pseudocódigo y señala en qué línea se decide volver atrás."
+    }
+  ]
+}

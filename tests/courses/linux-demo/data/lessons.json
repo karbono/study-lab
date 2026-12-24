@@ -1,0 +1,23 @@
+[
+  {
+    "title": "01 · Rutas / Paths",
+    "summary": "Una ruta absoluta comienza en /. An absolute path starts at /.",
+    "sources": [
+      "linux-demo-1"
+    ]
+  },
+  {
+    "title": "02 · Permisos / Permissions",
+    "summary": "En chmod, 4 significa lectura, 2 escritura y 1 ejecución. Read, write and execute have values 4, 2 and 1.",
+    "sources": [
+      "linux-demo-2"
+    ]
+  },
+  {
+    "title": "03 · Grupos / Groups",
+    "summary": "El grupo determina los permisos de grupo aplicables. Check ownership with ls -l.",
+    "sources": [
+      "linux-demo-3"
+    ]
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "title": "01 · Rutas / Paths",
+    "task": "Muestra el directorio actual. Print the current directory.",
+    "answer": "pwd",
+    "kind": "command"
+  },
+  {
+    "title": "02 · Permisos / Permissions",
+    "task": "Configura report.txt para lectura y escritura del propietario, lectura del grupo y ningún acceso del resto. Owner rw, group r, others none.",
+    "answer": "chmod 640 report.txt",
+    "kind": "command"
+  },
+  {
+    "title": "03 · Grupos / Groups",
+    "task": "Muestra tus grupos. List your group names.",
+    "answer": "id -Gn",
+    "kind": "command"
+  }
+]

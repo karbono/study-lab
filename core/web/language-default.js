@@ -1,0 +1,1 @@
+window.STUDY_DEFAULT_LANGUAGE = "en";

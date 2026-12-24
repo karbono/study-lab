@@ -1,0 +1,112 @@
+# Configuración
+
+[English](configuration.md)
+
+Los ajustes van en un fichero `.env` junto a `compose.yml`. Después de cambiarlo, ejecuta `docker compose up -d`. Si prefieres que te pregunte, `python3 tools/setup.py` escribe el fichero por ti.
+
+| Variable | Qué hace | Por defecto |
+| --- | --- | --- |
+| `STUDY_API_TOKEN` | Tu propia clave de acceso, de 16 caracteres o más | Se crea una en el primer arranque |
+| `STUDY_LANGUAGE` | `auto`, `en` o `es` | `auto` (el del navegador) |
+| `STUDY_NAME` | Nombre de tu academia | Study Lab |
+| `STUDY_PORT` | Puerto en tu equipo | `8010` |
+| `STUDY_LISTEN` | Dirección en la que escucha | `127.0.0.1` (solo este equipo) |
+| `STUDY_HOSTS` | Otros nombres o direcciones con los que la abres, separados por comas | Ninguno |
+| `STUDY_INBOX_PATH` | Carpeta con tu material | `./inbox` |
+| `STUDY_DEFAULT_LAB` | Práctica sugerida: `theory`, `ssh`, `docker`, `kubernetes`, `openshift` o `proxmox` | `theory` |
+
+## En el móvil
+
+Para instalar la app y usarla sin conexión hace falta HTTPS. Lo habitual es una VPN con certificados, como Tailscale Serve, o un proxy inverso tuyo, como Caddy o Nginx. Dirígelo a `127.0.0.1:8010`, pasa la cabecera `X-Forwarded-Proto` y añade el nombre a `STUDY_HOSTS`:
+
+```sh
+STUDY_HOSTS=study.example.com
+```
+
+Para probarla en la red de tu casa, sin instalarla, ábrela por su dirección. Va por HTTP, así que la clave viaja sin cifrar: solo en una red de confianza.
+
+```sh
+STUDY_LISTEN=0.0.0.0
+STUDY_HOSTS=192.0.2.10
+```
+
+No la abras a internet sin HTTPS.
+
+## Carpetas grandes y NAS
+
+Cada subcarpeta de `inbox/` aparece como opción en **Crear curso**. Para usar otro sitio, pon una ruta absoluta en `STUDY_INBOX_PATH`. Se monta en solo lectura y el usuario 10001 del contenedor tiene que poder leerla. Los originales no se tocan: solo se guarda el texto extraído.
+
+## Transcribir vídeo y audio
+
+Los subtítulos se usan tal cual. Para transcribir lo que no los tenga, construye con Whisper y marca la opción al crear el curso. Necesita memoria y tiempo, y descarga un modelo.
+
+```sh
+echo WHISPER=1 >> .env
+docker compose up -d --build
+```
+
+## IA
+
+Opcional. Con una API compatible con OpenAI:
+
+```sh
+STUDY_AI_URL=https://provider.example/v1
+STUDY_AI_MODEL=nombre-del-modelo
+STUDY_AI_KEY=...
+```
+
+`STUDY_EMBED_MODEL` mejora la búsqueda y `STUDY_TUTOR_PROMPT` marca el estilo del tutor. El proveedor recibe tus preguntas y extractos de tu material, y puede cobrarte.
+
+Con un modelo local, deja en `models/` un `llama-cli` que funcione dentro del contenedor y un modelo, legibles por el usuario 10001:
+
+```sh
+STUDY_LLAMA=/models/llama-cli
+STUDY_GGUF=/models/model.gguf
+```
+
+## Conectores
+
+La app no descarga de plataformas de cursos ni trae herramientas para hacerlo. Si tienes un programa tuyo que puedas usar, puedes conectarlo: indica sus fuentes en `STUDY_DOWNLOADERS` (nombres admitidos: `github`, `youtube`, `udemy`, `oreilly`, `learnworlds`) y pon un ejecutable por nombre en una carpeta privada, fuera de la app y de la entrada.
+
+Cada ejecutable recibe una dirección HTTPS y una carpeta vacía. Debe comprobar la dirección y sus redirecciones, guardar ahí los archivos y terminar con código 0 solo si ha ido bien. La web solo apunta las peticiones. Un proceso aparte, sin privilegios, las hace:
+
+```sh
+python3 core/importer/downloads.py --queue /ruta/a/la/cola --inbox /ruta/a/inbox --adapters /ruta/a/los/conectores
+```
+
+La cola es la carpeta `.queue` del volumen de progreso, que pertenece al usuario 10001. Con Docker, ese proceso necesita acceso al volumen y una carpeta de entrada en la que pueda escribir.
+
+## Copias
+
+Los cursos y el progreso están en dos volúmenes de Docker. Para copiarlos (llevan la clave de acceso y las claves SSH de laboratorio que tengas, así que guarda la copia en privado):
+
+```sh
+mkdir -p backup
+docker compose cp study:/app/courses backup/
+docker compose cp study:/app/progress backup/
+```
+
+`docker compose down` los conserva. `docker compose down -v` los borra. Si dos dispositivos cambian lo mismo, **Cuaderno → Copias locales** guarda las diez últimas versiones.
+
+## Actualizar
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+## Cambiar la clave de acceso
+
+Pon `STUDY_API_TOKEN` en `.env`, o borra la automática para que se cree otra:
+
+```sh
+docker compose exec study rm progress/.access-key
+docker compose restart
+docker compose exec study cat progress/.access-key
+```
+
+Habrá que volver a entrar en todos los dispositivos.
+
+## Sin Docker
+
+En Linux con Python 3.13, y Poppler para los PDF, arranca con `python3 core/server.py 8010`. Queda abierta para cualquiera en ese equipo salvo que pongas `STUDY_API_TOKEN`. NumPy y Pillow son opcionales.

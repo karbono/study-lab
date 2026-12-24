@@ -1,0 +1,23 @@
+# Your material, courses and progress never belong in this repository.
+/inbox/*
+!/inbox/.gitkeep
+/models/*
+!/models/.gitkeep
+/courses/
+/progress/
+/drafts/
+/media/
+/subs/
+/backup/
+.env*
+*.env
+*.gguf
+*.pem
+*.key
+lab.conf
+progress.json
+.access-key
+__pycache__/
+*.pyc
+.venv/
+node_modules/

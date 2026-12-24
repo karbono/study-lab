@@ -1,0 +1,36 @@
+services:
+  study:
+    build:
+      context: .
+      args:
+        WHISPER: ${WHISPER:-0}
+    ports:
+      # Only this computer by default. See docs/configuration.md before opening it to your network.
+      - "${STUDY_LISTEN:-127.0.0.1}:${STUDY_PORT:-8010}:8010"
+    environment:
+      - STUDY_API_TOKEN
+      - STUDY_LANGUAGE=${STUDY_LANGUAGE:-auto}
+      - STUDY_NAME
+      - STUDY_HOSTS
+      - STUDY_DEFAULT_LAB
+      - STUDY_ENABLE_CHECKS
+      - STUDY_DOWNLOADERS
+      - STUDY_LLAMA
+      - STUDY_GGUF
+      - STUDY_AI_URL
+      - STUDY_AI_MODEL
+      - STUDY_AI_KEY
+      - STUDY_EMBED_MODEL
+      - STUDY_TUTOR_PROMPT
+      - STUDY_WHISPER_MODEL
+    volumes:
+      - courses:/app/courses
+      - progress:/app/progress
+      - ./models:/models:ro
+      - ${STUDY_INBOX_PATH:-./inbox}:/app/inbox:ro
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  courses:
+  progress:

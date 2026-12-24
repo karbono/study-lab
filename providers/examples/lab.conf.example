@@ -1,0 +1,14 @@
+# Lab configuration example for study-lab Proxmox API mode.
+# Plain KEY="value" lines only (never commit real credentials or private hostnames).
+
+PROXMOX_HOST="pve.example.internal"
+PROXMOX_USER="root"
+
+# VMs as name:vmid pairs separated by spaces.
+VMS="vm1:310 vm2:311 vm3:312"
+
+# Lab guest roles and generic lab-network addresses.
+SERVER1_HOST="vm2"
+SERVER2_HOST="vm1"
+SSH_USER="root"
+VM_HOSTS="vm1:192.0.2.10 vm2:192.0.2.11 vm3:192.0.2.12"

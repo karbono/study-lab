@@ -1,0 +1,23 @@
+{
+  "sheets": [
+    {
+      "id": "linux-demo",
+      "title": "Linux · Primeros pasos / First steps",
+      "rows": [
+        {
+          "t": "Muestra el directorio actual. Print the current directory.",
+          "c": "pwd"
+        },
+        {
+          "t": "Configura report.txt para lectura y escritura del propietario, lectura del grupo y ningún acceso del resto. Owner rw, group r, others none.",
+          "c": "chmod 640 report.txt"
+        },
+        {
+          "t": "Muestra tus grupos. List your group names.",
+          "c": "id -Gn"
+        }
+      ]
+    }
+  ],
+  "habits": []
+}

@@ -1,0 +1,17 @@
+[
+  {
+    "question": "Muestra el directorio actual. Print the current directory.",
+    "answer": "pwd",
+    "source": "linux-demo-1"
+  },
+  {
+    "question": "Configura report.txt para lectura y escritura del propietario, lectura del grupo y ningún acceso del resto. Owner rw, group r, others none.",
+    "answer": "chmod 640 report.txt",
+    "source": "linux-demo-2"
+  },
+  {
+    "question": "Muestra tus grupos. List your group names.",
+    "answer": "id -Gn",
+    "source": "linux-demo-3"
+  }
+]
