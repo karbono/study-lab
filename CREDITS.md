@@ -1,10 +1,12 @@
-# Credits
+# Credits / Créditos
 
-## Photos
+## Photos / Fotos
 
 All of them were cropped, resized and converted to WebP. Photos under CC BY-SA are shared under the same licence.
 
-| File | Title | Author | Licence |
+Todas se han recortado, reducido y convertido a WebP. Las que tienen licencia CC BY-SA se comparten con esa misma licencia.
+
+| File / Fichero | Title / Título | Author / Autor | Licence / Licencia |
 | --- | --- | --- | --- |
 | `redhat` | [Red Hat Summit 2018 IMG 5874 (42513038795)](<https://commons.wikimedia.org/wiki/File:Red_Hat_Summit_2018_IMG_5874_(42513038795).jpg>) | titanium22 from TOKYO, Japan | CC BY-SA 2.0 |
 | `kubernetes` | [Kubernetes talk at Google Cloud Summit](<https://commons.wikimedia.org/wiki/File:Kubernetes_talk_at_Google_Cloud_Summit.jpg>) | Raysonho @ Open Grid Scheduler / Grid Engine | CC0 |
@@ -40,12 +42,16 @@ All of them were cropped, resized and converted to WebP. Photos under CC BY-SA a
 | `piano` | [Closeup of the old broken piano keys](<https://commons.wikimedia.org/wiki/File:Closeup_of_the_old_broken_piano_keys.jpg>) | Shixart1985 | CC BY 2.0 |
 | `code` | [Colorful lines of code (Unsplash)](<https://commons.wikimedia.org/wiki/File:Colorful_lines_of_code_(Unsplash).jpg>) | Ilya Pavlov ilyapavlov | CC0 |
 
-Licence texts: [CC0](https://creativecommons.org/publicdomain/zero/1.0/) · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+Licence texts / Textos de las licencias: [CC0](https://creativecommons.org/publicdomain/zero/1.0/) · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
-## Fonts
+## Fonts / Tipos de letra
 
 Archivo and the monospaced font are under the SIL Open Font License. Its text is next to each file, in `core/web/portable/fonts/`.
 
-## Trademarks
+Archivo y el tipo monoespaciado tienen la licencia SIL Open Font License. Su texto está junto a cada fichero, en `core/web/portable/fonts/`.
+
+## Trademarks / Marcas
 
 Product names and the logos visible in some photos belong to their owners. They only show what a course is about. Study Lab has no relation with them, nor their endorsement.
+
+Los nombres de productos y los logos que se ven en algunas fotos son de sus dueños. Solo indican de qué trata un curso. Study Lab no tiene relación con ellos ni cuenta con su respaldo.

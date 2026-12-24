@@ -1,4 +1,5 @@
 <div align="center">
+  <p><a href="README.es.md"><img src="https://img.shields.io/badge/Leer_en-espa%C3%B1ol-c60b1e.svg?style=for-the-badge" alt="Leer en español"></a></p>
   <img src="core/web/portable/icon.svg" alt="" width="88" height="88">
   <h1>Study Lab</h1>
   <p><strong>Turn your own notes, books and videos into a course you can study.</strong><br>
@@ -8,7 +9,6 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3b6fe0.svg" alt="AGPL-3.0"></a>
     <img src="https://img.shields.io/badge/Docker-Compose-2496ed.svg" alt="Docker Compose">
   </p>
-  <p><strong>English</strong> · <a href="README.es.md">Español</a></p>
 </div>
 
 <p align="center"><img src="docs/screenshots/en-academy-desktop.webp" alt="The academy with one course in progress" width="100%"></p>

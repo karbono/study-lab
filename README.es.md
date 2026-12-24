@@ -1,4 +1,5 @@
 <div align="center">
+  <p><a href="README.md"><img src="https://img.shields.io/badge/Read_in-English-3b6fe0.svg?style=for-the-badge" alt="Read in English"></a></p>
   <img src="core/web/portable/icon.svg" alt="" width="88" height="88">
   <h1>Study Lab</h1>
   <p><strong>Convierte tus apuntes, libros y vídeos en un curso que puedas estudiar.</strong><br>
@@ -8,7 +9,6 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-AGPL--3.0-3b6fe0.svg" alt="AGPL-3.0"></a>
     <img src="https://img.shields.io/badge/Docker-Compose-2496ed.svg" alt="Docker Compose">
   </p>
-  <p><a href="README.md">English</a> · <strong>Español</strong></p>
 </div>
 
 <p align="center"><img src="docs/screenshots/es-academy-desktop.webp" alt="La academia con un curso en marcha" width="100%"></p>
@@ -62,7 +62,7 @@ Usa material que tengas permiso para usar. Un curso hecho con el libro o el víd
 ## Más
 
 - [Configuración](docs/configuracion.md): móvil y HTTPS, carpetas grandes y NAS, IA, transcripción, conectores, copias y actualizaciones.
-- [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Créditos](CREDITS.md) (en inglés)
+- [Contribuir](CONTRIBUTING.es.md) · [Seguridad](SECURITY.es.md) · [Créditos](CREDITS.md)
 
 ## Licencia
 

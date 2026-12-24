@@ -1,5 +1,7 @@
 # Contributing
 
+[Leer en español](CONTRIBUTING.es.md)
+
 Issues and pull requests are welcome, in English or Spanish.
 
 - Never attach real courses, books, transcripts, access keys or progress files. Reproduce the problem with invented material.
