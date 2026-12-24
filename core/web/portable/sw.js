@@ -1,7 +1,7 @@
 "use strict";
 // Only the executable shell is eligible. No private API response, token or progress.
 const root = new URL(self.registration.scope);
-const files = new Set(["index.html","app.js","modules.js","icons.js","photos.js","academy.js","flow.js","survey.js","finder.js","appearance.js","pwa.js","shell.css","style.css","icon.svg","favicon.ico"]);
+const files = new Set(["index.html","app.js","machines.js","backup.js","modules.js","icons.js","photos.js","academy.js","flow.js","survey.js","finder.js","appearance.js","pwa.js","shell.css","style.css","icon.svg","favicon.ico"]);
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", event => {

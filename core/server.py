@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import logging
 import os
 import fcntl
 import re
@@ -13,6 +14,7 @@ import sys
 import random
 import stat
 import threading
+import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
@@ -36,6 +38,9 @@ else:  # the public edition does not carry the RHCSA course
     exam = None
 import labctl
 import labs
+import backup
+import machines
+import proxmox
 
 ROOT = catalog.ROOT/"rhcsa"
 WEB = CORE/"web"
@@ -422,12 +427,84 @@ def shelf():
     return PROGRESS/".covers"
 
 
+def places():
+    """What the private copy holds: courses, progress and covers."""
+    return catalog.ROOT,PROGRESS,shelf()
+
+
+def machine_folder():
+    return PROGRESS/".machines"
+
+
+_discovered = [0.0]
+_discovering = threading.Lock()
+
+
+def machine_list(wait=False):
+    """Connected machines. The one that comes with the installation joins by itself."""
+    link = os.getenv("STUDY_LINK_DIR")
+    if link and (wait or time.monotonic()-_discovered[0]>10) and _discovering.acquire(blocking=wait):
+        try:
+            machines.discover(machine_folder(),link)
+            _discovered[0] = time.monotonic()
+        finally:
+            _discovering.release()
+    return machines.rows(machine_folder())
+
+
+def machine_api(body=None):
+    """Returns (status, json). Errors are short codes that the page explains."""
+    folder = machine_folder()
+    if body is None:
+        return 200,{"machines":[machines.public(m) for m in machine_list()],"key":machines.authorized_line(folder),
+                    "command":machines.enroll_command(folder),"bundled":bool(os.getenv("STUDY_LINK_DIR"))}
+    action,ident = body.get("action"),body.get("id")
+    try:
+        if action=="scan":
+            return 200,machines.scan(body.get("host"),body.get("port",22))
+        if action=="add":
+            return 200,{"machine":machines.public(machines.add(folder,body))}
+        if not isinstance(ident,str):
+            raise machines.MachineError("unknown")
+        if action=="test":
+            return 200,{"machine":machines.public(machines.test(folder,ident))}
+        if action=="remove":
+            machines.remove(folder,ident)
+            return 200,{"ok":True}
+        if action=="reset":
+            if body.get("confirm")!=ident:
+                raise machines.MachineError("unknown")
+            return 200,{"machine":machines.public(machines.reset(folder,ident))}
+    except machines.MachineError as error:
+        return 409,{"error":str(error)}
+    return 400,{"error":"action"}
+
+
+def lab_target(ident):
+    """The environment of a course. While nothing was chosen, the first connected machine that can do its exercises."""
+    folder,provider = PROGRESS/".labs",catalog.metadata[ident]["labProvider"]
+    config = labs.load(folder,ident,provider)
+    chosen = (folder/(ident+".json")).is_file()
+    if API_MODE!="auth" or (chosen and config["mode"]!="machine"):
+        return config,None
+    known = [m for m in machine_list() if m["seen"]]
+    m = next((x for x in known if x["id"]==config.get("machine")),None) if chosen else max(known,key=lambda x:len(x["caps"]),default=None)
+    if not m:
+        return config if not chosen else dict(config,configured=False,caps=[]),None
+    # An empty list is what the page sends for "whatever that machine can do".
+    caps = [c for c in m["caps"] if not (chosen and config["caps"]) or c in config["caps"]]
+    return dict(mode="machine",machine=m["id"],caps=caps,configured=True),m
+
+
 def course_labs(ident,body=None):
     """Target settings and state checks for generic courses. Returns (status, json)."""
     course = catalog.courses[ident]
-    folder = PROGRESS/".labs"
-    config = labs.load(folder,ident,catalog.metadata[ident]["labProvider"])
     rows = catalog.visible_labs(course)
+    if body is not None and body.get("action")=="configure":
+        labs.save(PROGRESS/".labs",ident,body.get("config"))
+    config,machine = lab_target(ident)
+    # Connecting a machine is the permission to use it. STUDY_ENABLE_CHECKS=0 forbids it on this server.
+    direct = CHECKS_ENABLED or (machine is not None and os.getenv("STUDY_ENABLE_CHECKS")!="0")
     if body is not None and body.get("action")!="configure":
         lab = next((x for x in rows if x["id"]==body.get("lab")),None)
         if not lab:
@@ -436,16 +513,21 @@ def course_labs(ident,body=None):
             return 200,{"script":labs.script(lab)}
         if body.get("action")=="grade":
             return 200,labs.grade(lab,body.get("output"))
-        if body.get("action")=="run":
-            if not CHECKS_ENABLED:
+        if body.get("action") in ("run","prepare"):
+            if not direct:
                 return 403,{"error":"Direct checks are disabled on this server"}
             if body.get("confirm")!=f"{ident}:{lab['id']}":
                 return 400,{"error":"Confirmation required"}
-            return 200,labs.execute(lab,config)
+            if config["mode"]=="machine" and not machine:
+                return 409,{"error":"machine-unknown"}
+            remote = lambda script,timeout,root: machines.remote(machine_folder(),machine,script,timeout,root)
+            try:
+                return 200,labs.execute(lab,config,remote=remote) if body["action"]=="run" else labs.prepare(lab,config,remote)
+            except machines.MachineError as error:
+                return 409,{"error":"machine-"+str(error)}
         raise ValueError("action")
-    if body is not None:
-        config = labs.save(folder,ident,body.get("config"))
-    return 200,{"config":config,"caps":labs.CAPS,"defaults":labs.DEFAULT_CAPS,"direct":CHECKS_ENABLED,
+    return 200,{"config":config,"caps":labs.CAPS,"defaults":labs.DEFAULT_CAPS,"direct":direct,
+                "machine":machines.public(machine) if machine else None,"canConnect":API_MODE=="auth",
                 "labs":{x["id"]:labs.availability(x,config) for x in rows}}
 
 
@@ -729,6 +811,14 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.course or self.native:
                 return self.send_json({"error":"No configurable labs"},404)
             return self.send_json(course_labs(self.course)[1])
+        if self.path == "/api/machines":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            return self.send_json(dict(machine_api()[1],proxmox=proxmox.status(machine_folder())))
+        if self.path == "/api/backup":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            return self.send_json(backup.status(PROGRESS/".backup"))
         if self.path == "/api/import/inbox":
             return self.send_json({"folders":catalog._inbox(),"free":catalog.brought(),"examples":catalog.samples()})
         if self.path == "/api/study":
@@ -804,6 +894,34 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(downloads.submit(PROGRESS/".queue",body.get("url")),202)
             except (ValueError,OSError):
                 return self.send_json({"error":"Unsupported URL or unavailable adapter"},400)
+        if self.path == "/api/backup":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            try:
+                return self.send_json(backup.act(PROGRESS/".backup",places(),body,lambda ident:catalog.register(catalog.ROOT/ident)))
+            except machines.MachineError as error:
+                return self.send_json({"error":str(error)},409)
+            except (OSError,ValueError,KeyError):
+                logging.exception("Backup")
+                return self.send_json({"error":"failed"},500)
+        if self.path == "/api/proxmox":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            try:
+                return self.send_json(proxmox.act(machine_folder(),body))
+            except machines.MachineError as error:
+                return self.send_json({"error":str(error)},409)
+            except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+                logging.exception("Proxmox")
+                return self.send_json({"error":"failed"},500)
+        if self.path == "/api/machines":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            try:
+                status,result = machine_api(body)
+            except (OSError,subprocess.SubprocessError):
+                status,result = 503,{"error":"unreachable"}
+            return self.send_json(result,status)
         if self.path == "/api/labs":
             if not self.course or self.native:
                 return self.send_json({"error":"No configurable labs"},404)
@@ -881,6 +999,8 @@ def main():
             print(f"The access key is in / La clave de acceso está en: {KEY_FILE}", flush=True)
     else:
         print(f"API open without login on {HOST} (STUDY_API_OPEN=1)", flush=True)
+    if API_MODE == "auth":
+        backup.watch(PROGRESS/".backup",places())
     srv = ThreadingHTTPServer((HOST, port), Handler)
     print(f"Study Lab · http://{HOST}:{port}/ · {len(catalog.courses)} courses · labs enabled: {LAB_ENABLED}",
           flush=True)

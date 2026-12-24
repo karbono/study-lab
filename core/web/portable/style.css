@@ -19,6 +19,15 @@ input[type=file]{padding:.4rem}
 #study-install button,#study-install a{display:block;width:100%;margin-top:.4rem;text-align:left}
 
 .tile .tile-title{overflow-wrap:anywhere}
+/* ---- practice machines ---- */
+.tiles.ways{grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr))}
+.machine-note{margin:0;color:var(--muted);overflow-wrap:anywhere}
+.machine-note:empty{display:none}
+.machine-note.bad{color:var(--bad)}
+.machine-note.working::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.5em;border:2px solid var(--view);border-right-color:transparent;border-radius:50%;vertical-align:-.08em;animation:turn .9s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.machine-note.working::before{animation:none}}
+.wide-code{display:block;overflow-wrap:anywhere;font-size:.9rem}
 .tile.chosen{border-color:var(--view);background:color-mix(in srgb,var(--view) 14%,var(--panel))}
 .tile-ic{flex:none;width:2.2rem;height:2.2rem;border-radius:10px;display:grid;place-content:center;color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent)}
 .module-head{margin:.9rem 0 0;font-size:.95rem;color:var(--muted)}

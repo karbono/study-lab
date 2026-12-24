@@ -41,7 +41,28 @@ The academy starts empty and shows you the way:
 3. **Read the report.** What your sources cover, what repeats, where they contradict each other and what is missing.
 4. **Review, publish and study.** Nothing enters a course until you approve it. **+ Add material** makes it grow later and keeps your progress.
 
-Would you rather look first? The app brings a [guided example](examples/README.md) with invented sources, in Spanish.
+Would you rather look first? The app brings a small [Linux course](examples/README.md) of its own, with exercises that prepare and check themselves.
+
+## Practise on real machines
+
+Open **Practise → Machines** and choose:
+
+| Machine | How | Good for |
+| --- | --- | --- |
+| **The one from Study Lab** | `echo COMPOSE_PROFILES=lab >> .env` and `docker compose up -d --build` | Files, users, permissions, network, web |
+| **Virtual machines on your computer** | `cd vm` and `vagrant up` ([guide](vm/README.md)) | Everything: services, disks, SELinux, firewall |
+| **Virtual machines on your Proxmox** | Run [one script](vm/README.md#on-your-proxmox) there. Then create, start and clean them from the web | The same, on your server |
+| **One you already have** | Its address in the web, and one command to paste on it | Any Linux with SSH |
+
+| Machines | Checked by itself | Hands-on exam |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/en-machines.webp" alt="The connected practice machine"> | <img src="docs/screenshots/en-checked.webp" alt="An exercise checked over SSH"> | <img src="docs/screenshots/en-exam.webp" alt="An exam against the clock"> |
+
+The first three connect themselves. From then on every exercise has **Prepare** and **Check**, and the exam page offers a hands-on one. The app has its own SSH key, confirms the identity of each machine and stores no passwords. Use machines that are only for practice: exercises need administrator rights.
+
+## Your private copy
+
+**Private copy**, at the foot of the academy, guides you to create a private repository on GitHub, GitLab, Codeberg or your own server. It keeps your courses, progress and notes there, updated every half an hour, and brings them back on another computer. It refuses public repositories and never uploads your access key.
 
 ## What it does
 
@@ -49,7 +70,9 @@ Would you rather look first? The app brings a [guided example](examples/README.m
 - **Exercises, cards and mock exams** taken from your material. When there is not enough for a chapter, it says so instead of making it up.
 - **Study at your own pace**: a session chains chapter, review and practice, with no time limit unless you want one.
 - **Phone first**: installable, works offline and keeps your progress in step across devices.
-- **Real practice, optional**: checks for an environment of yours over SSH, Docker, Kubernetes, OpenShift or Proxmox. See [labs](providers/README.md).
+- **Practice on real machines**: connect one and the app prepares each exercise there and checks the result over SSH. [How](#practise-on-real-machines).
+- **Hands-on exams**: against the clock, without hints, and corrected by the machine.
+- **A private copy that is yours**: courses, progress and notes in your own Git repository. [How](#your-private-copy).
 - **AI, optional**: without it, search and tutor work with excerpts of your material. You can connect a local model or any API compatible with OpenAI.
 - **Telegram bot, optional**: daily challenge and review cards. See [bot](core/bot/README.md).
 
@@ -61,7 +84,7 @@ Use material you are allowed to use. A course made from someone else's book or v
 
 ## More
 
-- [Configuration](docs/configuration.md): phone and HTTPS, large folders and NAS, AI, transcription, connectors, backup and updates.
+- [Configuration](docs/configuration.md): phone and HTTPS, machines, large folders and NAS, AI, transcription, connectors, backup and updates.
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Credits](CREDITS.md)
 
 ## Licence

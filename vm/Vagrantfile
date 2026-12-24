@@ -1,0 +1,85 @@
+# Practice machines that connect themselves to Study Lab. Everything is optional:
+#   LAB_MACHINES=1        how many (1 to 3)
+#   LAB_BOX=bento/debian-13   another system
+#   LAB_MEMORY=1536       MB for each one
+#   LAB_NETWORK=192.168.56   private network, only between this computer and the machines
+require "open3"
+require "rbconfig"
+
+COUNT = ENV.fetch("LAB_MACHINES", "1").to_i.clamp(1, 3)
+MEMORY = ENV.fetch("LAB_MEMORY", "1536").to_i
+NETWORK = ENV.fetch("LAB_NETWORK", "192.168.56")
+STUDY = File.expand_path("..", __dir__)
+abort "LAB_NETWORK needs three numbers, like 192.168.56" unless NETWORK.match?(/\A(\d{1,3}\.){2}\d{1,3}\z/)
+
+# Talks to the app through Docker: no address, password or access key is needed.
+def study(*args)
+  out, status = Open3.capture2e("docker", "compose", "exec", "-T", "study", "python", "core/machines.py", *args, chdir: STUDY)
+  raise Vagrant::Errors::VagrantError.new, "Study Lab is not answering. Start it first with: docker compose up -d --build\n#{out}" unless status.success?
+  out.strip
+end
+
+class StudyKey
+  def self.line
+    @line ||= study("key").lines.last.strip
+  end
+end
+
+Vagrant.configure("2") do |config|
+  config.vm.box = ENV.fetch("LAB_BOX", "bento/almalinux-10")
+  config.vm.box_check_update = false
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  (1..COUNT).each do |n|
+    config.vm.define "lab#{n}", primary: n == 1 do |vm|
+      ip = "#{NETWORK}.#{20 + n}"
+      vm.vm.hostname = "lab#{n}"
+      # libvirt would otherwise close this network to the container of the app.
+      vm.vm.network "private_network", ip: ip, libvirt__forward_mode: "open"
+
+      vm.vm.provider "virtualbox" do |v, override|
+        v.memory = MEMORY
+        v.cpus = 1
+        v.customize ["modifyvm", :id, "--audio-driver", "none"]
+        # A second disk to practise partitions, LVM and file systems.
+        override.vm.disk :disk, size: "5GB", name: "practice"
+      end
+      vm.vm.provider "vmware_desktop" do |v, override|
+        v.memory = MEMORY
+        v.cpus = 1
+        override.vm.disk :disk, size: "5GB", name: "practice"
+      end
+      vm.vm.provider "parallels" do |v|
+        v.memory = MEMORY
+        v.cpus = 1
+      end
+      vm.vm.provider "libvirt" do |v, override|
+        override.vm.box = ENV.fetch("LAB_BOX", "almalinux/10")
+        v.memory = MEMORY
+        v.cpus = 1
+        v.storage :file, size: "5G"
+      end
+
+      vm.trigger.before [:up, :provision] do |t|
+        t.name = "Study Lab"
+        t.info = "Asking Study Lab for its public key"
+        t.ruby { |_env, _machine| StudyKey.line }
+      end
+
+      vm.vm.provision "shell", name: "user", env: {"IP" => ip} do |s|
+        s.path = "prepare.sh"
+        s.env = {"STUDY_KEY" => (ARGV & %w[up provision reload]).any? ? StudyKey.line : ""}
+      end
+
+      vm.trigger.after [:up, :provision] do |t|
+        t.name = "Study Lab"
+        t.info = "Connecting lab#{n} to Study Lab"
+        t.ruby do |env, machine|
+          key = ""
+          machine.communicate.sudo("cat /etc/ssh/ssh_host_ed25519_key.pub") { |type, data| key << data if type == :stdout }
+          env.ui.success study("add", "--name", "lab#{n}", "--host", ip, "--user", "study", "--hostkey", key.split[0, 2].join(" "), "--source", "vagrant")
+        end
+      end
+    end
+  end
+end

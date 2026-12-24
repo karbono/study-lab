@@ -307,7 +307,7 @@ window.StudyModules = ctx => {
   }
   async function labApi(body) {
     const r = await fetch("/api/labs?course=" + encodeURIComponent(ctx.id()), { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(240000) });
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(body.action === "prepare" ? 620000 : 240000) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Error(j.error || `HTTP ${r.status}`);
     return j;
@@ -325,7 +325,7 @@ window.StudyModules = ctx => {
       el("p", "lead", count + " / " + all.length + t(" solved", " resueltos")),
       info(t("The checker looks at the result, not at the commands you used.", "El comprobador mira el resultado, no los comandos que has usado.")),
       env ? info(t("Environment: ", "Entorno: ") + MODE[env.config.mode][0]()) : null,
-      btn(t("Set up the environment", "Configurar el entorno"), () => ctx.show("target")))));
+      btn(env?.canConnect ? env.machine ? t("Machines", "Máquinas") : t("Connect a machine", "Conectar una máquina") : t("Set up the environment", "Configurar el entorno"), () => ctx.show("target"), !!env?.canConnect && !env.machine))));
     const kinds = ["", ...Object.keys(KIND).filter(k => all.some(l => l.kind === k))];
     if (kinds.length > 2) ctx.view.append(el("div", "chip-row", kinds.map(k => {
       const b = btn(k ? KIND[k]() : t("All", "Todos"), () => { ui.kind = k; ctx.show("labs"); });
@@ -368,6 +368,7 @@ window.StudyModules = ctx => {
       ctx.state().labs[l.id] = { ...labState(l.id), hints: shown + 1 };
       ctx.save(); redraw();
     }));
+    if (at.state === "ready") out.push(...[machines.prepareBox(l)].filter(Boolean));
     if (l.checks.length && at.state === "ready") out.push(checker(l, redraw));
     const manual = btn(st.done ? t("Mark as pending", "Marcar pendiente") : l.checks.length ? t("I solved it without the checker", "Lo he resuelto sin comprobador") : t("I solved it", "Lo he resuelto"), () => {
       if (st.done) { ctx.state().labs[l.id] = { ...st, done: "" }; ctx.save(); } else solve(l, "self");
@@ -391,6 +392,7 @@ window.StudyModules = ctx => {
     const fail = e => { status.textContent = e.message === "Unexpected host"
       ? t("That output comes from another machine. Check the expected hostname.", "Esa salida viene de otra máquina. Revisa el hostname esperado.") : e.message === "Output belongs to another lab"
       ? t("That output is not from this exercise. Copy it from the @@STUDY lines.", "Esa salida no es de este ejercicio. Cópiala desde las líneas @@STUDY.")
+      : /^machine-/.test(e.message) ? t("The machine does not answer or does not let Study Lab in. Look at it in Machines.", "La máquina no responde o no deja entrar a Study Lab. Míralo en Máquinas.")
       : t("Could not check: ", "No se pudo comprobar: ") + e.message; };
     const finish = r => {
       ui.result[l.id] = r;
@@ -400,10 +402,11 @@ window.StudyModules = ctx => {
     area.append(el("h3", "", t("Check the result", "Comprobar el resultado")));
     if (ui.result[l.id]) area.append(results(ui.result[l.id]));
     if (env?.direct && env.config.configured && env.config.mode !== "theory") {
-      const where = env.config.guest || env.config.container;
+      const where = env.machine && machines.named(env.machine) || env.config.guest || env.config.container;
       area.append(btn(t("Check on ", "Comprobar en ") + where, async e => {
         const button = e.currentTarget;
-        if (!confirm(t("Run the read-only checks on ", "¿Ejecutar las comprobaciones de solo lectura en ") + where + "?")) return;
+        // A machine connected for this needs no second question: the checks only read.
+        if (!env.machine && !confirm(t("Run the read-only checks on ", "¿Ejecutar las comprobaciones de solo lectura en ") + where + "?")) return;
         button.disabled = true;
         status.textContent = t("Checking…", "Comprobando…");
         try { finish(await labApi({ action: "run", lab: l.id, confirm: ctx.id() + ":" + l.id })); } catch (x) { fail(x); }
@@ -439,6 +442,7 @@ window.StudyModules = ctx => {
 
   // ---- practice target ----
   const MODE = {
+    machine: [() => env?.machine ? machines.named(env.machine) : t("Machine", "Máquina"), () => ""],
     theory: [() => t("Theory only", "Solo teoría"), () => t("Paper exercises. Nothing to install.", "Ejercicios en papel. No hay que instalar nada.")],
     ssh: [() => "SSH", () => t("A machine you already have, reached with a study- alias from ~/.ssh/config.", "Una máquina que ya tienes, con un alias study- de ~/.ssh/config.")],
     vm: [() => t("Virtual machine", "Máquina virtual"), () => t("A disposable VM with a clean snapshot to go back to.", "Una VM desechable con un snapshot limpio al que volver.")],
@@ -449,10 +453,20 @@ window.StudyModules = ctx => {
     template: [() => t("VM template", "Plantilla de VM"), "rocky10-base"], snapshot: [() => "Snapshot", "clean"],
     context: [() => t("Docker context", "Contexto de Docker"), "study-docker"], container: [() => t("Container name", "Nombre del contenedor"), "study-demo"],
   };
-  const NEEDS = { theory: [], ssh: ["guest", "hostname"], vm: ["guest", "hostname", "template", "snapshot"], container: ["context", "container"] };
+  const NEEDS = { theory: [], machine: [], ssh: ["guest", "hostname"], vm: ["guest", "hostname", "template", "snapshot"], container: ["context", "container"] };
+  // Aliases, contexts and capabilities by hand, for whoever already has them configured.
+  function manualTarget() {
+    const view = el("div", "stack");
+    manualView({ view });
+    return view;
+  }
   function targetView() {
+    if (env?.canConnect) machines.targetView();
+    else manualView(ctx);
+  }
+  function manualView({ view }) {
     if (!env) {
-      ctx.view.append(info("…"));
+      view.append(info("…"));
       loadEnv().then(x => {
         if (ctx.page() !== "target") return;
         if (x) return ctx.show("target");
@@ -461,7 +475,7 @@ window.StudyModules = ctx => {
       return;
     }
     const c = ui.target ||= structuredClone(env.config);
-    const tiles = el("div", "tiles", Object.entries(MODE).map(([k, [name, text]]) => {
+    const tiles = el("div", "tiles", Object.entries(MODE).filter(([k]) => k !== "machine").map(([k, [name, text]]) => {
       const b = el("button", "tile compact" + (c.mode === k ? " chosen" : ""), el("span", "tile-title", name()), el("span", "tile-text", text()));
       b.type = "button";
       b.dataset.mode = k;
@@ -488,7 +502,7 @@ window.StudyModules = ctx => {
     status.id = "target-status";
     const tally = { ready: 0, variant: 0, unavailable: 0 };
     for (const l of labs()) tally[stateOf(l).state]++;
-    ctx.view.append(tiles, box(el("h3", "", MODE[c.mode][0]()), fields.length ? el("div", "create-grid", fields) : null,
+    view.append(tiles, box(el("h3", "", MODE[c.mode][0]()), fields.length ? el("div", "create-grid", fields) : null,
       caps ? el("div", "stack", info(t("What this machine can do. Exercises that need more switch to their paper version.", "Qué puede hacer esta máquina. Los ejercicios que pidan más pasan a su versión en papel.")), caps) : null,
       row(btn(t("Save environment", "Guardar entorno"), async () => {
         try {
@@ -507,6 +521,9 @@ window.StudyModules = ctx => {
       : t("The app does not connect to any machine. You run the checker and paste its output.", "La app no se conecta a ninguna máquina. Tú ejecutas el comprobador y pegas la salida.")),
     info(t("Saving never creates, starts or changes machines. No passwords or keys are stored here.", "Guardar no crea, arranca ni cambia máquinas. Aquí no se guardan contraseñas ni claves."))));
   }
+
+  const machines = StudyMachines(ctx, { env: () => env, load: loadEnv, api: async body => { const j = await labApi(body); if (body.action === "configure") { env = j; Object.assign(ui, { target: null, script: {}, output: {}, result: {} }); } return j; },
+    labs, stateOf, solve, results, rich, pill, CAPS, many, manual: manualTarget, done: l => labState(l.id).done, open: k => ui.open.add(k) });
 
   // ---- merge review ----
   function review(draft, send, busy) {
@@ -676,5 +693,5 @@ window.StudyModules = ctx => {
     ctx.view.querySelector(`[data-lab="${id}"]`)?.scrollIntoView({ block: "center" });
   }
 
-  return { path, themes, themeCard, openTheme, photo, coverage, labs: labsView, target: targetView, review, loadEnv, done, updated, nextUnit, nextLab, themeOf, openLab };
+  return { path, themes, themeCard, openTheme, photo, coverage, labs: labsView, target: targetView, handsOn: machines.handsOn, review, loadEnv, done, updated, nextUnit, nextLab, themeOf, openLab };
 };

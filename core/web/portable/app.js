@@ -113,6 +113,7 @@ function normalizeState(raw) {
     typeof c.question === "string" && typeof c.answer === "string").slice(-100) : [];
   if (!isPlainObj(src.exam) || !Array.isArray(src.exam.items) || !isPlainObj(src.exam.answers) ||
       !isPlainObj(src.exam.marks) || !Number.isFinite(src.exam.end)) delete base.exam;
+  if (!isPlainObj(src.hands) || !Array.isArray(src.hands.items) || !Number.isFinite(src.hands.end)) delete base.hands;
   base.minutes = slot(src.minutes);
   base.score = typeof src.score === "string" ? src.score : "";
   return base;
@@ -392,7 +393,7 @@ function modulesOf() {
   if (!id || !course || courseMeta?.native) return [];
   const has = {
     videos: false, exam: false, path: course.units?.length, lessons: !course.units?.length || course.merged, reference: sheets.length, labs: course.labs?.length,
-    scenarios: scenarios.length, practice: exercises.length, target: course.labs?.length, mock: cards.length + exercises.length,
+    scenarios: scenarios.length, practice: exercises.length, target: course.labs?.length, mock: cards.length + exercises.length + (course.labs?.length || 0),
     coverage: course.merged,
   };
   return NAV().filter(([, k]) => !(k in has) || has[k]);
@@ -603,9 +604,10 @@ const EXTRA = {
   practise: () => ["practise", t("Practise", "Practicar"), t("What you do stays longer than what you read.", "Lo que haces se queda más que lo que lees.")],
   exams: () => ["exams", t("Exam", "Examen"), t("Find out where you are before the day comes.", "Mira cómo vas antes de que llegue el día.")],
   credits: () => ["credits", t("Credits", "Créditos"), t("Who made what you see and read.", "De quién es lo que ves y lo que lees.")],
+  backup: () => ["backup", t("Your private copy", "Tu copia privada"), t("Courses, progress and notes in a repository that is only yours.", "Cursos, progreso y notas en un repositorio solo tuyo.")],
 };
 // Each page has its photo. The ones without their own use the cover of the course.
-const SCENES = { labs: "servers", scenarios: "cables", practice: "keyboard", recall: "desk", mock: "lecture", target: "datacenter", find: "library", coverage: "map", weak: "blackboard", lessons: "library", reference: "library", create: "library" };
+const SCENES = { labs: "servers", scenarios: "cables", practice: "keyboard", recall: "desk", mock: "lecture", target: "datacenter", find: "library", coverage: "map", weak: "blackboard", lessons: "library", reference: "library", create: "library", backup: "datacenter" };
 const HANDS = new Set(["labs", "scenarios", "practice", "target"]);
 const scene = k => SCENES[k] && (!HANDS.has(k) || StudyPhotos.subject(courseMeta)) ? { id: SCENES[k] } : cover();
 function show(next, q, still = false) {
@@ -631,7 +633,7 @@ function show(next, q, still = false) {
   document.title = label + " · " + (course?.title || "Study Lab");
   ({ plan, path: () => modules.path(q), lessons, scenarios: scenariosView, practice, recall: () => drill(due()), mock, find: () => find(q || ""), notes, weak,
     sessions, reference, settings, help, create, labs: modules.labs, target: modules.target, coverage: modules.coverage,
-    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()) })[next]();
+    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()), backup: () => put(backup()) })[next]();
   if (pendingNotice) {
     $("notice").textContent = pendingNotice;
     pendingNotice = "";
@@ -1134,7 +1136,7 @@ function notes() {
     const restore = btn(t("Restore", "Restaurar"), () => {
       if (!confirm(t("Restore this course’s notes and progress and sync them?", "¿Restaurar y sincronizar las notas y el progreso de este curso?"))) return;
       if (!preserveLocal()) return;
-      for (const field of ["notes","stats","read","reviews","scenarios","units","labs","hidden","score","minutes","extra","exam"]) {
+      for (const field of ["notes","stats","read","reviews","scenarios","units","labs","hidden","score","minutes","extra","exam","hands"]) {
         if (field in copy) state[field] = copy[field];
         else delete state[field];
       }
@@ -1148,8 +1150,12 @@ function notes() {
 }
 function mock() {
   const pool = [...cards, ...exercises];
+  // The hands-on exam takes the whole page while it is open.
+  const hands = state.exam ? null : modules.handsOn(x => { timer = x; });
+  if (hands) view.append(hands);
+  if (hands && state.hands) return;
   if (!pool.length) {
-    view.append(info(t("No questions yet.", "No hay preguntas todavía.")));
+    if (!hands) view.append(info(t("No questions yet.", "No hay preguntas todavía.")));
     return;
   }
   if (!state.exam) {
@@ -1265,7 +1271,8 @@ async function loadInbox() {
     if (!r.ok) throw Error(j.error || `HTTP ${r.status}`);
     createState.folders = Array.isArray(j.folders) ? j.folders.filter(x => typeof x === "string") : [];
     createState.free = Array.isArray(j.free) ? j.free.filter(x => typeof x === "string") : [];
-    createState.examples = Array.isArray(j.examples) ? j.examples.filter(x => typeof x === "string") : [];
+    // The Linux example exists in two languages: only the one of the reader is offered.
+    createState.examples = Array.isArray(j.examples) ? j.examples.filter(x => typeof x === "string" && x !== (lang === "es" ? "linux-en" : "linux-es")) : [];
     createState.loaded = true;
     const all = [...createState.folders, ...createState.free, ...createState.examples];
     if (!createState.folder || !all.includes(createState.folder)) {
@@ -1304,6 +1311,7 @@ const problem = text => ({
   "Review pending": t("There are decisions left before publishing.", "Quedan decisiones pendientes antes de publicar."),
   "The course changed meanwhile. Prepare the update again": t("The course changed meanwhile. Prepare the update again.", "El curso ha cambiado mientras tanto. Prepara la actualización otra vez."),
   "Unreadable files": t("Study Lab cannot read some files in that folder. Check their permissions.", "Study Lab no puede leer algunos archivos de esa carpeta. Revisa sus permisos."),
+  "Sensitive content": t("Something in the material looks like a real password or key. Change or remove it and analyse again.", "Algo del material parece una contraseña o clave de verdad. Cámbiala o quítala y vuelve a analizar."),
   "Check folder, course ID and source files": t("Check the folder, course ID and files.", "Revisa la carpeta, el ID del curso y los archivos."),
 }[text] || text);
 // Drafts wait on the server, so closing the page or restarting does not lose a review.
@@ -1753,6 +1761,7 @@ const finder = StudyFinder({ el, btn, row, info, input, t, lang: () => lang, api
 const survey = StudySurvey({ el, btn, row, info, box, head, icon, t, lang: () => lang, catalog: () => catalog });
 const modules = StudyModules({ el, icon, btn, box, row, tutor, p, info, detail, select, input, t, excerpt, copyBox, kicker, ring, view, show, refresh, save, jot, lessonKey, revise,
   course: () => course, meta: () => courseMeta, cover, cards: () => cards, grade, many, state: () => state, page: () => page, id: () => id });
+const backup = StudyBackup({ el, btn, box, row, p, info, detail, input, t, copyBox, view, show, page: () => page, reload: fetchCatalog });
 async function boot() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(false); if (keyFn) keyFn(e); });
   $("btn-menu").onclick = () => setMenu(!document.body.classList.contains("nav-open"));
@@ -1796,8 +1805,8 @@ async function boot() {
       location.replace(`../index.html?course=rhcsa`);
       return;
     }
-    // Creating a course is not part of any other course, and the credits belong to all of them.
-    if (["create", "credits"].includes(reqView)) id = undefined;
+    // Creating a course is not part of any other course. The credits and the copy belong to all of them.
+    if (["create", "credits", "backup"].includes(reqView)) id = undefined;
     if (id) write("study-active-course", id);
     courseMeta = available.find(c => c.id === id) || null;
     chrome();
@@ -1805,7 +1814,7 @@ async function boot() {
       course = { title: "Study Lab", lang, lessons: [], cards: [], exercises: [], warnings: [] };
       state = freshState();
       cards = []; exercises = [];
-      show(reqView === "credits" ? "credits" : "create");
+      show(["credits", "backup"].includes(reqView) ? reqView : "create");
       return;
     }
     const [loadedCourse, loadedScenarios] = await Promise.all([fetchCourseOverview(id), fetchScenarios(id), modules.loadEnv()]);

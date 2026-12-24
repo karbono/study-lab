@@ -1,0 +1,23 @@
+#!/bin/bash
+# Back to the clean state: stops what was left running, removes the packages that were
+# added and restores the files.
+set -u
+[ "$(id -u)" = 0 ] && [ -s /.clean/packages ] || exit 1
+keep=" 1 "; p=$$
+while [ "${p:-0}" -gt 1 ]; do keep="$keep$p "; p=$(ps -o ppid= -p "$p" | tr -d ' '); done
+for p in $(ps -eo pid=); do case "$keep" in *" $p "*) ;; *) kill -9 "$p" 2>/dev/null;; esac; done
+# Before the files: a package without its configuration would stay broken.
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+added() { dpkg-query -W -f '${Package}\n' | sort | comm -13 <(sort /.clean/packages) -; }
+if [ -n "$(added)" ]; then
+  timeout 30 dpkg --configure -a >/dev/null 2>&1  # an installation that was just cut short
+  timeout 80 apt-get -y -qq purge $(added) >/dev/null 2>&1
+fi
+for d in etc home srv opt var/www root var/spool/cron; do
+  # Docker mounts these three files: they cannot be replaced.
+  rsync -a --delete --exclude=/hostname --exclude=/hosts --exclude=/resolv.conf "/.clean/$d/" "/$d/" || exit 1
+done
+# The app may have another key by now.
+install -m 600 -o study -g study /link/authorized_key /home/study/.ssh/authorized_keys || exit 1
+find /tmp /var/tmp -mindepth 1 -delete 2>/dev/null
+[ -z "$(added)" ] || { echo "Some packages could not be removed"; exit 1; }

@@ -41,7 +41,28 @@ La academia empieza vacía y te guía:
 3. **Lee el informe.** Qué cubren tus fuentes, qué se repite, en qué se contradicen y qué falta.
 4. **Revisa, publica y estudia.** Nada entra en un curso hasta que lo apruebas. **+ Añadir material** lo hace crecer después y conserva tu progreso.
 
-¿Prefieres verlo antes? La app trae un [ejemplo guiado](examples/README.md) con fuentes inventadas.
+¿Prefieres verlo antes? La app trae un pequeño [curso de Linux](examples/README.md) propio, con ejercicios que se preparan y se comprueban solos.
+
+## Practica en máquinas de verdad
+
+Abre **Practicar → Máquinas** y elige:
+
+| Máquina | Cómo | Sirve para |
+| --- | --- | --- |
+| **La de Study Lab** | `echo COMPOSE_PROFILES=lab >> .env` y `docker compose up -d --build` | Ficheros, usuarios, permisos, red, web |
+| **Máquinas virtuales en tu ordenador** | `cd vm` y `vagrant up` ([guía](vm/README.md)) | Todo: servicios, discos, SELinux, cortafuegos |
+| **Máquinas virtuales en tu Proxmox** | Ejecuta allí [un script](vm/README.md#en-tu-proxmox). Después las creas, enciendes y limpias desde la web | Lo mismo, en tu servidor |
+| **Una que ya tienes** | Su dirección en la web y una orden para pegar en ella | Cualquier Linux con SSH |
+
+| Máquinas | Se corrige solo | Examen práctico |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/es-machines.webp" alt="La máquina de prácticas conectada"> | <img src="docs/screenshots/es-checked.webp" alt="Un ejercicio comprobado por SSH"> | <img src="docs/screenshots/es-exam.webp" alt="Un examen contra el reloj"> |
+
+Las tres primeras se conectan solas. Desde ese momento cada ejercicio tiene **Preparar** y **Comprobar**, y la página de examen ofrece uno práctico. La app tiene su propia clave SSH, confirma la identidad de cada máquina y no guarda contraseñas. Usa máquinas que sean solo para practicar: los ejercicios necesitan permisos de administrador.
+
+## Tu copia privada
+
+**Copia privada**, al pie de la academia, te guía para crear un repositorio privado en GitHub, GitLab, Codeberg o tu propio servidor. Guarda ahí tus cursos, tu progreso y tus notas, los actualiza cada media hora y los recupera en otro ordenador. Rechaza repositorios públicos y nunca sube tu clave de acceso.
 
 ## Qué hace
 
@@ -49,7 +70,9 @@ La academia empieza vacía y te guía:
 - **Ejercicios, tarjetas y exámenes de prueba** sacados de tu material. Si no hay bastante para un capítulo, lo dice en vez de inventárselo.
 - **A tu ritmo**: una sesión encadena capítulo, repaso y práctica, sin límite de tiempo salvo que lo quieras.
 - **Pensada para el móvil**: se instala, funciona sin conexión y mantiene el progreso igual en todos tus dispositivos.
-- **Práctica real, opcional**: comprobaciones en un entorno tuyo por SSH, Docker, Kubernetes, OpenShift o Proxmox. Mira [laboratorios](providers/README.md).
+- **Práctica en máquinas de verdad**: conecta una y la app prepara ahí cada ejercicio y comprueba el resultado por SSH. [Cómo](#practica-en-máquinas-de-verdad).
+- **Exámenes prácticos**: contra el reloj, sin pistas y corregidos por la máquina.
+- **Una copia privada y tuya**: cursos, progreso y notas en tu propio repositorio Git. [Cómo](#tu-copia-privada).
 - **IA, opcional**: sin ella, la búsqueda y el tutor trabajan con extractos de tu material. Puedes conectar un modelo local o cualquier API compatible con OpenAI.
 - **Bot de Telegram, opcional**: reto diario y tarjetas de repaso. Mira [bot](core/bot/README.md).
 
@@ -61,7 +84,7 @@ Usa material que tengas permiso para usar. Un curso hecho con el libro o el víd
 
 ## Más
 
-- [Configuración](docs/configuracion.md): móvil y HTTPS, carpetas grandes y NAS, IA, transcripción, conectores, copias y actualizaciones.
+- [Configuración](docs/configuracion.md): móvil y HTTPS, máquinas, carpetas grandes y NAS, IA, transcripción, conectores, copias y actualizaciones.
 - [Contribuir](CONTRIBUTING.es.md) · [Seguridad](SECURITY.es.md) · [Créditos](CREDITS.md)
 
 ## Licencia

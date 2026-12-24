@@ -1116,11 +1116,12 @@ def brief(course_id,title,lang,units,state,only=None):
         "Give at least two examples of increasing level when evidence allows it. Avoid repeating the same idea.",
         "Use alternatives only for a genuinely different approach, and say when to choose each.",
         "Labs describe the expected state with declarative checks. Never include shell commands as checks.",
+        "setup leaves the starting point of a lab, for example a file with the mistake to repair. It is optional, uses only the types in setup_fields and only paths inside /srv, /opt, /var/www, /tmp or relative to the exercise folder.",
     ],answer=dict(format=PROPOSAL,course=course_id,units=[dict(id="unit id",theory=dict(text="…",sources=["cite"]),
         examples=[dict(title="…",level=1,text="…",code="…",lang="sh",sources=["cite"])],
         alternatives=[dict(title="…",when="…",text="…",code="…",sources=["cite"])],
         cards=[dict(question="…",answer="…",source="cite")])],
         labs=[dict(id="lab-id",unit="unit id",kind="exercise|incident|project",title="…",level=1,minutes=20,statement="…",
-                   tasks=["…"],hints=["…"],checks=[dict(id="…",type="|".join(labs.CHECKS),label="…",hint="…")],
+                   tasks=["…"],hints=["…"],setup=[dict(type="|".join(labs.SETUP))],checks=[dict(id="…",type="|".join(labs.CHECKS),label="…",hint="…")],
                    solution="…",rollback="…",variant="paper alternative",sources=["cite"])]),
-        check_fields={k:sorted([*v[1],*v[2]]) for k,v in labs.CHECKS.items()},units=rows)
+        check_fields={k:sorted([*v[1],*v[2]]) for k,v in labs.CHECKS.items()},setup_fields={k:sorted([*v[1],*v[2]]) for k,v in labs.SETUP.items()},units=rows)

@@ -25,6 +25,24 @@ def by_id(units):
     return {u["id"]:u for u in units}
 
 
+class LinuxExample(unittest.TestCase):
+    """The course shipped with the app: both languages, all its exercises and the way in through the importer."""
+    def test_both_languages(self):
+        import importer as folders
+        shape = []
+        for lang in ("en","es"):
+            pack = folders.draft(ROOT/"examples",dict(folder="linux-"+lang,id="linux-"+lang))
+            units,labs = y.synthesize(pack["synthesis"])
+            self.assertEqual(pack["lang"],lang)
+            self.assertEqual([u["title"] for u in units],json.loads((ROOT/f"examples/linux-{lang}/course.json").read_text())["objectives"])
+            place = [u["id"] for u in units]
+            mine = sorted((place.index(x["unit"]),x["id"]) for x in labs if x["origin"]!="source")
+            self.assertEqual([n for n,_ in mine],list(range(9)))
+            shape.append([(i,[c["type"] for c in x["checks"]],x["setup"],x["needs"]) for _,i in mine for x in labs if x["id"]==i])
+        self.assertEqual(*shape)
+        self.assertTrue(all(x[1] for x in shape[0]))
+
+
 class Merge(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -634,7 +652,7 @@ class Flow(unittest.TestCase):
         (inbox/"devops").mkdir(parents=True)
         (inbox/"devops/mio.md").write_text("# Mi apunte\n\nEl servicio se reinicia después de cambiar la configuración.")
         with patch.object(catalog,"INBOX",inbox):
-            self.assertEqual(catalog.samples(),["devops-update"])
+            self.assertEqual(catalog.samples(),["linux-en","linux-es","devops-update"])
             mine = self.ok("draft",{"folder":"devops","id":"mio"})
             self.assertEqual(len(mine["draft"]["units"]),1,"my folder wins over the example")
             self.assertFalse(mine["draft"]["review"]["included"])

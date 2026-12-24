@@ -51,7 +51,7 @@ window.StudyAcademy = (() => {
       [practise, "scenarios", "scenarios", "#21b8b8", t("Scenarios", "Escenarios"), t("Realistic problems to work through.", "Problemas realistas para resolver.")],
       [practise, "practice", "practice", "#e8a93c", t("Drills", "Ejercicios"), t("Short command practice.", "Práctica corta de comandos.")],
       [practise, "recall", "recall", "#c56cf0", t("Recall", "Repaso"), t("Answer from memory, then look.", "Responde de memoria y luego mira.")],
-      [practise, "target", "server", "#36a3c9", t("Lab environment", "Entorno de prácticas"), t("Where you practise and what it can do.", "Dónde practicas y qué permite.")],
+      [practise, "target", "server", "#36a3c9", t("Machines", "Máquinas"), t("Where you practise and what it can do.", "Dónde practicas y qué permite.")],
       [exam, "exam", "exam", "#ee5f8b", t("Exam simulator", "Simulador de examen"), t("A new exam every time, prepared and graded on your VM.", "Un examen nuevo cada vez, preparado y corregido en tu VM.")],
       [exam, "mock", "mocks", "#ef6060", t("Mock exams", "Simulacros"), t("Timed, with a score at the end.", "Con reloj y nota al final.")],
       [exam, "coverage", "coverage", "#2fbf88", t("Objectives map", "Mapa de objetivos"), t("What each objective has and what it lacks.", "Qué tiene cada objetivo y qué le falta.")],
@@ -292,8 +292,11 @@ window.StudyAcademy = (() => {
       return [el("section", "sec", el("h2", "", t("How a course is made", "Así se crea un curso")),
         el("ol", "pan pas guide", steps.map(([ic, title, text], i) => el("li", "", el("span", "n ic-box", icon(ic)), el("span", "", el("b", "", (i + 1) + ". " + title), el("small", "muted", text)))))),
       el("section", "pan", el("h2", "", t("Would you rather see it first?", "¿Prefieres verlo antes?")),
-        el("p", "", t("The app brings an example with three invented sources. Leave the folder «Example · devops» selected and go through the whole path in a few minutes.", "La app trae un ejemplo con tres fuentes inventadas. Deja elegida la carpeta «Ejemplo · devops» y recorre el proceso entero en unos minutos.")),
-        plain("btn quiet", make, t("Try the example", "Probar con el ejemplo")))];
+        el("p", "", t("The app brings a small Linux course of its own. Leave the folder «Example · linux-en» selected and go through the whole path in a few minutes. Its exercises are prepared and corrected on a practice machine if you connect one.", "La app trae un pequeño curso de Linux propio. Deja elegida la carpeta «Ejemplo · linux-es» y recorre el proceso entero en unos minutos. Sus ejercicios se preparan y corrigen en una máquina de prácticas si conectas una.")),
+        plain("btn quiet", make, t("Try the example", "Probar con el ejemplo"))),
+      el("section", "pan", el("h2", "", t("Did you already have a Study Lab?", "¿Ya tenías un Study Lab?")),
+        el("p", "", t("Bring your courses, your progress and your notes from your private copy.", "Trae tus cursos, tu progreso y tus notas desde tu copia privada.")),
+        plain("btn quiet", "/portable/index.html?view=backup", t("Recover my copy", "Recuperar mi copia")))];
     }
     // The course in front. The others are one swipe, one dot or one card away.
     const front = all.slice(0, 7), others = el("div", "course-grid" + (all.length > 7 ? " many" : ""));
@@ -489,7 +492,7 @@ window.StudyAcademy = (() => {
         location.replace("/login.html");
       } catch { alert(t("Could not sign out. Check your connection.", "No se pudo cerrar la sesión. Comprueba la conexión.")); }
     };
-    node.replaceChildren(...[extra, el("div", "row", pick, dark, out), plain("credits-link", "/portable/index.html?view=credits", t("Credits", "Créditos"))].filter(Boolean));
+    node.replaceChildren(...[extra, el("div", "row", pick, dark, out), ctx.catalog().offline ? null : plain("credits-link", "/portable/index.html?view=backup", t("Private copy", "Copia privada")), plain("credits-link", "/portable/index.html?view=credits", t("Credits", "Créditos"))].filter(Boolean));
   }
   // The cover of a course is kept on the server, the same for every device.
   function coverCard({ id, meta, title, saved }) {

@@ -7,7 +7,7 @@ require(path.join(web, "icons.js"));
 const { StudyIcons: icons, StudyTopicIcon: about } = window;
 
 test("no page asks for an icon that does not exist", () => {
-  const files = ["app.js", "academy.js", "flow.js", "study-features.js", "survey.js", "finder.js", "portable/app.js", "portable/modules.js"].filter(f => fs.existsSync(path.join(web, f)));
+  const files = ["app.js", "academy.js", "flow.js", "study-features.js", "survey.js", "finder.js", "portable/app.js", "portable/modules.js", "portable/machines.js", "portable/backup.js"].filter(f => fs.existsSync(path.join(web, f)));
   const asked = files.flatMap(f => [...fs.readFileSync(path.join(web, f), "utf8").matchAll(/\bicon\("([\w-]+)"/g)].map(m => m[1]));
   asked.push(...[...fs.readFileSync(path.join(web, "academy.js"), "utf8").matchAll(/^\s*(?:const steps = \[)?\s*\["(\w+)", t\(/gm)].map(m => m[1]));
   for (const name of ["folder", "coverage", "reference", "check"]) assert.ok(asked.includes(name), name);

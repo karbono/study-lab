@@ -14,6 +14,8 @@ Settings go in a file called `.env` next to `compose.yml`. After changing it, ru
 | `STUDY_HOSTS` | Other names or addresses you open it with, separated by commas | None |
 | `STUDY_INBOX_PATH` | Folder with your material | `./inbox` |
 | `STUDY_DEFAULT_LAB` | Suggested practice: `theory`, `ssh`, `docker`, `kubernetes`, `openshift` or `proxmox` | `theory` |
+| `COMPOSE_PROFILES` | `lab` adds the practice machine | None |
+| `STUDY_ENABLE_CHECKS` | `0` forbids running anything on machines. `1` also allows it with the profiles of [labs](../providers/README.md) | Only on connected machines |
 
 ## On your phone
 
@@ -31,6 +33,18 @@ STUDY_HOSTS=192.0.2.10
 ```
 
 Do not expose it to the internet without HTTPS.
+
+## Practice machines
+
+They are connected in **Practise → Machines**. What to know:
+
+- **From Docker to a virtual machine.** Study Lab must reach the address you write. `127.0.0.1` is the container itself: use the address of the machine in your network.
+- **Permissions.** The command you paste creates the user `study` with administrator rights and leaves there the public key of the app. The private key never leaves the volume `progress`.
+- **Identity.** If a machine shows another identity, the app stops talking to it. If you made it again, connect it once more.
+- **What an exercise may do.** A course never brings commands: it chooses among fixed checks and preparations. A preparation only touches the exercise folder and what an earlier one made in `/srv`, `/opt`, `/var/www` or `/tmp`. Whatever you already had there stays as it is.
+- **From a terminal.** `docker compose exec study python core/machines.py list` shows the connected ones.
+
+For Kubernetes, OpenShift and other lab profiles, see [labs](../providers/README.md).
 
 ## Large folders and NAS
 
@@ -78,7 +92,9 @@ The queue is the folder `.queue` of the progress volume, which belongs to user 1
 
 ## Backup
 
-Courses and progress live in two Docker volumes. To copy them, access key and any lab SSH keys included, so keep the copy private:
+The easy way is **Private copy**, at the foot of the academy: a private Git repository that updates itself. It leaves out the access key, the machines, the drafts and the original files.
+
+Courses and progress live in two Docker volumes. To copy everything, access key and any lab SSH keys included, so keep the copy private:
 
 ```sh
 mkdir -p backup

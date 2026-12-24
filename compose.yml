@@ -23,7 +23,9 @@ services:
       - STUDY_EMBED_MODEL
       - STUDY_TUTOR_PROMPT
       - STUDY_WHISPER_MODEL
+      - STUDY_LINK_DIR=/app/link
     volumes:
+      - link:/app/link
       - courses:/app/courses
       - progress:/app/progress
       - ./models:/models:ro
@@ -31,6 +33,17 @@ services:
     restart: unless-stopped
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+  # Practice machine, optional: docker compose --profile lab up -d --build
+  lab:
+    profiles: [lab]
+    build: ./lab
+    hostname: lab
+    volumes:
+      - link:/link
+    restart: unless-stopped
+    pids_limit: 512
+    mem_limit: 1g
 volumes:
+  link:
   courses:
   progress:

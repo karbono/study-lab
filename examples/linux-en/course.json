@@ -1,0 +1,472 @@
+{
+ "title": "Linux, hands on",
+ "lang": "en",
+ "sources": {
+  "notes": {
+   "title": "Study Lab notes",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "Files and folders",
+  "Symbolic links",
+  "File permissions",
+  "Users and groups",
+  "Searching in logs",
+  "Scheduled tasks",
+  "Ports and local web",
+  "Services with systemd",
+  "Disks with LVM"
+ ],
+ "labs": [
+  {
+   "id": "tidy-reports",
+   "unit": "Files and folders",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 10,
+   "title": "Put the reports in order",
+   "statement": "Someone left the reports of two years mixed in one folder.",
+   "tasks": [
+    "Work in ~/study-lab/reports.",
+    "Move the reports of 2025 to the folder 2025 and those of 2026 to the folder 2026.",
+    "Delete the file draft.tmp."
+   ],
+   "hints": [
+    "mkdir and mv accept several names at once."
+   ],
+   "setup": [
+    {
+     "type": "remove",
+     "path": "reports"
+    },
+    {
+     "type": "file",
+     "path": "reports/sales-2025-01.txt",
+     "text": "Sales 2025-01\n"
+    },
+    {
+     "type": "file",
+     "path": "reports/sales-2025-02.txt",
+     "text": "Sales 2025-02\n"
+    },
+    {
+     "type": "file",
+     "path": "reports/sales-2026-01.txt",
+     "text": "Sales 2026-01\n"
+    },
+    {
+     "type": "file",
+     "path": "reports/sales-2026-02.txt",
+     "text": "Sales 2026-02\n"
+    },
+    {
+     "type": "file",
+     "path": "reports/draft.tmp",
+     "text": "old\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "r25",
+     "type": "path",
+     "label": "The 2025 reports are in their folder",
+     "hint": "mv sales-2025-* 2025/",
+     "path": "reports/2025/sales-2025-02.txt",
+     "kind": "file"
+    },
+    {
+     "id": "r26",
+     "type": "path",
+     "label": "The 2026 reports are in their folder",
+     "hint": "mv sales-2026-* 2026/",
+     "path": "reports/2026/sales-2026-01.txt",
+     "kind": "file"
+    }
+   ],
+   "solution": "cd ~/study-lab/reports\nmkdir 2025 2026\nmv sales-2025-* 2025/\nmv sales-2026-* 2026/\nrm draft.tmp"
+  },
+  {
+   "id": "switch-version",
+   "unit": "Symbolic links",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 10,
+   "title": "Change the published version",
+   "statement": "The shop is published from /srv/shop/current, which still points to version 1.",
+   "tasks": [
+    "Make /srv/shop/current point to /srv/shop/v2.",
+    "Do not delete version 1: it is the way back."
+   ],
+   "hints": [
+    "Look at the result with ls -l. The link must not end up inside v1."
+   ],
+   "setup": [
+    {
+     "type": "remove",
+     "path": "/srv/shop"
+    },
+    {
+     "type": "file",
+     "path": "/srv/shop/v1/index.html",
+     "text": "version 1\n"
+    },
+    {
+     "type": "file",
+     "path": "/srv/shop/v2/index.html",
+     "text": "version 2\n"
+    },
+    {
+     "type": "link",
+     "path": "/srv/shop/current",
+     "target": "/srv/shop/v1"
+    }
+   ],
+   "checks": [
+    {
+     "id": "current",
+     "type": "link",
+     "label": "current points to version 2",
+     "hint": "ln -sfn replaces the link. Without -n it is created inside the folder.",
+     "path": "/srv/shop/current",
+     "target": "/srv/shop/v2"
+    },
+    {
+     "id": "back",
+     "type": "path",
+     "label": "Version 1 is still there",
+     "hint": "Prepare the exercise again to recover it.",
+     "path": "/srv/shop/v1/index.html",
+     "kind": "file"
+    }
+   ],
+   "solution": "sudo ln -sfn /srv/shop/v2 /srv/shop/current"
+  },
+  {
+   "id": "open-secret",
+   "unit": "File permissions",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 10,
+   "title": "Everyone can read the password",
+   "statement": "An audit says any user can read and change /srv/app/app.conf, which holds a password. The support team, group appops, needs to read it.",
+   "tasks": [
+    "The owner is root and can read and write it.",
+    "The group is appops and can only read it.",
+    "Nobody else has access."
+   ],
+   "hints": [
+    "Group first, permissions later. Add 4, 2 and 1 for each column."
+   ],
+   "setup": [
+    {
+     "type": "group",
+     "name": "appops"
+    },
+    {
+     "type": "file",
+     "path": "/srv/app/app.conf",
+     "text": "# The password of the database goes in this file\nuser = app\n",
+     "mode": "666"
+    },
+    {
+     "type": "owner",
+     "path": "/srv/app/app.conf",
+     "owner": "root",
+     "group": "root"
+    }
+   ],
+   "checks": [
+    {
+     "id": "owner",
+     "type": "owner",
+     "label": "It belongs to root and to the group appops",
+     "hint": "chown root:appops",
+     "path": "/srv/app/app.conf",
+     "owner": "root",
+     "group": "appops"
+    },
+    {
+     "id": "mode",
+     "type": "mode",
+     "label": "Only the owner writes and the rest have no access",
+     "hint": "Read and write for the owner, read for the group, nothing for the rest.",
+     "path": "/srv/app/app.conf",
+     "mode": "640"
+    }
+   ],
+   "solution": "sudo chown root:appops /srv/app/app.conf\nsudo chmod 640 /srv/app/app.conf"
+  },
+  {
+   "id": "new-colleague",
+   "unit": "Users and groups",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 15,
+   "title": "A new colleague",
+   "statement": "Marta starts today in the support team and needs an account.",
+   "tasks": [
+    "Create the group support with GID 3500.",
+    "Create the user marta with shell /bin/bash.",
+    "Add her to the group support."
+   ],
+   "hints": [
+    "Check it with id marta."
+   ],
+   "setup": [
+    {
+     "type": "user",
+     "name": "marta",
+     "state": "absent"
+    }
+   ],
+   "checks": [
+    {
+     "id": "group",
+     "type": "group",
+     "label": "The group support has GID 3500",
+     "hint": "groupadd -g",
+     "name": "support",
+     "gid": 3500
+    },
+    {
+     "id": "user",
+     "type": "user",
+     "label": "marta exists, uses bash and is in support",
+     "hint": "usermod -aG adds a group without removing the others.",
+     "name": "marta",
+     "shell": "/bin/bash",
+     "member": "support"
+    }
+   ],
+   "solution": "sudo groupadd -g 3500 support\nsudo useradd -m -s /bin/bash -G support marta"
+  },
+  {
+   "id": "find-errors",
+   "unit": "Searching in logs",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 15,
+   "title": "What failed last night?",
+   "statement": "The database gave errors during the night. You need them separated from the rest.",
+   "tasks": [
+    "Read ~/study-lab/logs/app.log.",
+    "Save in ~/study-lab/logs/db-errors.txt only the ERROR lines of the service db."
+   ],
+   "hints": [
+    "Chain two searches with |."
+   ],
+   "setup": [
+    {
+     "type": "remove",
+     "path": "logs"
+    },
+    {
+     "type": "file",
+     "path": "logs/app.log",
+     "text": "2026-03-01 10:00 web ERROR timeout\n2026-03-02 11:01 db INFO ok\n2026-03-03 12:02 mail INFO ok\n2026-03-04 13:03 web INFO ok\n2026-03-05 14:04 db ERROR timeout\n2026-03-06 15:05 mail INFO ok\n2026-03-07 16:00 web INFO ok\n2026-03-01 17:01 db INFO ok\n2026-03-02 18:02 mail ERROR timeout\n2026-03-03 19:03 web INFO ok\n2026-03-04 10:04 db INFO ok\n2026-03-05 11:05 mail INFO ok\n2026-03-06 12:00 web ERROR timeout\n2026-03-07 13:01 db INFO ok\n2026-03-01 14:02 mail INFO ok\n2026-03-02 15:03 web INFO ok\n2026-03-03 16:04 db ERROR timeout\n2026-03-04 17:05 mail INFO ok\n2026-03-05 18:00 web INFO ok\n2026-03-06 19:01 db INFO ok\n2026-03-07 10:02 mail ERROR timeout\n2026-03-01 11:03 web INFO ok\n2026-03-02 12:04 db INFO ok\n2026-03-03 13:05 mail INFO ok\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "errors",
+     "type": "contains",
+     "label": "The errors of db are there",
+     "hint": "grep 'db ERROR'",
+     "path": "logs/db-errors.txt",
+     "text": "db ERROR"
+    },
+    {
+     "id": "noinfo",
+     "type": "absent",
+     "label": "There are no normal lines",
+     "hint": "Filter by ERROR too.",
+     "path": "logs/db-errors.txt",
+     "text": "INFO"
+    },
+    {
+     "id": "noweb",
+     "type": "absent",
+     "label": "There are no errors of web",
+     "hint": "Filter by service too.",
+     "path": "logs/db-errors.txt",
+     "text": "web"
+    }
+   ],
+   "solution": "grep ' db ' ~/study-lab/logs/app.log | grep ERROR > ~/study-lab/logs/db-errors.txt"
+  },
+  {
+   "id": "nightly-backup",
+   "unit": "Scheduled tasks",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 10,
+   "title": "Nightly backup",
+   "statement": "The script /opt/backup/run.sh works, but someone has to remember to run it.",
+   "tasks": [
+    "Schedule it for the user study every day at 02:30.",
+    "Use its full path."
+   ],
+   "hints": [
+    "The minute goes before the hour."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "/opt/backup/run.sh",
+     "text": "#!/bin/sh\ntar -czf /tmp/backup.tar.gz -C /srv . 2>/dev/null\n",
+     "mode": "755"
+    }
+   ],
+   "checks": [
+    {
+     "id": "cron",
+     "type": "cron",
+     "label": "It runs every day at 02:30",
+     "hint": "Minute, hour, day, month and weekday.",
+     "user": "study",
+     "text": "30 2 * * * /opt/backup/run.sh"
+    }
+   ],
+   "solution": "(crontab -l 2>/dev/null; echo '30 2 * * * /opt/backup/run.sh') | crontab -"
+  },
+  {
+   "id": "silent-web",
+   "unit": "Ports and local web",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 15,
+   "title": "The website does not answer",
+   "statement": "The page is in /srv/web, but nobody is serving it.",
+   "tasks": [
+    "Serve /srv/web on port 8081.",
+    "Leave it running after closing the terminal."
+   ],
+   "hints": [
+    "python3 -m http.server is enough. nohup keeps it alive."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "/srv/web/index.html",
+     "text": "<h1>Shop open</h1>\n",
+     "mode": "644"
+    }
+   ],
+   "checks": [
+    {
+     "id": "port",
+     "type": "port",
+     "label": "Someone listens on port 8081",
+     "hint": "Look at it with ss -ltn.",
+     "port": 8081,
+     "scope": "any"
+    },
+    {
+     "id": "page",
+     "type": "http",
+     "label": "The page answers with its text",
+     "hint": "Start the server inside /srv/web.",
+     "url": "http://127.0.0.1:8081/",
+     "status": 200,
+     "text": "Shop open"
+    }
+   ],
+   "solution": "cd /srv/web\nnohup python3 -m http.server 8081 --bind 127.0.0.1 >/tmp/web.log 2>&1 &"
+  },
+  {
+   "id": "web-service",
+   "unit": "Services with systemd",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "A web server that survives a reboot",
+   "statement": "The machine needs a web server that starts by itself.",
+   "tasks": [
+    "Install nginx.",
+    "Leave it running and enabled for the next boot."
+   ],
+   "hints": [
+    "enable --now does both things."
+   ],
+   "checks": [
+    {
+     "id": "package",
+     "type": "package",
+     "label": "nginx is installed",
+     "hint": "dnf install or apt install",
+     "name": "nginx"
+    },
+    {
+     "id": "active",
+     "type": "service",
+     "label": "It is running",
+     "hint": "journalctl -u nginx",
+     "name": "nginx",
+     "state": "active"
+    },
+    {
+     "id": "enabled",
+     "type": "service",
+     "label": "It starts with the system",
+     "hint": "start does not enable it.",
+     "name": "nginx",
+     "state": "enabled"
+    }
+   ],
+   "solution": "sudo dnf install -y nginx   # sudo apt install -y nginx\nsudo systemctl enable --now nginx",
+   "variant": "On paper: write the commands and explain what would happen after a reboot with start alone."
+  },
+  {
+   "id": "data-volume",
+   "unit": "Disks with LVM",
+   "kind": "project",
+   "level": 3,
+   "minutes": 30,
+   "title": "A volume for the data",
+   "statement": "The data must live on the second disk, which is empty.",
+   "tasks": [
+    "Create the group practice on the empty disk.",
+    "Create the volume data of about 500 MB with ext4.",
+    "Mount it on /srv/data, also after a reboot."
+   ],
+   "hints": [
+    "lsblk shows which disk has nothing on it.",
+    "Test /etc/fstab with mount -a before rebooting."
+   ],
+   "needs": [
+    "systemd"
+   ],
+   "setup": [
+    {
+     "type": "package",
+     "name": "lvm2"
+    }
+   ],
+   "checks": [
+    {
+     "id": "volume",
+     "type": "volume",
+     "label": "The volume has about 500 MB",
+     "hint": "lvcreate -n data -L 500M practice",
+     "group": "practice",
+     "name": "data",
+     "min_mb": 480,
+     "max_mb": 520
+    },
+    {
+     "id": "mount",
+     "type": "mount",
+     "label": "It is mounted now and on every boot",
+     "hint": "Add it to /etc/fstab.",
+     "path": "/srv/data",
+     "fstype": "ext4",
+     "boot": "yes"
+    }
+   ],
+   "solution": "lsblk\nsudo vgcreate practice /dev/sdX\nsudo lvcreate -n data -L 500M practice\nsudo mkfs.ext4 /dev/practice/data\nsudo mkdir -p /srv/data\necho '/dev/practice/data /srv/data ext4 defaults 0 2' | sudo tee -a /etc/fstab\nsudo mount -a",
+   "variant": "On paper: write the commands in order and say which one would lose the mount on reboot if you forgot it."
+  }
+ ]
+}

@@ -1,9 +1,11 @@
 """Per-course practice targets, capabilities and state checks.
 
-Courses only declare data. Every check maps to a fixed, read-only probe, so a course
-can never carry commands. The learner runs the generated script and pastes the output,
-or the operator enables direct execution on a dedicated study-* target.
+Courses only declare data. Every check maps to a fixed, read-only probe and every
+preparation step to a fixed action inside a few practice folders, so a course can never
+carry commands. A connected machine runs both. Without one, the learner runs the
+generated script and pastes the output.
 """
+import base64
 import json
 import os
 from pathlib import Path
@@ -12,10 +14,11 @@ import shlex
 import subprocess
 import tempfile
 
-MODES = ("theory","ssh","vm","container")
+MODES = ("theory","machine","ssh","vm","container")
 CAPS = ("files","network","http","systemd","docker","kubernetes","root","reboot")
 DEFAULT_CAPS = {
     "theory": (),
+    "machine": (),
     "ssh": ("files","network","http","systemd"),
     "vm": ("files","network","http","systemd","root","reboot"),
     "container": ("files","network","http"),
@@ -31,7 +34,7 @@ _PATH = re.compile(r"/?[\w@+-][\w.@+-]*(?:/[\w@+.-]+)*")
 _NAME = re.compile(r"[A-Za-z0-9][\w.@-]{0,80}")
 _URL = re.compile(r"https?://(?:127\.0\.0\.1|localhost)(?::([0-9]{1,5}))?(?:/[A-Za-z0-9._~/?=&%+,:-]*)?")
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-_CONFIG = {"theory":set(), "ssh":{"guest","hostname"},
+_CONFIG = {"theory":set(), "machine":{"machine"}, "ssh":{"guest","hostname"},
            "vm":{"guest","hostname","template","snapshot"}, "container":{"context","container"}}
 MARK = "@@STUDY"
 MAX_OUTPUT = 64_000
@@ -97,6 +100,28 @@ def _literal(value):
     return value
 
 
+def _pattern(rule,name):
+    def check(value):
+        if not isinstance(value,str) or not re.fullmatch(rule,value):
+            raise ValueError("Invalid "+name)
+        return value
+    return check
+
+
+def _number(low,high):
+    def check(value):
+        if type(value) is not int or not low<=value<=high:
+            raise ValueError("Invalid number")
+        return value
+    return check
+
+
+_user = _pattern(r"[a-z_][a-z0-9_-]{0,31}","user")
+# apt reads a final - as "remove it".
+_package = _pattern(r"[A-Za-z0-9](?:[A-Za-z0-9.+_-]{0,79}[A-Za-z0-9+])?","package")
+_unit = _pattern(r"[A-Za-z0-9][\w.@-]{0,80}\.target","target")
+
+
 # type -> (needed capability, required fields, optional fields)
 CHECKS = {
     "path": ("files",{"path":_path,"kind":_choice("file","dir","link")},{}),
@@ -108,8 +133,68 @@ CHECKS = {
     "port": ("network",{"port":_port,"scope":_choice("any","all-interfaces")},{}),
     "http": ("http",{"url":_url,"status":_status},{"text":_literal}),
     "container": ("docker",{"name":_name,"state":_choice("running","healthy")},{"volume":_name}),
+    "owner": ("files",{"path":_path},{"owner":_user,"group":_user}),
+    "user": ("files",{"name":_user},{"uid":_number(0,2**31),"shell":_path,"member":_user}),
+    "group": ("files",{"name":_user},{"gid":_number(0,2**31)}),
+    "package": ("files",{"name":_package},{}),
+    "hostname": ("files",{"value":_pattern(r"[A-Za-z0-9][A-Za-z0-9.-]{0,120}","hostname")},{}),
+    "sysctl": ("files",{"name":_pattern(r"[a-z0-9_]+(?:[.][a-z0-9_-]+){1,8}","sysctl"),"value":_literal},{}),
+    "mount": ("files",{"path":_path},{"fstype":_pattern("[a-z0-9.]{2,12}","type"),"boot":_choice("yes")}),
+    "swap": ("files",{"min_mb":_number(1,1_000_000)},{}),
+    "timezone": ("systemd",{"value":_pattern(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+){0,2}","zone")},{}),
+    "target": ("systemd",{"name":_unit},{}),
+    "selinux": ("root",{"state":_choice("Enforcing","Permissive")},{}),
+    "context": ("root",{"path":_path,"setype":_user},{}),
+    "firewall": ("root",{"value":_pattern(r"[a-z0-9-]{2,40}|[0-9]{1,5}/(?:tcp|udp)","rule")},{}),
+    "volume": ("root",{"group":_name,"name":_name},{"min_mb":_number(1,10**8),"max_mb":_number(1,10**8)}),
+    "cron": ("root",{"user":_user,"text":_literal},{}),
     "manual": (None,{},{}),
 }
+
+# ---- preparation: what a lab may leave on the machine before it starts ----
+# Only these folders, or the exercise folder. Nothing here is executed by the system.
+ROOMS = ("/srv","/opt","/var/www","/tmp")
+_PROTECTED = re.compile(r"(?i)(sshd?|dbus.*|systemd-.*|network.*|init|sudo|polkit)(\.(service|socket))?")
+
+
+def _room(value):
+    value = _path(value)
+    if value.startswith("/") and not any(value.startswith(x+"/") for x in ROOMS):
+        raise ValueError("Preparation outside the practice folders")
+    return value
+
+
+def _daemon(value):
+    # Targets, mounts and the like could switch the machine off.
+    if _PROTECTED.fullmatch(_name(value)) or re.search(r"\.(?!service$|socket$|timer$)[a-z]+$",value):
+        raise ValueError("Protected service")
+    return value
+
+
+def _content(value):
+    return text(value,8000,True) and value
+
+
+SETUP = {
+    "dir": ("files",{"path":_room},{"mode":_mode}),
+    "file": ("files",{"path":_room,"text":_content},{"mode":_mode}),
+    "link": ("files",{"path":_room,"target":_room},{}),
+    "remove": ("files",{"path":_room},{}),
+    "owner": ("root",{"path":_room,"owner":_user},{"group":_user}),
+    "user": ("root",{"name":_user,"state":_choice("present","absent")},{}),
+    "group": ("root",{"name":_user},{}),
+    "package": ("root",{"name":_package},{}),
+    "service": ("systemd",{"name":_daemon,"state":_choice("started","stopped","enabled","disabled")},{}),
+}
+
+
+def _step(row):
+    if not isinstance(row,dict) or not isinstance(row.get("type"),str) or row["type"] not in SETUP:
+        raise ValueError("Unknown preparation")
+    _,required,optional = SETUP[row["type"]]
+    if set(row)-{"type",*required,*optional}:
+        raise ValueError("Unexpected preparation field")
+    return dict(type=row["type"],**{k:f(row.get(k)) for k,f in {**required,**optional}.items() if k in row or k in required})
 
 
 def _check(row):
@@ -128,7 +213,7 @@ def _check(row):
     return clean
 
 
-FIELDS = {"id","unit","kind","title","level","minutes","statement","tasks","needs","hints","checks",
+FIELDS = {"id","unit","kind","title","level","minutes","statement","tasks","needs","hints","setup","checks",
           "solution","rollback","variant","sources","origin"}
 
 
@@ -152,7 +237,13 @@ def validate(row):
     needs = row.get("needs",[])
     if not isinstance(needs,list) or any(n not in CAPS for n in needs):
         raise ValueError("Unknown capability")
-    needs = {*needs,*(CHECKS[c["type"]][0] for c in checks)}-{None}
+    steps = row.get("setup",[])
+    if not isinstance(steps,list) or len(steps)>30:
+        raise ValueError("Invalid preparation")
+    steps = [_step(x) for x in steps]
+    needs = {*needs,*(CHECKS[c["type"]][0] for c in checks),*(SETUP[x["type"]][0] for x in steps)}-{None}
+    if any(x["type"]=="service" for x in steps):
+        needs.add("root")
     level,minutes = row.get("level",1),row.get("minutes",20)
     if type(level) is not int or level not in (1,2,3) or type(minutes) is not int or not 1<=minutes<=600:
         raise ValueError("Invalid level or time")
@@ -161,7 +252,7 @@ def validate(row):
         raise ValueError("Invalid unit")
     return dict(id=row["id"],unit=unit,kind=row["kind"],title=text(row.get("title"),160),level=level,minutes=minutes,
                 statement=text(row.get("statement"),4000),tasks=strings("tasks",12,600),
-                needs=[c for c in CAPS if c in needs],hints=strings("hints",8,600),checks=checks,
+                needs=[c for c in CAPS if c in needs],hints=strings("hints",8,600),setup=steps,checks=checks,
                 solution=text(row.get("solution",""),8000,True),rollback=text(row.get("rollback",""),2000,True),
                 variant=text(row.get("variant",""),4000,True),sources=strings("sources",40,128),
                 origin=_choice("source","manifest","ai")(row.get("origin","manifest")))
@@ -184,14 +275,14 @@ def configure(body):
     if not isinstance(caps,list) or any(c not in CAPS for c in caps) or (mode=="theory" and caps):
         raise ValueError("Invalid capabilities")
     clean = dict(mode=mode,caps=[c for c in CAPS if c in caps])
-    rules = {"guest":_ALIAS,"context":_ALIAS,"container":_ALIAS,"hostname":_HOST,
+    rules = {"machine":_ID,"guest":_ALIAS,"context":_ALIAS,"container":_ALIAS,"hostname":_HOST,
              "template":_NAME,"snapshot":_NAME}
     for key in _CONFIG[mode]:
         value = body.get(key,"")
         if not isinstance(value,str) or (value and not rules[key].fullmatch(value)):
             raise ValueError("Invalid "+key)
         clean[key] = value
-    needed = {"ssh":("guest","hostname"),"vm":("guest","hostname"),"container":("context","container")}.get(mode,())
+    needed = {"machine":("machine",),"ssh":("guest","hostname"),"vm":("guest","hostname"),"container":("context","container")}.get(mode,())
     clean["configured"] = all(clean[k] for k in needed)
     return clean
 
@@ -253,7 +344,7 @@ def _probe(c):
     """Shell that sets rc (0 met, 1 not met, 3 cannot verify) and seen (observed value)."""
     q = shlex.quote
     kind = c["type"]
-    if kind in ("path","mode","contains","absent","link"):
+    if kind in ("path","mode","contains","absent","link","owner"):
         path = q(c["path"] if c["path"].startswith("/") else "./"+c["path"])
         gone = f'look {path}; rc=$?; if [ $rc = 1 ]; then seen=missing; elif [ $rc = 3 ]; then seen=no-access; '
     if kind=="path":
@@ -274,6 +365,54 @@ def _probe(c):
         return (gone+f'elif [ ! -L {path} ]; then rc=1; seen=not-a-link; else seen=$(readlink {path}); '
                 f'real=$(readlink -f {path}); if [ "${{seen%/}}" = {target} ] || {{ [ -n "$real" ] && '
                 f'[ "$real" = "$(cd "$(dirname {path})" && readlink -f -- {target})" ]; }}; then rc=0; else rc=1; fi; fi')
+    if kind=="owner":
+        want = " && ".join(f'[ "$(stat -Lc %{flag} {path})" = {q(c[key])} ]' for key,flag in (("owner","U"),("group","G")) if key in c) or "true"
+        return gone+f'else seen=$(stat -Lc %U:%G {path}); if {want}; then rc=0; else rc=1; fi; fi'
+    if kind=="user":
+        tests = [f'[ "$(printf %s "$row" | cut -d: -f3)" = {c["uid"]} ]' if "uid" in c else "",
+                 f'[ "$(printf %s "$row" | cut -d: -f7)" = {q(c["shell"])} ]' if "shell" in c else "",
+                 f'id -nG -- {q(c["name"])} | tr " " "\n" | grep -qxF -- {q(c["member"])}' if "member" in c else ""]
+        return (f'row=$(getent passwd {q(c["name"])}); if [ -z "$row" ]; then rc=1; seen=missing; else seen=$(printf %s "$row" | cut -d: -f3,7); '
+                f'if {" && ".join(x for x in tests if x) or "true"}; then rc=0; else rc=1; fi; fi')
+    if kind=="group":
+        test = f'[ "$seen" = {c["gid"]} ]' if "gid" in c else "true"
+        return f'row=$(getent group {q(c["name"])}); if [ -z "$row" ]; then rc=1; seen=missing; else seen=$(printf %s "$row" | cut -d: -f3); if {test}; then rc=0; else rc=1; fi; fi'
+    if kind=="package":
+        name = q(c["name"])
+        return (f'if command -v rpm >/dev/null && [ ! -e /etc/debian_version ]; then seen=$(rpm -q -- {name} 2>/dev/null) && rc=0 || {{ rc=1; seen=missing; }}; '
+                f"elif command -v dpkg-query >/dev/null; then seen=$(dpkg-query -W -f '${{db:Status-Status}}' -- {name} 2>/dev/null); if [ \"$seen\" = installed ]; then rc=0; else rc=1; fi; else seen=no-packages; fi")
+    if kind=="hostname":
+        return f'seen=$(uname -n); if [ "$seen" = {q(c["value"])} ]; then rc=0; else rc=1; fi'
+    if kind=="sysctl":
+        path = q("/proc/sys/"+c["name"].replace(".","/"))
+        return f'if seen=$(cat {path} 2>/dev/null | tr -s "\t " " "); [ -n "$seen" ]; then if [ "$seen" = {q(" ".join(c["value"].split()))} ]; then rc=0; else rc=1; fi; fi'
+    if kind=="mount":
+        path = q(c["path"] if c["path"].startswith("/") else "/"+c["path"])
+        fs = f' && [ "$seen" = {q(c["fstype"])} ]' if "fstype" in c else ""
+        boot = f' && {{ findmnt -s -n -- {path} >/dev/null || systemctl is-enabled "$(systemd-escape -p --suffix=mount {path})" >/dev/null 2>&1; }}' if "boot" in c else ""
+        return (f'if ! command -v findmnt >/dev/null; then seen=no-findmnt; elif seen=$(findmnt -n -o FSTYPE -M {path} | tail -1); [ -z "$seen" ]; then rc=1; seen=not-mounted; '
+                f'elif true{fs}{boot}; then rc=0; else rc=1; fi')
+    if kind=="swap":
+        return f"seen=$(awk 'NR>1{{s+=$3}}END{{print int((s+4)/1024)}}' /proc/swaps); if [ \"$seen\" -ge {c['min_mb']} ]; then rc=0; else rc=1; fi"
+    if kind=="timezone":
+        return f'seen=$(readlink -f /etc/localtime); seen=${{seen#*/zoneinfo/}}; if [ "$seen" = {q(c["value"])} ]; then rc=0; else rc=1; fi'
+    if kind=="target":
+        return f'seen=$(timeout 10 systemctl get-default 2>/dev/null); case "$seen" in {c["name"]}) rc=0;; "") seen=no-answer;; *) rc=1;; esac'
+    if kind=="selinux":
+        return f'if ! seen=$(getenforce 2>/dev/null); then seen=no-selinux; elif [ "$seen" = {c["state"]} ]; then rc=0; else rc=1; fi'
+    if kind=="context":
+        path = q(c["path"] if c["path"].startswith("/") else "./"+c["path"])
+        return f'if ! getenforce >/dev/null 2>&1; then seen=no-selinux; elif [ ! -e {path} ]; then rc=1; seen=missing; else seen=$(stat -c %C {path} | cut -d: -f3); if [ "$seen" = {q(c["setype"])} ]; then rc=0; else rc=1; fi; fi'
+    if kind=="firewall":
+        what = f'--query-{"port" if "/" in c["value"] else "service"}={c["value"]}'
+        return (f'if ! timeout 10 firewall-cmd --state >/dev/null 2>&1; then seen=no-firewalld; else now=$(timeout 10 firewall-cmd {what} 2>/dev/null); '
+                f'boot=$(timeout 10 firewall-cmd --permanent {what} 2>/dev/null); seen="now:$now boot:$boot"; if [ "$now$boot" = yesyes ]; then rc=0; else rc=1; fi; fi')
+    if kind=="volume":
+        size = "".join(f' && [ "$seen" -{op} {c[key]} ]' for key,op in (("min_mb","ge"),("max_mb","le")) if key in c)
+        return (f'if ! command -v lvs >/dev/null; then seen=no-lvm; else seen=$(lvs --noheadings --units m --nosuffix -o lv_size {q(c["group"]+"/"+c["name"])} 2>/dev/null | tr -d " " | cut -d. -f1); '
+                f'if [ -z "$seen" ]; then rc=1; seen=missing; elif true{size}; then rc=0; else rc=1; fi; fi')
+    if kind=="cron":
+        return f'if ! command -v crontab >/dev/null; then seen=no-crontab; elif crontab -l -u {q(c["user"])} 2>/dev/null | grep -v "^ *#" | grep -Fq -- {q(c["text"])}; then rc=0; else rc=1; seen=missing; fi'
     if kind=="service":
         return (f'if ! command -v systemctl >/dev/null; then rc=3; seen=no-systemd; else '
                 f'seen=$(timeout 10 systemctl is-{c["state"]} -- {q(c["name"])} 2>/dev/null); '
@@ -320,6 +459,80 @@ def script(lab,hostname=""):
     return "\n".join(lines)+"\n"
 
 
+# A preparation may only touch the exercise folder and what an earlier preparation made. Whatever
+# the machine already had in /srv, /opt, /var/www or /tmp is left alone, links included.
+GUARD = '''if [ "$(id -u)" = 0 ]; then made=/var/lib/study-lab/made; else made=$HOME/.study-lab-made; fi
+mkdir -p -- "$(dirname -- "$made")" && touch -- "$made" || exit 8
+ours() {
+  p=$(readlink -m -- "$(dirname -- "$1")")/$(basename -- "$1")
+  case "$p" in "$here"/*) return 0;; /srv/?*|/opt/?*|/var/www/?*|/tmp/?*) ;; *) why=outside; return 1;; esac
+  q=$p
+  while [ "$q" != / ]; do ! grep -qxF -- "$q" "$made" || return 0; q=$(dirname -- "$q"); done
+  if [ -e "$p" ] || [ -L "$p" ]; then why=taken; return 1; fi
+  q=$p
+  while d=$(dirname -- "$q"); do case "$d" in /srv|/opt|/var/www|/tmp) break;; esac; [ ! -e "$d" ] || break; q=$d; done
+  printf '%s\\n' "$q" >> "$made"
+}
+pkg() {
+  if command -v dnf >/dev/null; then rpm -q -- "$1" >/dev/null 2>&1 || timeout 400 dnf -y -q install -- "$1" >/dev/null 2>&1
+  elif command -v apt-get >/dev/null; then [ "$(dpkg-query -W -f '${db:Status-Status}' -- "$1" 2>/dev/null)" = installed ] || { timeout 120 apt-get -qq update; DEBIAN_FRONTEND=noninteractive timeout 400 apt-get -y -qq install -- "$1"; } >/dev/null 2>&1
+  else return 1; fi
+}'''
+PREPARE_LIMIT = 600
+
+
+def _action(x):
+    q = shlex.quote
+    kind = x["type"]
+    if "path" in x:
+        path = q(x["path"] if x["path"].startswith("/") else "./"+x["path"])
+        chmod = f' && chmod {x["mode"]} {path}' if "mode" in x else ""
+    if kind=="dir":
+        # A folder that was already there serves as it is, but its permissions are not changed.
+        there = "" if chmod else f"{{ [ -d {path} ] && [ ! -L {path} ]; }} || "
+        return f"{there}{{ ours {path} && mkdir -p -- {path} && [ ! -L {path} ]{chmod}; }}"
+    if kind=="file":
+        body = base64.b64encode(x["text"].encode()).decode()
+        return f"ours {path} && mkdir -p -- \"$(dirname -- {path})\" && rm -f -- {path} && printf %s {body} | base64 -d > {path}{chmod}"
+    if kind=="link":
+        return f"ours {path} && mkdir -p -- \"$(dirname -- {path})\" && ln -sfn -- {q(x['target'])} {path}"
+    if kind=="remove":
+        # A free place is noted too: the learner will put the answer there, and preparing again has to clean it.
+        return f"ours {path} && rm -rf --one-file-system -- {path}"
+    if kind=="owner":
+        return f"{{ [ -e {path} ] || [ -L {path} ]; }} && ours {path} && chown -h {x['owner']}{':'+x['group'] if 'group' in x else ''} {path}"
+    if kind=="user":
+        name = x["name"]
+        # Only users made by a preparation can be removed by another one.
+        return (f"getent passwd {name} >/dev/null || useradd -m -s /bin/bash -c study-lab-practice {name}" if x["state"]=="present" else
+                f'if row=$(getent passwd {name}); then case "$row" in *:study-lab-practice:*) userdel -r {name} >/dev/null 2>&1 || ! getent passwd {name} >/dev/null;; *) echo "not ours: {name}"; false;; esac; fi')
+    if kind=="group":
+        return f"getent group {x['name']} >/dev/null || groupadd {x['name']}"
+    if kind=="package":
+        return "pkg "+q(x["name"])
+    verb = {"started":"start","stopped":"stop","enabled":"enable","disabled":"disable"}[x["state"]]
+    return f"timeout 60 systemctl {verb} -- {q(x['name'])} >/dev/null 2>&1"
+
+
+def setup_script(lab):
+    """Leaves the starting point of a lab. It stops at the first step that fails."""
+    lines = ["(",f'echo "{MARK} setup {lab["id"]}"','here=${STUDY_LAB_DIR:-$HOME/study-lab}','mkdir -p -- "$here" && cd "$here" && here=$(pwd -P) || exit 8','umask 022',GUARD]
+    steps = [(x["type"]=="owner" and not x["path"].startswith("/"),f'why=; {{ {_action(x)}; }} || {{ echo "{MARK} failed {n} $why"; exit 7; }}')
+             for n,x in enumerate(lab["setup"],1)]
+    # Whatever root created in the exercise folder belongs to its learner, except the owners the lab asks for.
+    lines += [*(x for last,x in steps if not last),'[ "$(id -u)" != 0 ] || chown -Rh --reference="$HOME" -- "$here"',
+              *(x for last,x in steps if last),f'echo "{MARK} ready"',")"]
+    return "\n".join(lines)+"\n"
+
+
+def prepared(lab,output):
+    """{ok, step, taken}: which declared step failed, and whether something of the learner was in its place."""
+    if f"{MARK} ready" in output.splitlines():
+        return dict(ok=True)
+    m = re.search(rf"^{MARK} failed (\d{{1,2}})(?: (\w*))?$",output,re.M)
+    return dict(ok=False,step=lab["setup"][int(m[1])-1] if m and 0<int(m[1])<=len(lab["setup"]) else None,taken=bool(m and m[2]=="taken"))
+
+
 def grade(lab,output):
     """Assess the resulting state. A probe that could not run is never a failure."""
     if not isinstance(output,str) or len(output)>MAX_OUTPUT:
@@ -354,12 +567,32 @@ def grade(lab,output):
     return dict(result=result,steps=steps)
 
 
-def execute(lab,config,run=subprocess.run):
-    """Direct run on a dedicated alias. The caller checks authorisation and confirmation."""
+def limit(lab):
+    # A container check may wait three times 10 s. The page itself gives up after 240 s.
+    return min(220,30+35*len(lab["checks"]))
+
+
+def _usable(lab,config):
     if not config["configured"] or config["mode"]=="theory":
         raise ValueError("Target not configured")
     if availability(lab,config)["state"]!="ready":
         raise ValueError("Missing capabilities")
+
+
+def prepare(lab,config,remote):
+    """`remote(script, timeout, root)` runs one of our scripts on the connected machine."""
+    _usable(lab,config)
+    if config["mode"]!="machine" or not lab["setup"]:
+        raise ValueError("Nothing to prepare")
+    return prepared(lab,remote(setup_script(lab),PREPARE_LIMIT,"root" in config["caps"]))
+
+
+def execute(lab,config,run=subprocess.run,remote=None):
+    """Direct run on a dedicated target. The caller checks authorisation and confirmation."""
+    _usable(lab,config)
+    if config["mode"]=="machine":
+        output = remote(script(lab),limit(lab),"root" in config["caps"])[:MAX_OUTPUT]
+        return grade(lab,output if f"{MARK} lab {lab['id']}" in output else f"{MARK} lab {lab['id']}\n")
     if config["mode"]=="container":
         argv = ["docker","--context",config["context"],"exec","-i",config["container"],"bash","-s"]
         body = script(lab)
@@ -368,8 +601,7 @@ def execute(lab,config,run=subprocess.run):
                 "-oClearAllForwardings=yes","-oConnectTimeout=8",config["guest"],"bash -s"]
         body = script(lab,config["hostname"])
     try:
-        # A container check may wait three times 10 s. The page itself gives up after 240 s.
-        done = run(argv,input=body,capture_output=True,text=True,timeout=min(220,30+35*len(lab["checks"])))
+        done = run(argv,input=body,capture_output=True,text=True,timeout=limit(lab))
         output = done.stdout[:MAX_OUTPUT]
     except subprocess.TimeoutExpired as e:
         # What was checked before the limit still counts. The rest stays unverified.

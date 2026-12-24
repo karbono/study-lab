@@ -14,6 +14,8 @@ Los ajustes van en un fichero `.env` junto a `compose.yml`. Después de cambiarl
 | `STUDY_HOSTS` | Otros nombres o direcciones con los que la abres, separados por comas | Ninguno |
 | `STUDY_INBOX_PATH` | Carpeta con tu material | `./inbox` |
 | `STUDY_DEFAULT_LAB` | Práctica sugerida: `theory`, `ssh`, `docker`, `kubernetes`, `openshift` o `proxmox` | `theory` |
+| `COMPOSE_PROFILES` | `lab` añade la máquina de prácticas | Ninguno |
+| `STUDY_ENABLE_CHECKS` | `0` prohíbe ejecutar nada en las máquinas. `1` lo permite también con los perfiles de [laboratorios](../providers/README.md) | Solo en máquinas conectadas |
 
 ## En el móvil
 
@@ -31,6 +33,18 @@ STUDY_HOSTS=192.0.2.10
 ```
 
 No la abras a internet sin HTTPS.
+
+## Máquinas de prácticas
+
+Se conectan en **Practicar → Máquinas**. Lo que conviene saber:
+
+- **De Docker a una máquina virtual.** Study Lab tiene que llegar a la dirección que escribas. `127.0.0.1` es el propio contenedor: usa la dirección de la máquina en tu red.
+- **Permisos.** La orden que pegas crea el usuario `study` con permisos de administrador y deja ahí la clave pública de la app. La clave privada no sale del volumen `progress`.
+- **Identidad.** Si una máquina muestra otra identidad, la app deja de hablar con ella. Si la has vuelto a crear, conéctala otra vez.
+- **Qué puede hacer un ejercicio.** Un curso nunca trae órdenes: elige entre comprobaciones y preparaciones fijas. Una preparación solo toca la carpeta del ejercicio y lo que creó otra anterior en `/srv`, `/opt`, `/var/www` o `/tmp`. Lo que ya tuvieras ahí se queda como está.
+- **Desde un terminal.** `docker compose exec study python core/machines.py list` enseña las conectadas.
+
+Para Kubernetes, OpenShift y otros perfiles, mira [laboratorios](../providers/README.md).
 
 ## Carpetas grandes y NAS
 
@@ -78,7 +92,9 @@ La cola es la carpeta `.queue` del volumen de progreso, que pertenece al usuario
 
 ## Copias
 
-Los cursos y el progreso están en dos volúmenes de Docker. Para copiarlos (llevan la clave de acceso y las claves SSH de laboratorio que tengas, así que guarda la copia en privado):
+Lo más cómodo es **Copia privada**, al pie de la academia: un repositorio Git privado que se actualiza solo. No incluye la clave de acceso, las máquinas, los borradores ni los ficheros originales.
+
+Los cursos y el progreso están en dos volúmenes de Docker. Para copiarlo todo (llevan la clave de acceso y las claves SSH de laboratorio que tengas, así que guarda la copia en privado):
 
 ```sh
 mkdir -p backup

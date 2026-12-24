@@ -1,0 +1,19 @@
+#!/bin/bash
+# Trusts the key of the app, leaves its own identity in the shared volume and serves SSH.
+set -eu
+ssh-keygen -A >/dev/null
+until [ -s /link/authorized_key ]; do sleep 1; done
+install -d -m 700 -o study -g study /home/study/.ssh
+install -m 600 -o study -g study /link/authorized_key /home/study/.ssh/authorized_keys
+# The clean state that study-reset goes back to. Only the first start of this container makes it.
+if [ ! -d /.clean ]; then
+  rm -rf /.clean.new; mkdir -m 700 /.clean.new
+  dpkg-query -W -f '${Package}\n' | LC_ALL=C sort > /.clean.new/packages
+  for d in etc home srv opt var/www root var/spool/cron; do mkdir -p "/.clean.new/$d"; rsync -a "/$d/" "/.clean.new/$d/"; done
+  mv /.clean.new /.clean
+fi
+key=$(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)
+printf '{"name":"%s","host":"lab","port":22,"user":"study","hostkey":"%s"}\n' "${LAB_NAME:-Practice machine}" "$key" > /link/.lab
+mv /link/.lab /link/lab.json
+mkdir -p /run/sshd
+exec /usr/sbin/sshd -D -e

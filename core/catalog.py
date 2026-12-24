@@ -41,7 +41,7 @@ MAX_DRAFTS = 4
 FIND = ("find","collect","found","remove")
 KEEP = 7*86400  # reading and approving every chapter on a phone takes more than one sitting
 EXAMPLES = BASE/"examples"
-SAMPLES = ("devops","devops-update")
+SAMPLES = ("linux-en","linux-es","devops","devops-update")
 store = None    # private folder for unpublished drafts, set by the server
 shelf = None    # private folder for the covers, next to it
 free = None     # private folder for the free material somebody chose to bring
@@ -571,6 +571,8 @@ def change(action,body):
     except (ValueError,TypeError,KeyError,AttributeError,OSError,OverflowError) as error:
         if isinstance(error,ValueError) and (action in ("review","proposal") or str(error)=="Draft not saved"):
             return 400,{"error":str(error)[:200]}
+        if str(error).startswith("Check sensitive content"):
+            return 400,{"error":"Sensitive content"}
         return 400,{"error":"Check folder, course ID and source files"}
     finally:
         lock.release()

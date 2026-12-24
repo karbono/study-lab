@@ -1,0 +1,36 @@
+name: Virtual machine
+# The Vagrant machine for real: it connects itself and solves every exercise, disks and services included.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["vm/**", "core/labs.py", "core/machines.py", "examples/linux-en/**", "tests/on_machine.py", ".github/workflows/vm.yml"]
+permissions:
+  contents: read
+jobs:
+  vagrant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vagrant with libvirt
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
+          echo "deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com noble main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends vagrant libvirt-daemon-system libvirt-clients qemu-system-x86 qemu-utils libvirt-dev ruby-dev build-essential dnsmasq-base ebtables
+          sudo usermod -aG libvirt "$USER"
+          vagrant plugin install vagrant-libvirt
+      - run: docker compose up -d --build
+      - name: Create the machine
+        run: cd vm && sg libvirt -c "vagrant up --provider=libvirt"
+      - name: Prepare, solve and check every exercise
+        run: |
+          sg libvirt -c "cd vm && vagrant ssh-config lab1" > /tmp/ssh
+          MACHINE=lab1 python3 tests/on_machine.py ssh -F /tmp/ssh lab1 sudo -iu study bash -s
+      - name: Clean state and back
+        run: cd vm && sg libvirt -c "vagrant snapshot save clean && vagrant snapshot restore clean --no-provision"
+      - if: failure()
+        run: docker compose logs; sudo virsh list --all; sudo iptables -S FORWARD

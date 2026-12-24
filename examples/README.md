@@ -1,9 +1,19 @@
-# Ejemplo guiado / Guided example
+# Ejemplos / Examples
+
+## Linux con las manos · Linux, hands on
+
+**ES** · Un curso pequeño y original: 9 capítulos y 9 ejercicios que la app prepara y corrige en una [máquina de prácticas](../README.es.md#practica-en-máquinas-de-verdad). Entra en **Crear curso**, elige **Ejemplo · linux-es**, sigue los pasos y publica. Siete funcionan en la máquina que trae Study Lab. Los de servicios y discos piden una máquina virtual.
+
+**EN** · A small original course: 9 chapters and 9 exercises that the app prepares and corrects on a [practice machine](../README.md#practise-on-real-machines). Open **Create course**, choose **Example · linux-en**, follow the steps and publish. Seven work on the machine that comes with Study Lab. Services and disks ask for a virtual machine.
+
+`setup` leaves the starting point and `checks` says how it must end. Copy `linux-en/course.json` to write your own.
+
+## Fuentes que se contradicen / Sources that disagree
 
 Material inventado sobre Linux, Docker y CI/CD. No contiene cursos reales ni datos privados.
 Synthetic material. No real courses or private data.
 
-## Probarlo en cinco pasos
+### Probarlo en cinco pasos
 
 No hay que copiar nada: la app trae las dos carpetas como **Ejemplo · devops** y **Ejemplo · devops-update**.
 
@@ -25,6 +35,6 @@ No hay que copiar nada: la app trae las dos carpetas como **Ejemplo · devops** 
 
 `course.json` declara títulos, fuentes, objetivos y laboratorios. Cada comprobación es un tipo cerrado (fichero, permisos, puerto, servicio, HTTP local, contenedor). Un curso nunca puede traer comandos propios para comprobar.
 
-## Try it
+### Try it
 
 The app lists both folders as **Example · …**. Create the course from `devops`, answer the questions, read the report, use the AI answer included with the material, settle the contradiction, approve each text and publish. Set up the environment as SSH, start the sandbox, solve INC-502 and paste the checker output. Finally add `devops-update` as new material. Finished chapters stay finished.
