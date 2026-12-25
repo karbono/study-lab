@@ -42,7 +42,7 @@ class Fake(ThreadingHTTPServer):
         self.fingerprint = ":".join(digest[i:i+2] for i in range(0,64,2))
         self.vms = {100:{"description":"somebody else's","state":"running"}}
         self.files = {"own:iso/rhel-10.2-x86_64-dvd.iso":b"","own:iso/windows.iso":b""}
-        self.log,self.auth,self.works,self.full,self.next = [],[],True,False,101
+        self.log,self.auth,self.works,self.full,self.busy,self.next = [],[],True,False,0,101
 
     def handle_error(self,request,client):
         pass  # the client hangs up when the certificate is another one
@@ -73,6 +73,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(status=401)
         if self.command!="GET":
             s.log.append((self.command,path,body))
+        if s.busy and s.vms.get(101) and (path=="/nodes/pve/qemu" or "/tasks/" in path):
+            s.busy -= 1
+            return self.reply(status=596)
         if path=="/cluster/nextid":
             return self.reply(str(s.next))
         if path=="/nodes/pve/storage/own/status":
@@ -320,6 +323,16 @@ class Machines(unittest.TestCase):
         v = proxmox.status(self.folder)["vms"][1]
         self.assertEqual((v["manual"],v["ready"],bool(v["machine"])),(False,True,True))
 
+    def test_a_server_that_is_busy_for_a_moment(self):
+        self.act(action="connect",line=self.pve.line())
+        self.pve.busy = 9
+        self.act(action="create",name="red hat",system="own:iso/rhel-10.2-x86_64-dvd.iso")
+        self.assertEqual((proxmox.job["error"],self.pve.busy,self.pve.vms[101]["snapshot"]),("",0,"clean"))
+        # One that does not come back is an error.
+        self.pve.busy = 99
+        self.act(action="keep",vm=101,confirm=101)
+        self.assertEqual(proxmox.job["error"],"failed")
+
     def test_a_download_that_is_not_the_published_one(self):
         self.act(action="connect",line=self.pve.line())
         self.image = b"something else"
@@ -349,6 +362,12 @@ class Machines(unittest.TestCase):
             proxmox.fcntl.flock(held,proxmox.fcntl.LOCK_EX)
             with self.assertRaisesRegex(machines.MachineError,"busy"):
                 self.act(action="create",name="lab")
+            # What the other one is doing is shown here.
+            machines._write(self.folder/"job.json",json.dumps(dict(state="running",step="install",vm=101)))
+            self.assertEqual(proxmox.status(self.folder)["job"]["step"],"install")
+        self.assertNotEqual(proxmox.status(self.folder)["job"].get("state"),"running","it ended, or it was cut short")
+        self.act(action="create",name="lab")
+        self.assertEqual(json.loads((self.folder/"job.json").read_text())["kind"],"create")
 
 
 SCRIPT = next((p for p in (ROOT/"vm/proxmox.sh",ROOT/"distribution/vm/proxmox.sh") if p.is_file()),None)

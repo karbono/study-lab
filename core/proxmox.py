@@ -146,13 +146,24 @@ def _vm(c,vmid,rest=""):
     return f'/nodes/{c["node"]}/qemu/{int(vmid)}{rest}'
 
 
+def _patient(ask,times=20):
+    """A question that is repeated while something long goes on: a server that is busy for a moment does not end it."""
+    for left in range(times,-1,-1):
+        try:
+            return ask()
+        except ProxmoxError as e:
+            if str(e) not in ("unreachable","failed") or not left:
+                raise
+            time.sleep(PAUSE)
+
+
 def _wait(c,task,limit=600):
     """Proxmox answers with a task. Follow it to the end."""
     if not isinstance(task,str) or not task.startswith("UPID:"):
         return
     end = time.monotonic()+limit
     while time.monotonic()<end:
-        state = call(c,"GET",f'/nodes/{c["node"]}/tasks/{quote(task,safe="")}/status') or {}
+        state = _patient(lambda: call(c,"GET",f'/nodes/{c["node"]}/tasks/{quote(task,safe="")}/status')) or {}
         if state.get("status")=="stopped":
             if not str(state.get("exitstatus","")).startswith(("OK","WARNINGS")):
                 logging.warning("Proxmox task failed: %s",str(state.get("exitstatus"))[:200])
@@ -333,7 +344,7 @@ def _seed(folder,c,kind):
 def _off(c,vmid,limit):
     """The installer switches the VM off when it ends."""
     end = time.monotonic()+limit
-    while _present(c).get(vmid)=="running":
+    while _patient(lambda: _present(c)).get(vmid)=="running":
         if time.monotonic()>end:
             raise ProxmoxError("silent")
         time.sleep(PAUSE)
@@ -517,19 +528,57 @@ def begin(folder,kind,work,*args,**about):
         try:
             if job.get("state")=="running":
                 raise BlockingIOError
-            fcntl.flock(held,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            for left in range(5,-1,-1):
+                try:
+                    fcntl.flock(held,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:  # somebody could be only looking, which lasts an instant
+                    if not left:
+                        raise
+                    time.sleep(0.05)
         except BlockingIOError:
             held.close()
             raise ProxmoxError("busy") from None
         job.clear()
         job.update(dict(state="running",kind=kind,step="",item="",error="",detail="",vm=None,machine=None),**about)
     threading.Thread(target=_run,args=(work,args,held),daemon=True).start()
+    threading.Thread(target=_tell,args=(folder,),daemon=True).start()
+
+
+def _tell(folder):
+    """While it lasts, leave how it goes in a file: the page shows what the terminal does, and the other way round."""
+    path,last = machines._folder(folder)/"job.json",None
+    while (now := dict(job)).get("state")=="running":
+        if now!=last:
+            try:
+                machines._write(path,json.dumps(now))
+            except OSError:
+                return
+            last = now
+        time.sleep(1)
+
+
+def current(folder):
+    """What is being done now, here or in another process."""
+    now = dict(job)
+    if now.get("state")=="running":
+        return now
+    try:
+        with open(Path(folder)/".job","a") as held:
+            try:
+                fcntl.flock(held,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            except BlockingIOError:
+                other = json.loads((Path(folder)/"job.json").read_text())
+                return other if isinstance(other,dict) and other.get("state")=="running" else now
+    except (OSError,ValueError):
+        pass
+    return now
 
 
 def status(folder):
     c = load(folder)
     if not c:
-        return {"connected":False,"job":dict(job)}
+        return {"connected":False,"job":current(folder)}
     rows,live,error = {m.get("vm"):m["id"] for m in machines.rows(folder)},{},""
     try:
         live = _present(c)
@@ -537,7 +586,7 @@ def status(folder):
         error = str(e) if isinstance(e,ProxmoxError) else "failed"
     if "files" not in c:
         error = "line"  # connected with the first version of the script
-    return {"connected":True,"host":c["host"],"node":c["node"],"error":error,"job":dict(job),"max":MAX,"cpu":c.get("cpu",3),
+    return {"connected":True,"host":c["host"],"node":c["node"],"error":error,"job":current(folder),"max":MAX,"cpu":c.get("cpu",3),
             "vms":[dict(id=int(k),name=v["name"],ready=bool(v.get("ready")),machine=rows.get(int(k)),manual=bool(v.get("manual")),
                         console=f'https://{c["host"]}:{c["port"]}/?console=kvm&novnc=1&node={c["node"]}&vmid={k}',
                         state=live.get(int(k),"" if error else "gone")) for k,v in c["vms"].items()]}
