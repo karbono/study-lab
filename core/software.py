@@ -99,7 +99,9 @@ if command -v dnf >/dev/null; then sh $f --install-method rpm; else sh $f --inst
 WORDPRESS = '''docker network create wordpress >/dev/null 2>&1 || true
 [ -s /root/.study-wordpress ] || (umask 077; head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /root/.study-wordpress)
 secret=$(cat /root/.study-wordpress)
-app wordpress-db 3306 --network wordpress -p 127.0.0.1:3306:3306 -e MARIADB_RANDOM_ROOT_PASSWORD=1 -e MARIADB_DATABASE=wordpress -e MARIADB_USER=wordpress -e MARIADB_PASSWORD=$secret -v wordpress-db:/var/lib/mysql mariadb:lts
+app wordpress-db 0 --network wordpress -e MARIADB_RANDOM_ROOT_PASSWORD=1 -e MARIADB_DATABASE=wordpress -e MARIADB_USER=wordpress -e MARIADB_PASSWORD=$secret -v wordpress-db:/var/lib/mysql mariadb:lts
+for i in $(seq 60); do docker exec wordpress-db healthcheck.sh --connect >/dev/null 2>&1 && break; sleep 3; done
+docker exec wordpress-db healthcheck.sh --connect
 app wordpress 8085 --network wordpress -p 8085:80 -e WORDPRESS_DB_HOST=wordpress-db -e WORDPRESS_DB_USER=wordpress -e WORDPRESS_DB_PASSWORD=$secret -e WORDPRESS_DB_NAME=wordpress -v wordpress:/var/www/html wordpress:latest'''
 JULIA = '''su - "$learner" -c 'curl -fsSL https://install.julialang.org | sh -s -- --yes'
 ln -sf "$(getent passwd "$learner" | cut -d: -f6)/.juliaup/bin/julia" /usr/local/bin/julia'''
@@ -156,7 +158,7 @@ pkg() {
     for want; do found=; for one in ${want//|/ }; do ! dnf -y -q install "$one" || { found=1; break; }; done; [ "$found" ] || return 1; done
   elif command -v apt-get >/dev/null; then
     [ "$updated" ] || { apt-get -qq update; updated=1; }
-    for want; do found=; for one in ${want//|/ }; do ! apt-get -y -qq -o DPkg::Lock::Timeout=120 install "$one" || { found=1; break; }; done; [ "$found" ] || return 1; done
+    for want; do found=; for one in ${want//|/ }; do ! apt-get -y -qq -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-unsafe-io install "$one" || { found=1; break; }; done; [ "$found" ] || return 1; done
   else echo "Only systems with dnf or apt"; return 1; fi
 }
 open_port() { ! systemctl is-active -q firewalld 2>/dev/null || { firewall-cmd -q --permanent --add-port=$1/tcp; firewall-cmd -q --add-port=$1/tcp; }; }
@@ -166,8 +168,8 @@ app() {
   command -v curl >/dev/null || pkg curl
   case " $* " in *" -p $port:"*|*":$port:"*) ;; *) [ $port = 0 ] || set -- -p "$port:$inside" "$@";; esac
   # One of that name that somebody else made is not touched.
-  if docker inspect "$id" >/dev/null 2>&1; then
-    [ "$(docker inspect -f '{{index .Config.Labels "study-lab"}}' "$id")" = 1 ] || { echo "There is already a container called $id"; return 1; }
+  if docker container inspect "$id" >/dev/null 2>&1; then
+    [ "$(docker container inspect -f '{{index .Config.Labels "study-lab"}}' "$id")" = 1 ] || { echo "There is already a container called $id"; return 1; }
     docker rm -f "$id" >/dev/null
   fi
   docker run -d --name "$id" --label study-lab=1 --restart unless-stopped "$@"
@@ -175,8 +177,8 @@ app() {
   local end=$((SECONDS+300)) empty=0
   sleep 3
   while [ $SECONDS -lt $end ]; do
-    [ "$(docker inspect -f '{{.RestartCount}}' "$id")" -lt 4 ] || { docker logs --tail 5 "$id" 2>&1; docker rm -f "$id" >/dev/null; return 1; }
-    if [ $port = 0 ]; then [ "$(docker inspect -f '{{.State.Restarting}}' "$id")" = true ] || return 0
+    [ "$(docker container inspect -f '{{.RestartCount}}' "$id")" -lt 4 ] || { docker logs --tail 5 "$id" 2>&1; docker rm -f "$id" >/dev/null; return 1; }
+    if [ $port = 0 ]; then [ "$(docker container inspect -f '{{.State.Restarting}}' "$id")" = true ] || return 0
     else
       local said=0; curl -s -o /dev/null --max-time 5 "http://127.0.0.1:$port" || said=$?
       # 1 and 8: it answers, but it is not a web page. An empty answer may come from Docker while the application

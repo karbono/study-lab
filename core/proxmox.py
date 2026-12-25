@@ -44,7 +44,7 @@ TOOLS = r'''cloud-init status --wait >/dev/null 2>&1
 if command -v dnf >/dev/null; then
   dnf -y -q install firewalld lvm2 cronie policycoreutils-python-utils curl tar nano bash-completion man-db git python3 >/dev/null 2>&1 && systemctl enable --now -q firewalld crond && echo "@@M tools"
 else
-  apt-get -qq update >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get -y -qq install firewalld lvm2 cron acl curl nano bash-completion man-db git python3 >/dev/null 2>&1 && echo "@@M tools"
+  apt-get -qq update >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get -y -qq -o Dpkg::Options::=--force-unsafe-io install firewalld lvm2 cron acl curl nano bash-completion man-db git python3 >/dev/null 2>&1 && echo "@@M tools"
 fi
 [ -z "$1" ] || hostnamectl set-hostname "$1"
 sync

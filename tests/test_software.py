@@ -117,10 +117,10 @@ class Catalogue(unittest.TestCase):
 DOCKER = '''#!/bin/bash
 echo "$*" >> "$STATE/log"
 case "$*" in
-  "inspect -f {{index"*) cat "$STATE/label";;
-  "inspect -f {{.RestartCount}}"*) cat "$STATE/falls" 2>/dev/null || echo 0;;
-  "inspect -f {{.State.Restarting}}"*) echo false;;
-  inspect*) [ -e "$STATE/label" ];;
+  "container inspect -f {{index"*) cat "$STATE/label";;
+  "container inspect -f {{.RestartCount}}"*) cat "$STATE/falls" 2>/dev/null || echo 0;;
+  "container inspect -f {{.State.Restarting}}"*) echo false;;
+  "container inspect"*) [ -e "$STATE/label" ];;
   "image inspect"*) cat "$STATE/ports" 2>/dev/null;;
   logs*) echo "bad setting";;
 esac
