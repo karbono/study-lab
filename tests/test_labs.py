@@ -538,6 +538,7 @@ open('pid', 'w').write(str(left.pid))
                 ("-----\nsign\n-----\n-\n", [["-"]]),
                 ("------+-----\n    1 | ana\n(1 row)\n", [["1", "ana"]]),
                 ("------\n -\n(1 row)\n", [["-"]]),
+                (" sign \n-------\n +---+\n a\n(2 rows)\n", [["+---+"], ["a"]]),
                 ("-\n", [["-"]])):
             with self.subTest(text=text):
                 self.assertEqual(labs._parse_rows(text), rows)

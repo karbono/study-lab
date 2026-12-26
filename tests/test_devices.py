@@ -257,6 +257,8 @@ class Store(unittest.TestCase):
         with patch.dict(sys.modules, {"pg8000": package, "pg8000.dbapi": driver}):
             self.assertEqual(devices._sql(row, "", ["select a from t"], ""), [["1"]])
             self.assertEqual(sent[-2:], ["declare study_portion no scroll cursor for select a from t", "fetch forward 2000 from study_portion"])
+            sent.clear(); devices._sql(row, "", ["select 1", "select 2"], "")
+            self.assertEqual([x for x in sent if x.startswith(("close", "declare"))], ["close all", devices._portion("select 1"), "close all", devices._portion("select 2")])
             devices._sql(row, "", ["show server_version"], "")
             self.assertEqual(sent[-1], "show server_version")
             # What prepares an exercise is sent as it is.

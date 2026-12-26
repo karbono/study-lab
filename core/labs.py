@@ -1024,7 +1024,8 @@ _BOX = re.compile(r"\s*\+-[-+]*\+\s*")
 
 def _rules(lines):
     """One mark per line: whether it draws the table. A value may also be a dash, so its place counts and not only its look."""
-    if any(_BOX.fullmatch(line) for line in lines):
+    # The first one that draws says which kind of table it is.
+    if _BOX.fullmatch(next((line for line in lines if _is_rule(line)),"")):
         return [bool(_BOX.fullmatch(line)) for line in lines]
     marks,header,top,wait = [],False,False,True
     for n,line in enumerate(lines):

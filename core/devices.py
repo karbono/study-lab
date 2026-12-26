@@ -393,6 +393,7 @@ def _sql(d,password,orders,database,write=False):
         for order in orders:
             if kind=="postgresql" and not write and (asked := _portion(order)):
                 # Its driver brings the whole answer before giving the first row. With a cursor the server only sends these.
+                cursor.execute("close all")
                 cursor.execute(asked)
                 order = "fetch forward 2000 from study_portion"
             cursor.execute(order)

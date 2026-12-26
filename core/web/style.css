@@ -1695,6 +1695,8 @@ select:not([multiple]) {
 :root[data-theme="light"], :root[data-theme="light"] .ac-other { --signal: var(--tone-light); }
 body.academy-live { background: var(--field); }
 body.academy-live #stage { display: none; }
+/* The colour of the course already glides: with a second transition on top, Safari keeps the one before. */
+body.academy-live, body.academy-live .top { transition: none; }
 body.academy-live .top { position: relative; z-index: 25; background: var(--field); border-bottom: 1px solid var(--wire); }
 body.academy-live .top .w { max-width: none; min-height: 60px; flex-wrap: wrap; gap: .25rem .75rem; }
 body.academy-live #top-home { margin-right: auto; }

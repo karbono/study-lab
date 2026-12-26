@@ -27,12 +27,16 @@ window.studyPaint = function(color, node = document.documentElement) {
     onCourse = "#fff";
     fillColor = tone(white, 0, 4.6);
   }
+  // The colour glides from one course to another, but the first one of the page is there from the start.
+  const first = node === document.documentElement && !window.studyPaint.done;
+  if (first) { window.studyPaint.done = true; node.style.transition = "none"; }
   for (const [name,value] of Object.entries({
     "--course": fillColor, "--on-course": onCourse,
     // Same surfaces as the tokens in style.css: the lightest panel, and the empty meter track.
     "--tone-dark": tone([41,51,58],255,4.7), "--glow-dark": tone([24,32,37],255,4.6), "--tone-light": tone([230,234,241],0,4.6),
     "--bar-dark": tone([16,19,26],255,3), "--bar-light": tone([230,234,241],0,3),
   })) node.style.setProperty(name,value);
+  if (first) { void node.offsetWidth; node.style.transition = ""; }
   return fillColor;
 };
 window.studyStyle = function(meta, custom) {
