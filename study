@@ -7,7 +7,9 @@ Study Lab está parado. Arráncalo con: docker compose up -d"
 if ! docker info >/dev/null 2>&1; then
   why="Study Lab runs inside Docker. Start Docker and try again.
 Study Lab va dentro de Docker. Arranca Docker y vuelve a intentarlo."
-elif [ -n "$(docker compose ps -q --status running study 2>/dev/null)" ]; then
+elif ! up=$(docker compose ps -q --status running study); then
+  exit 1  # Docker has just said why.
+elif [ -n "$up" ]; then
   exec docker compose exec $quiet study python core/lab.py "$@"
 fi
 case "$1" in

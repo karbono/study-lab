@@ -87,6 +87,7 @@ HARMFUL = {
 
 
 class Orders(unittest.TestCase):
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_a_sensitive_output_is_not_asked_for(self):
         import subprocess, tempfile, os
         with tempfile.TemporaryDirectory() as box:
@@ -101,6 +102,7 @@ class Orders(unittest.TestCase):
             fake.write_text('#!/bin/sh\n[ "$2" = -no-color ] && { echo "port = 1"; exit 1; }\necho "value of $2"\n')
             self.assertEqual(ask("output port"),"")
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_a_look_at_git_runs_nothing_of_the_repo(self):
         import subprocess, tempfile, os
         with tempfile.TemporaryDirectory() as box:
@@ -127,6 +129,7 @@ class Orders(unittest.TestCase):
             said = subprocess.run(["bash","-c",f"ask_postgresql() {{ echo {seen}; }}\n{code}\necho rc=$rc"],capture_output=True,text=True).stdout
             self.assertIn("rc=0" if good else "rc=1",said,(seen,want))
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_what_docker_describes_comes_without_its_variables(self):
         import subprocess, tempfile, os
         with tempfile.TemporaryDirectory() as box:
@@ -232,6 +235,7 @@ class Orders(unittest.TestCase):
         for text in ("Test-NetConnection -ComputerName dc1.academia.lab -Port 389","Test-Connection -ComputerName 192.0.2.7 -Count 2","Test-NetConnection srv1 -Port 445"):
             self.assertEqual(platforms.command("windows",text),text)
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_a_remote_is_shown_without_its_password(self):
         import os, subprocess, tempfile
         env = {k:v for k,v in os.environ.items() if not k.startswith("GIT_")}

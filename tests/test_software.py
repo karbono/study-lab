@@ -159,6 +159,7 @@ class Containers(unittest.TestCase):
             tries = Path(d)/"tries"
             return done.returncode,done.stdout,(Path(d)/"log").read_text(),tries.read_text() if tries.exists() else ""
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_it_waits_until_the_application_answers(self):
         code,_,log,tries = self.run_app("app gitea 3000 -p 2222:22 gitea/gitea:latest")
         self.assertEqual((code,tries),(0,"xx"))
@@ -244,7 +245,8 @@ class Terminal(unittest.TestCase):
             (Path(d)/"docker").write_text('#!/bin/sh\npwd; for a; do echo "[$a]"; done\n')
             (Path(d)/"docker").chmod(0o755)
             done = subprocess.run(["sh",str(Path(d)/"study"),"create","a b"],cwd="/",env={"PATH":d+":/usr/bin:/bin"},stdin=subprocess.DEVNULL,capture_output=True,text=True)
-            self.assertEqual(done.stdout.split("\n")[:-1],[str(Path(d).resolve()),"[compose]","[exec]","[-T]","[study]","[python]","[core/lab.py]","[create]","[a b]"],done.stderr)
+            where,*orders = done.stdout.split("\n")[:-1]
+            self.assertEqual([Path(where).resolve(),*orders],[Path(d).resolve(),"[compose]","[exec]","[-T]","[study]","[python]","[core/lab.py]","[create]","[a b]"],done.stderr)
 
 
 if __name__=="__main__":

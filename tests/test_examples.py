@@ -151,6 +151,7 @@ class Examples(unittest.TestCase):
     def setUpClass(cls):
         cls.data = courses()
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_invalid_answers_do_not_pass(self):
         for lang in ("es", "en"):
             def checks(course, lab_id):

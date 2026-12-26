@@ -395,6 +395,7 @@ class OnTheServer(unittest.TestCase):
         log = Path(state)/"log"
         return done,log.read_text() if log.exists() else ""
 
+    @unittest.skipUnless(sys.platform=="linux","the server and the practice machines are always Linux")
     def test_the_line_it_prints_is_the_one_the_page_reads(self):
         with tempfile.TemporaryDirectory() as d:
             done,log = self.run_script(d,VLAN="5")
@@ -411,6 +412,7 @@ class OnTheServer(unittest.TestCase):
             again,log = self.run_script(d)
             self.assertEqual((again.returncode,log.count("pvesm add")),(0,1),"a second run uses the same folder")
 
+    @unittest.skipUnless(sys.platform=="linux","the server and the practice machines are always Linux")
     def test_what_it_refuses(self):
         for env,text in ((dict(PVE="8.3.1"),"needs Proxmox 8.4"),(dict(FILES="local"),"must allow"),(dict(BRIDGE="none0"),"there is no network"),(dict(VLAN="5;x"),"VLAN is a number")):
             with self.subTest(env=env), tempfile.TemporaryDirectory() as d:

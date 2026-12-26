@@ -40,6 +40,7 @@ class Checks(unittest.TestCase):
         row = lab(**check)
         return labs.grade(row,bash(row,folder))["steps"][0]["state"]
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_file_probes(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d)/"a.conf"
@@ -112,6 +113,7 @@ class Checks(unittest.TestCase):
         out = subprocess.run(["bash","-s"],input=text,capture_output=True,text=True,timeout=60).stdout
         self.assertEqual(labs.grade(row,out)["result"],"incomplete")
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_container_and_port_probes(self):
         """A stand-in docker and ss: this machine may have neither."""
         box = dict(type="container",name="tienda",state="running")
@@ -472,6 +474,7 @@ open('pid', 'w').write(str(left.pid))
         ports = lab(type="look", on="cisco-ios", command="show vlan brief", absent="ventas")
         self.assertEqual(labs.grade(ports, "SW1#show vlan brief\nEthernet0/1# up\n20 ventas active\nSW1#")["result"], "failed")
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_the_note_of_what_was_brought_is_out_of_reach(self):
         import subprocess
         with tempfile.TemporaryDirectory() as home:
@@ -621,6 +624,7 @@ class Examples(unittest.TestCase):
 
 
 class Program(unittest.TestCase):
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_a_program_runs_as_the_learner(self):
         row = lab(type="program", lang="python", path="hello.py", stdin="Ada", stdout="hello Ada")
         self.assertEqual(row["needs"], ["python"])

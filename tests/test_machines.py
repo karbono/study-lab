@@ -72,6 +72,7 @@ class Connected(unittest.TestCase):
         self.ssh.keys.write_text(machines.authorized_line(self.folder)+"\n")
         return machines.add(self.folder,dict(dict(name="My lab",host="127.0.0.1",port=self.ssh.port,user=getpass.getuser(),hostkey=found["hostkey"]),**more))
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_from_the_address_to_a_checked_exercise(self):
         found = machines.scan("127.0.0.1",self.ssh.port)
         seen = subprocess.run(["ssh-keygen","-lf",str(self.ssh.base/"host.pub")],capture_output=True,text=True).stdout
@@ -223,6 +224,7 @@ class Preparation(unittest.TestCase):
         out = subprocess.run(["bash","-s"],input=labs.setup_script(row),env=dict(os.environ,HOME=str(home)),capture_output=True,text=True,timeout=30)
         return labs.prepared(row,out.stdout)
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_files_folders_and_links(self):
         with tempfile.TemporaryDirectory() as d:
             text = "a 'b' \"$(id)\" `id`\n\nlast\n"
@@ -249,6 +251,7 @@ class Preparation(unittest.TestCase):
             self.assertEqual(os.listdir(private),[])
 
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_what_was_already_there_is_not_touched(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory(dir="/tmp") as d:
             at = Path(d)
@@ -278,6 +281,7 @@ class NewChecks(unittest.TestCase):
         self.assertEqual(out.stderr,"")
         return labs.grade(row,out.stdout)["steps"][0]["state"]
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_on_this_machine(self):
         import grp
         import pwd
@@ -298,6 +302,7 @@ class NewChecks(unittest.TestCase):
                 with self.subTest(check=check):
                     self.assertEqual(self.state(d,**check),want)
 
+    @unittest.skipUnless(sys.platform=="linux","runs the orders of a practice machine, which is Linux")
     def test_administration_tools(self):
         """Stand-ins with the output of the real tools: this machine may have none of them."""
         tools = dict(getenforce="echo ${SE:-Enforcing}",crontab='echo "# 0 1 * * * old"; echo "30 2 * * * /srv/backup.sh"',lvs='echo "  512.00"',systemctl='[ "$1" = get-default ] && echo multi-user.target',

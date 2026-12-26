@@ -113,6 +113,7 @@ class Updates(unittest.TestCase):
         self.assertNotIn("Login",str(self.call(action)))
         return self.until(lambda:(lambda s:s if s and "version" in s and not s["step"] else None)(self.call()))
 
+    @unittest.skipUnless(sys.platform=="linux","the server and the practice machines are always Linux")
     def test_update_and_return(self):
         self.publish("1.1.0")
         self.start()

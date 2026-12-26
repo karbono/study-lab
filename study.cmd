@@ -8,7 +8,7 @@ if /I "%~1"=="-h" set "ask=1"
 if "%~1"=="/?" set "ask=1"
 docker info >nul 2>&1
 if errorlevel 1 goto nodocker
-for /f %%i in ('docker compose ps -q --status running study 2^>nul') do goto run
+for /f %%i in ('docker compose ps -q --status running study') do goto run
 if defined ask goto help
 echo Study Lab is not running. Start it with: docker compose up -d
 echo Study Lab esta parado. Arrancalo con: docker compose up -d

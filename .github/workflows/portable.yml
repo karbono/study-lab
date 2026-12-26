@@ -43,6 +43,8 @@ jobs:
         run: |
           call study.cmd --help
           if errorlevel 1 exit /b 1
+          docker info >nul || exit /b 1
+          call study.cmd list | findstr /c:"docker compose up -d" || exit /b 1
           call study.cmd list
           if not errorlevel 1 exit /b 1
           exit /b 0
