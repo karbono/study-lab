@@ -3,7 +3,10 @@
 (root => {
   root.StudyFinder = ({ el, btn, row, info, input, t, lang, api, done }) => {
     const NAMES = "Internet Archive, Wikibooks, Wikiversity, GitHub, PeerTube";
-    const s = { text: null, open: false, busy: false, error: "", found: null, asked: "", picks: new Map(), job: null, told: null };
+    const s = {
+      text: null, open: false, busy: false, error: "", found: null, asked: "",
+      picks: new Map(), job: null, told: null, queries: [], autoKey: "",
+    };
     const KIND = { book: () => t("Book", "Libro"), course: () => t("Course", "Curso"), docs: () => t("Documentation", "Documentación"), video: () => t("Video", "Vídeo") };
     const said = text => ({
       "Invalid search": t("Write one to six words, without personal data.", "Escribe de una a seis palabras, sin datos personales."),
@@ -22,7 +25,7 @@
     const safe = url => /^https:\/\//.test(url);
 
     async function search() {
-      const text = s.text.trim();
+      const text = (s.text || "").trim();
       if (!text || s.busy) return;
       Object.assign(s, { busy: true, error: "", told: null });
       paint();
@@ -116,9 +119,22 @@
       x.setAttribute("role", "status");
       return x;
     }
+    function suggestions() {
+      if (!s.queries.length) return null;
+      const current = (s.text || "").trim();
+      return el("div", "find-suggestions",
+        el("small", "muted", t("Suggested searches", "Búsquedas sugeridas")),
+        el("div", "row", s.queries.map(q => {
+          const b = btn(q, () => { s.text = q; search(); }, false);
+          b.className = "fchip" + (current === q || s.asked === q ? " on" : "");
+          b.setAttribute("aria-pressed", current === q || s.asked === q ? "true" : "false");
+          b.disabled = s.busy;
+          return b;
+        })));
+    }
     function paint(focus) {
       if (!area) return;
-      const at = document.activeElement?.id, text = input(t("For example, Kubernetes", "Por ejemplo, Kubernetes"), s.text, false, { id: "find-text", type: "search" });
+      const at = document.activeElement?.id, text = input(t("For example, Kubernetes", "Por ejemplo, Kubernetes"), s.text || "", false, { id: "find-text", type: "search" });
       text.maxLength = 80;
       text.oninput = () => { s.text = text.value; };
       const label = el("label", "", t("What about?", "¿Sobre qué?"));
@@ -127,24 +143,65 @@
       form.onsubmit = e => { e.preventDefault(); search(); };
       const bad = s.error ? el("p", "note", s.error) : null;
       if (bad) { bad.id = "find-error"; bad.setAttribute("role", "alert"); }
-      area.replaceChildren(...[info(t("Only what its authors let anyone use for free. These words, and nothing else, are sent to ", "Solo lo que sus autores dejan usar gratis. Se envían estas palabras, y nada más, a ") + NAMES + "."), form, bad, status(), results()].filter(Boolean));
+      area.replaceChildren(...[info(t("Only what its authors let anyone use for free. These words, and nothing else, are sent to ", "Solo lo que sus autores dejan usar gratis. Se envían estas palabras, y nada más, a ") + NAMES + "."), form, suggestions(), bad, status(), results()].filter(Boolean));
       const to = document.getElementById(focus && s.error ? "find-error" : focus || at);
       if (to && area.contains(to)) { to.focus({ preventScroll: !focus }); if (focus) to.scrollIntoView({ block: "nearest" }); }
     }
+    // Load suggested search terms; auto-runs search only (never collects without user approval).
+    function suggest(queries, { auto = false, open = true } = {}) {
+      const seen = new Set();
+      const list = (Array.isArray(queries) ? queries : [])
+        .map(q => typeof q === "string" ? q.trim() : "")
+        .filter(q => q && !seen.has(q.toLowerCase()) && seen.add(q.toLowerCase()))
+        .slice(0, 6);
+      const qKey = list.join("\0");
+      s.queries = list;
+      if (!list.length) {
+        s.autoKey = "";
+        s.found = null;
+        s.asked = "";
+        s.picks.clear();
+        s.error = "";
+        s.text = "";
+        paint();
+        return;
+      }
+      if (open) s.open = true;
+      const changed = qKey !== s.autoKey;
+      if (changed) {
+        s.text = list[0];
+        s.found = null;
+        s.asked = "";
+        s.picks.clear();
+        s.error = "";
+        s.autoKey = qKey;
+        if (auto && !s.busy) {
+          search();
+          return;
+        }
+      }
+      paint();
+    }
     // text: what to look for if nothing has been typed yet.
-    function view(text, open) {
+    function view(text, open, opts = {}) {
       if (s.text === null) s.text = text || "";
       if (open) s.open = true;
       area = el("div", "stack");
-      const x = el("details", "card", el("summary", "", t("Search for free material", "Buscar material libre")), area);
-      x.id = "finder";
-      x.open = s.open || !!s.job || !!s.told;
-      x.ontoggle = () => { s.open = x.open; };
+      let x;
+      if (opts && opts.flat) {
+        x = el("section", "card stack", el("h3", "", t("Search for free material", "Buscar material libre")), area);
+        x.id = "finder";
+      } else {
+        x = el("details", "card", el("summary", "", t("Search for free material", "Buscar material libre")), area);
+        x.id = "finder";
+        x.open = s.open || !!s.job || !!s.told;
+        x.ontoggle = () => { s.open = x.open; };
+      }
       paint();
       // Something may be on its way since before this page was opened.
-      if (!s.job && !polling) api("found", {}).then(({ job }) => { if (job?.state === "working") { s.job = job; x.open = true; paint(); follow(); } }, () => {});
+      if (!s.job && !polling) api("found", {}).then(({ job }) => { if (job?.state === "working") { s.job = job; if ("open" in x) x.open = true; paint(); follow(); } }, () => {});
       return x;
     }
-    return { view };
+    return { view, suggest };
   };
 })(globalThis);

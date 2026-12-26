@@ -3,7 +3,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=1 HOME=/ap
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils ffmpeg openssh-client git fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
-    && python -m pip install --no-cache-dir 'numpy>=2,<3' 'Pillow>=11,<14'
+    && python -m pip install --no-cache-dir 'numpy>=2,<3' 'Pillow>=11,<14' 'pg8000>=1.31,<2' 'PyMySQL>=1.2.4,<2' 'pymongo>=4.10,<5' 'python-tds>=1.15,<2' 'oracledb>=2.5,<4'
 ARG WHISPER=0
 RUN case "$WHISPER" in 1) python -m pip install --no-cache-dir faster-whisper==1.2.1 av==15.1.0 ;; 0) : ;; *) exit 1 ;; esac
 # auto: the language of each browser. Without STUDY_API_TOKEN the first start makes an access key.
@@ -16,4 +16,4 @@ COPY --chown=10001:10001 providers/ providers/
 COPY --chown=10001:10001 examples/ examples/
 USER 10001:10001
 EXPOSE 8010
-CMD ["python", "core/server.py", "8010"]
+CMD ["python", "core/start.py", "8010"]

@@ -43,6 +43,7 @@ Se conectan en **Practicar → Máquinas**. Lo que conviene saber:
 - **Identidad.** Si una máquina muestra otra identidad, la app deja de hablar con ella. Si la has vuelto a crear, conéctala otra vez.
 - **Qué puede hacer un ejercicio.** Un curso nunca trae órdenes: elige entre comprobaciones y preparaciones fijas. Una preparación solo toca la carpeta del ejercicio y lo que creó otra anterior en `/srv`, `/opt`, `/var/www` o `/tmp`. Lo que ya tuvieras ahí se queda como está.
 - **Desde un terminal.** `./study --help` las crea, las conecta y las limpia. [Guía](../vm/README.md#desde-la-terminal).
+- **Equipos.** Firewalls, switches, routers, Windows y bases de datos se conectan en la misma página, o con `./study device`. La contraseña se queda en este servidor. Usa una cuenta que solo pueda leer. `STUDY_ENABLE_CHECKS=0` también cierra `/api/devices`.
 
 Para Kubernetes, OpenShift y otros perfiles, mira [laboratorios](../providers/README.md).
 
@@ -92,7 +93,7 @@ La cola es la carpeta `.queue` del volumen de progreso, que pertenece al usuario
 
 ## Copias
 
-Lo más cómodo es **Copia privada**, al pie de la academia: un repositorio Git privado que se actualiza solo. No incluye la clave de acceso, las máquinas, los borradores ni los ficheros originales.
+Lo más cómodo es **Más → Copia privada**, en el menú: un repositorio Git privado que se actualiza solo. No incluye la clave de acceso, las máquinas, los borradores ni los ficheros originales.
 
 Los cursos y el progreso están en dos volúmenes de Docker. Para copiarlo todo (llevan la clave de acceso y las claves SSH de laboratorio que tengas, así que guarda la copia en privado):
 
@@ -106,10 +107,17 @@ docker compose cp study:/app/progress backup/
 
 ## Actualizar
 
+Cuando hay una versión nueva, el menú lo dice. En **Más → Actualizaciones** lees qué trae y la instalas con un botón. Study Lab comprueba que está firmada, la arranca aparte para ver que funciona, guarda una copia de tu progreso y cambia. Si no arranca, vuelve sola a la que tenías, y desde la misma página puedes volver atrás cuando quieras.
+
+De vez en cuando una versión necesita programas nuevos en la imagen. La página lo avisa y entonces se hace a mano, en la carpeta de Study Lab:
+
 ```sh
 git pull
 docker compose up -d --build
 ```
+
+- `STUDY_UPDATES=0` en `.env` apaga la búsqueda diaria y el botón.
+- `STUDY_UPDATE_SOURCE` cambia de dónde salen las versiones: una dirección HTTPS o una carpeta del contenedor con `release.json`, `release.json.sig` y `study-lab.tar.gz`. Tienen que estar firmadas con la misma clave.
 
 ## Cambiar la clave de acceso
 
@@ -125,4 +133,4 @@ Habrá que volver a entrar en todos los dispositivos.
 
 ## Sin Docker
 
-En Linux con Python 3.13, y Poppler para los PDF, arranca con `python3 core/server.py 8010`. Queda abierta para cualquiera en ese equipo salvo que pongas `STUDY_API_TOKEN`. NumPy y Pillow son opcionales.
+En Linux con Python 3.13, y Poppler para los PDF, arranca con `python3 core/start.py 8010`. Queda abierta para cualquiera en ese equipo salvo que pongas `STUDY_API_TOKEN`. NumPy y Pillow son opcionales.

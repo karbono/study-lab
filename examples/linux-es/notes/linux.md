@@ -4,12 +4,14 @@ En Linux todo cuelga de un único árbol que empieza en /. Una ruta que empieza 
 
 ## Ejemplo: ficheros y carpetas
 
-Agrupa los informes de un año en su propia carpeta y comprueba el resultado.
+Prepara el ejercicio de informes y agrupa los dos años.
 
 ```sh
-mkdir -p reports/2026
-mv report-2026-*.txt reports/2026/
-ls -R reports
+cd ~/study-lab/reports || exit 1
+mkdir -p 2025 2026
+mv sales-2025-0[12].txt 2025/
+mv sales-2026-0[12].txt 2026/
+rm draft.tmp
 ```
 
 # Enlaces simbólicos
@@ -21,8 +23,7 @@ Un enlace simbólico es un fichero pequeño que guarda la ruta de otro. Los prog
 Apunta current a la segunda versión. Sin -n, ln crearía el enlace dentro de la carpeta antigua.
 
 ```sh
-ln -sfn /srv/shop/v2 /srv/shop/current
-readlink /srv/shop/current
+sudo ln -sfn /srv/shop/v2 /srv/shop/current
 ```
 
 # Permisos de ficheros
@@ -34,9 +35,8 @@ Los permisos separan qué puede hacer el dueño, el grupo y el resto. Cada cifra
 Asigna un fichero a un grupo y ciérralo para el resto.
 
 ```sh
-chgrp shopops shop.conf
-chmod 640 shop.conf
-stat -c '%a %U %G' shop.conf
+sudo chown root:appops /srv/app/app.conf
+sudo chmod 640 /srv/app/app.conf
 ```
 
 # Usuarios y grupos
@@ -48,8 +48,9 @@ Cada proceso se ejecuta como un usuario, y ese usuario decide qué puede tocar. 
 Crea un grupo y un usuario que pertenezca a él.
 
 ```sh
-groupadd support
-useradd -m -s /bin/bash -G support marta
+getent group support >/dev/null || sudo groupadd -g 3500 support
+id marta >/dev/null 2>&1 || sudo useradd -m marta
+sudo usermod -s /bin/bash -aG support marta
 id marta
 ```
 
@@ -62,7 +63,7 @@ Un registro es un fichero de texto en el que cada línea anota un suceso con su 
 Cuenta cuántas veces ha fallado cada servicio.
 
 ```sh
-grep ERROR app.log | awk '{print $3}' | sort | uniq -c | sort -rn
+grep ERROR ~/study-lab/logs/app.log | awk '{print $3}' | sort | uniq -c | sort -rn
 ```
 
 # Tareas programadas
@@ -74,7 +75,14 @@ cron ejecuta órdenes a horas fijas. Cada línea tiene cinco campos, que son min
 Ejecuta un script todos los días a las 02:30.
 
 ```sh
-30 2 * * * /opt/backup/run.sh >> /var/log/backup.log 2>&1
+(
+set -e
+if ! jobs=$(sudo env LC_ALL=C crontab -u study -l 2>&1); then
+  case "$jobs" in *"no crontab for study"*) jobs=;; *) echo "$jobs" >&2; exit 1;; esac
+fi
+printf '%s\n' "$jobs" | awk '!/^[[:space:]]*30 2 [*] [*] [*] \/opt\/backup\/run[.]sh$/ {print}
+END {print "30 2 * * * /opt/backup/run.sh"}' | sudo crontab -u study -
+)
 ```
 
 # Puertos y web local
@@ -86,10 +94,10 @@ Un programa que ofrece algo en la red escucha en una dirección y un puerto. Si 
 Sirve una carpeta en el puerto 8081 y pide su página.
 
 ```sh
-cd /srv/web
-nohup python3 -m http.server 8081 --bind 127.0.0.1 >/tmp/web.log 2>&1 &
-ss -ltn
-curl -i http://127.0.0.1:8081/
+if ! curl -fsS --max-time 3 http://127.0.0.1:8081/ | grep -Fq 'Shop open'; then
+   nohup python3 -m http.server 8081 --bind 127.0.0.1 --directory /srv/web >"$HOME/study-web.log" 2>&1 &
+ fi
+curl --retry 3 --retry-connrefused --max-time 5 http://127.0.0.1:8081/
 ```
 
 # Servicios con systemd
@@ -98,12 +106,11 @@ systemd arranca los servicios, los vigila y guarda sus registros. start enciende
 
 ## Ejemplo: servicios con systemd
 
-Deja un servidor web encendido, ahora y tras reiniciar.
+Deja un servidor web encendido, ahora y tras reiniciar. Recién instalado, nginx escucha en el puerto 80 de todas las direcciones de la máquina: cualquiera que llegue a ella por la red puede verlo. Hazlo en una máquina de prácticas y, cuando la app lo haya comprobado, apágalo con `sudo systemctl disable --now nginx` si no lo vas a usar.
 
 ```sh
-systemctl enable --now nginx
-systemctl status nginx
-journalctl -u nginx -n 20
+if command -v dnf >/dev/null; then sudo dnf install -y nginx; else sudo apt-get install -y nginx; fi
+sudo systemctl enable --now nginx
 ```
 
 # Discos con LVM
@@ -114,12 +121,19 @@ LVM pone una capa entre los discos y los sistemas de ficheros. Un disco se convi
 
 Crea un volumen de 500 MB en el disco vacío y móntalo. Busca antes el disco vacío con lsblk y escribe su nombre en lugar de sdX.
 
+Comprueba la identidad del disco de prácticas, lsblk -f y sudo wipefs -n /dev/sdX. Que no esté montado no demuestra que esté vacío.
+
 ```sh
-lsblk
-vgcreate practice /dev/sdX
-lvcreate -n data -L 500M practice
-mkfs.ext4 /dev/practice/data
-mkdir -p /srv/data
-echo '/dev/practice/data /srv/data ext4 defaults 0 2' >> /etc/fstab
-mount -a
+(
+set -e
+lsblk -f
+sudo wipefs -n /dev/sdX
+test -z "$(sudo wipefs -n --noheadings /dev/sdX)"
+sudo vgcreate practice /dev/sdX
+sudo lvcreate -n data -L 500M practice
+sudo mkfs.ext4 /dev/practice/data
+sudo mkdir -p /srv/data
+echo '/dev/practice/data /srv/data ext4 defaults 0 2' | sudo tee -a /etc/fstab
+sudo mount /srv/data
+)
 ```

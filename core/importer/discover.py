@@ -445,12 +445,15 @@ def _work(mine,place,name,picks,lang,taken):
     def tell(**values):
         with lock:
             mine.update(values)
+    # How it ended is told once its temporary folder is gone.
+    end = {}
     try:
-        with tempfile.TemporaryDirectory(dir=place,prefix=".free-") as work:
+        with tempfile.TemporaryDirectory(dir=place,prefix=".free-",ignore_cleanup_errors=True) as work:
             root,declared,room = Path(work)/"result",{},min(MAX_TOTAL,shutil.disk_usage(place).free-SPARE)
             root.mkdir()
             if room<=0:
-                return tell(state="failed",error="No space")
+                end.update(state="failed",error="No space")
+                return
             for n,(site,ref) in enumerate(picks):
                 part = root/f"part-{n}"
                 part.mkdir()
@@ -471,14 +474,17 @@ def _work(mine,place,name,picks,lang,taken):
                     tell(failed=[*mine["failed"],ref.partition(":")[2] or ref])
                 tell(done=n+1)
             if not declared:
-                return tell(state="failed",error="Nothing brought")
+                end.update(state="failed",error="Nothing brought")
+                return
             (root/ORIGIN).write_text(json.dumps(dict(sources=declared),ensure_ascii=False,indent=1),encoding="utf-8")
             folder,k = "Libre - "+name if lang=="es" else "Free - "+name,2
             base = folder
             while folder in taken or (place/folder).exists():
                 folder,k = f"{base} ({k})",k+1
             root.rename(place/folder)
-            tell(state="done",folder=folder)
+            end.update(state="done",folder=folder)
     except Exception:
         logging.exception("Free material")
-        tell(state="failed",error="Could not save")
+        end = dict(state="failed",error="Could not save")
+    finally:
+        tell(**end)

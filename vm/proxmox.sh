@@ -54,7 +54,12 @@ pveum user list --output-format json | has "$WHO" || pveum user add "$WHO" --com
 pveum acl modify "/pool/$POOL" --users "$WHO" --roles StudyLab
 pveum acl modify "/storage/$STORAGE" --users "$WHO" --roles PVEDatastoreUser
 pveum acl modify "/storage/$FILES" --users "$WHO" --roles StudyLabFiles
-for own in $(active iso); do [ "$own" = "$FILES" ] || pveum acl modify "/storage/$own" --users "$WHO" --roles StudyLabRead; done
+for own in $(active iso); do
+  [ "$own" != "$FILES" ] || continue
+  # It could write there if an earlier run chose it.
+  pveum acl delete "/storage/$own" --users "$WHO" --roles StudyLabFiles 2>/dev/null || true
+  pveum acl modify "/storage/$own" --users "$WHO" --roles StudyLabRead
+done
 pveum acl modify "/sdn/zones/localnetwork/$BRIDGE" --users "$WHO" --roles PVESDNUser
 pveum user token remove "$WHO" app >/dev/null 2>&1 || true
 SECRET=$(pveum user token add "$WHO" app --privsep 0 --output-format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')

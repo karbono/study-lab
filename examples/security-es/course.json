@@ -1,0 +1,636 @@
+{
+ "title": "Endurecer un Linux propio",
+ "lang": "es",
+ "sources": {
+  "notes": {
+   "title": "Apuntes de Study Lab",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "Cuentas que ya no se usan",
+  "Una cuenta de servicio",
+  "Permisos de un fichero sensible",
+  "Un script que no debe reescribir nadie",
+  "SSH sin contraseña y sin root",
+  "Reglas de cortafuegos en un fichero",
+  "Registros que se pueden enseñar",
+  "Actualizaciones que no se olvidan",
+  "Un certificado de laboratorio",
+  "Un servidor más cerrado"
+ ],
+ "labs": [
+  {
+   "id": "lock-old",
+   "kind": "incident",
+   "level": 1,
+   "minutes": 10,
+   "title": "Cierra studyold",
+   "statement": "Bloquea la contraseña de studyold, caduca la cuenta con fecha 1970-01-02 y cambia su shell a /usr/sbin/nologin sin borrarla.",
+   "tasks": [
+    "Cambia el shell de studyold.",
+    "Guarda las salidas de sudo env LC_ALL=C passwd -S studyold y sudo env LC_ALL=C chage -l studyold juntas en ~/study-lab/studyold.status."
+   ],
+   "hints": [
+    "La ruta en Debian es /usr/sbin/nologin.",
+    "No uses userdel."
+   ],
+   "solution": "sudo usermod -L -e 1 -s /usr/sbin/nologin studyold\nmkdir -p ~/study-lab\nsudo env LC_ALL=C passwd -S studyold > ~/study-lab/studyold.status\nsudo env LC_ALL=C chage -l studyold >> ~/study-lab/studyold.status",
+   "checks": [
+    {
+     "id": "shell",
+     "type": "user",
+     "name": "studyold",
+     "shell": "/usr/sbin/nologin",
+     "label": "studyold ya no tiene shell de entrada",
+     "hint": "Consulta el último campo de la entrada de la cuenta en passwd."
+    },
+    {
+     "id": "locked",
+     "label": "La contraseña de studyold está bloqueada",
+     "hint": "Revisa el segundo campo que muestra passwd para la cuenta.",
+     "type": "contains",
+     "path": "studyold.status",
+     "text": "studyold L "
+    },
+    {
+     "id": "expired",
+     "label": "La cuenta caducó el 2 de enero de 1970",
+     "hint": "Revisa la fecha de caducidad de la cuenta en chage y añade su salida sin sobrescribir la anterior.",
+     "type": "contains",
+     "path": "studyold.status",
+     "text": "Jan 02, 1970"
+    }
+   ],
+   "setup": [
+    {
+     "type": "user",
+     "name": "studyold",
+     "state": "present"
+    },
+    {
+     "type": "remove",
+     "path": "studyold.status"
+    }
+   ],
+   "unit": "Cuentas que ya no se usan"
+  },
+  {
+   "id": "service-account",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 15,
+   "title": "La cuenta studyweb",
+   "statement": "Crea el grupo studyops y la cuenta studyweb con shell /usr/sbin/nologin, dentro de ese grupo.",
+   "tasks": [
+    "Crea el grupo si falta.",
+    "Crea o ajusta studyweb."
+   ],
+   "hints": [
+    "-aG añade el grupo sin quitar los demás.",
+    "El shell no es /bin/bash."
+   ],
+   "solution": "getent group studyops >/dev/null || sudo groupadd studyops\nid studyweb >/dev/null 2>&1 || sudo useradd -m -s /usr/sbin/nologin -G studyops studyweb\nsudo usermod -s /usr/sbin/nologin -aG studyops studyweb",
+   "checks": [
+    {
+     "id": "group",
+     "type": "group",
+     "name": "studyops",
+     "label": "Existe el grupo studyops",
+     "hint": "Busca el grupo por nombre en la base de datos de grupos."
+    },
+    {
+     "id": "user",
+     "type": "user",
+     "name": "studyweb",
+     "shell": "/usr/sbin/nologin",
+     "member": "studyops",
+     "label": "studyweb tiene un shell no interactivo y pertenece a studyops",
+     "hint": "Comprueba el shell y los grupos suplementarios por separado."
+    }
+   ],
+   "setup": [
+    {
+     "type": "group",
+     "name": "studyops"
+    }
+   ],
+   "unit": "Una cuenta de servicio"
+  },
+  {
+   "id": "app-env",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 15,
+   "title": "Cierra api.env",
+   "statement": "El fichero /srv/study-app/api.env está en modo 666. Déjalo en 640, dueño root y grupo studyops.",
+   "tasks": [
+    "Crea el grupo si falta.",
+    "Cambia dueño, grupo y modo."
+   ],
+   "hints": [
+    "Hacen falta chown y chmod.",
+    "644 sigue siendo legible por todos."
+   ],
+   "solution": "getent group studyops >/dev/null || sudo groupadd studyops\nsudo chown root:studyops /srv/study-app/api.env\nsudo chmod 640 /srv/study-app/api.env",
+   "checks": [
+    {
+     "id": "mode",
+     "type": "mode",
+     "path": "/srv/study-app/api.env",
+     "mode": "640",
+     "label": "api.env está en modo 640",
+     "hint": "Compara los permisos del grupo con los del propietario."
+    },
+    {
+     "id": "owner",
+     "type": "owner",
+     "path": "/srv/study-app/api.env",
+     "owner": "root",
+     "group": "studyops",
+     "label": "api.env es de root:studyops",
+     "hint": "Consulta por separado el propietario y el grupo del fichero."
+    }
+   ],
+   "setup": [
+    {
+     "type": "group",
+     "name": "studyops"
+    },
+    {
+     "type": "file",
+     "path": "/srv/study-app/api.env",
+     "text": "APP_NAME=study-web\n",
+     "mode": "666"
+    }
+   ],
+   "unit": "Permisos de un fichero sensible"
+  },
+  {
+   "id": "backup-script",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 15,
+   "title": "backup.sh no es de todos",
+   "statement": "Cualquiera puede reescribir /srv/study-app/backup.sh. Déjalo en 750, dueño root y grupo studyops. No hace falta programarlo.",
+   "tasks": [
+    "Cierra el modo y el grupo.",
+    "No borres el script."
+   ],
+   "hints": [
+    "750 deja ejecutar al grupo y no escribir.",
+    "crontab no forma parte del ejercicio."
+   ],
+   "solution": "getent group studyops >/dev/null || sudo groupadd studyops\nsudo chown root:studyops /srv/study-app/backup.sh\nsudo chmod 750 /srv/study-app/backup.sh",
+   "checks": [
+    {
+     "id": "mode",
+     "type": "mode",
+     "path": "/srv/study-app/backup.sh",
+     "mode": "750",
+     "label": "backup.sh está en modo 750",
+     "hint": "Revisa qué usuarios pueden ejecutar el script y quién puede modificarlo."
+    },
+    {
+     "id": "owner",
+     "type": "owner",
+     "path": "/srv/study-app/backup.sh",
+     "owner": "root",
+     "group": "studyops",
+     "label": "backup.sh es de root:studyops",
+     "hint": "Consulta por separado el propietario y el grupo del fichero."
+    }
+   ],
+   "setup": [
+    {
+     "type": "group",
+     "name": "studyops"
+    },
+    {
+     "type": "file",
+     "path": "/srv/study-app/backup.sh",
+     "text": "#!/bin/sh\nprintf '%s\\n' ok\n",
+     "mode": "777"
+    }
+   ],
+   "unit": "Un script que no debe reescribir nadie"
+  },
+  {
+   "id": "ssh-dropin",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "El drop-in de SSH",
+   "statement": "Solo en una VM desechable con consola de rescate y acceso por clave como usuario con sudo. El cambio persiste y puede dejarte fuera al recargar o reiniciar. No recargues SSH. Escribe /etc/ssh/sshd_config.d/00-study-lab.conf con PasswordAuthentication no y PermitRootLogin no.",
+   "tasks": [
+    "En esta VM, comprueba que Include /etc/ssh/sshd_config.d/*.conf sea la primera directiva activa. Los ficheros se leen en orden alfabético y gana el primer valor global de cada opción.",
+    "Crea el drop-in.",
+    "No recargues el servicio.",
+    "Valida 00-study-lab.conf con sudo sshd -t y guarda sudo sshd -T en ~/study-lab/ssh-effective.txt. Comprueba ambas opciones."
+   ],
+   "hints": [
+    "sshd usa el primer valor global que lee para cada una de estas opciones. Los ficheros incluidos se leen en orden léxico en el punto del Include. Por eso 00 precede a 50-cloud-init.conf, pero no puede anular una directiva anterior. Exige que Include /etc/ssh/sshd_config.d/*.conf sea la primera directiva activa. Si falta o está dentro de Match, para y revisa la imagen de prácticas. No añadas un Include al final.",
+    "prohibit-password no es no."
+   ],
+   "solution": "(\nset -e\nsudo awk '/^[[:space:]]*(#|$)/ {next} {ok=(tolower($1)==\"include\" && $2==\"/etc/ssh/sshd_config.d/*.conf\"); exit} END {exit !ok}' /etc/ssh/sshd_config\nsudo tee /etc/ssh/sshd_config.d/00-study-lab.conf >/dev/null <<'EOF'\nPasswordAuthentication no\nPermitRootLogin no\nEOF\nsudo /usr/sbin/sshd -t\nmkdir -p ~/study-lab\nsudo /usr/sbin/sshd -T > ~/study-lab/ssh-effective.txt\ngrep -Fx 'passwordauthentication no' ~/study-lab/ssh-effective.txt\ngrep -Fx 'permitrootlogin no' ~/study-lab/ssh-effective.txt\n)",
+   "checks": [
+    {
+     "type": "contains",
+     "id": "dropin",
+     "path": "/etc/ssh/sshd_config.d/00-study-lab.conf",
+     "label": "El fichero desactiva el acceso por contraseña",
+     "hint": "Revisa PasswordAuthentication en el propio fichero 00-study-lab.conf.",
+     "text": "PasswordAuthentication no"
+    },
+    {
+     "type": "contains",
+     "id": "passwordauthentication",
+     "path": "ssh-effective.txt",
+     "text": "passwordauthentication no",
+     "label": "SSH tiene desactivada la autenticación por contraseña",
+     "hint": "Busca valores anteriores al Include y vuelve a generar el informe tras corregirlos."
+    },
+    {
+     "type": "contains",
+     "id": "permitrootlogin",
+     "path": "ssh-effective.txt",
+     "text": "permitrootlogin no",
+     "label": "La configuración de SSH impide el acceso de root",
+     "hint": "Comprueba el valor efectivo en el informe. Restringir solo las contraseñas aún permite claves."
+    },
+    {
+     "id": "root",
+     "label": "El fichero impide el acceso directo de root",
+     "hint": "Revisa PermitRootLogin en 00-study-lab.conf antes de generar el informe.",
+     "type": "contains",
+     "path": "/etc/ssh/sshd_config.d/00-study-lab.conf",
+     "text": "PermitRootLogin no"
+    }
+   ],
+   "unit": "SSH sin contraseña y sin root",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "ssh-effective.txt"
+    }
+   ]
+  },
+  {
+   "id": "nft-draft",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "El borrador nft",
+   "statement": "Redacta /srv/study-fw/study.nft con una regla que permita TCP 443 solo desde 10.40.8.0/24. Usa el orden de campos del ejemplo. No cargues el borrador.",
+   "tasks": [
+    "Escribe el borrador.",
+    "No ejecutes nft -f."
+   ],
+   "hints": [
+    "Cargar este borrador cortaría SSH.",
+    "La comprobación solo lee el fichero."
+   ],
+   "solution": "sudo mkdir -p /srv/study-fw\nsudo tee /srv/study-fw/study.nft >/dev/null << 'EOF'\ntable inet study {\n    chain input {\n        type filter hook input priority 0\n        policy drop\n        tcp dport 443 ip saddr 10.40.8.0/24 accept\n    }\n}\nEOF",
+   "checks": [
+    {
+     "id": "web",
+     "type": "contains",
+     "path": "/srv/study-fw/study.nft",
+     "text": "tcp dport 443 ip saddr 10.40.8.0/24 accept",
+     "label": "El borrador acepta el 443 desde 10.40.8.0/24",
+     "hint": "Comprueba el orden del protocolo, el puerto, la red de origen y la acción."
+    }
+   ],
+   "setup": [
+    {
+     "type": "remove",
+     "path": "/srv/study-fw/study.nft"
+    }
+   ],
+   "unit": "Reglas de cortafuegos en un fichero"
+  },
+  {
+   "id": "redact-log",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "El informe del registro",
+   "statement": "Lee logs/auth-sample.log. Escribe logs/auth-report.txt con las líneas count: 3, user: studyweb y from: 10.40.8.15. El informe no debe contener demo-session.",
+   "tasks": [
+    "Cuenta solo los intentos fallidos.",
+    "No copies el marcador."
+   ],
+   "hints": [
+    "Hay tres líneas de fallo y una de clave aceptada.",
+    "El extracto se queda; el informe es otro fichero."
+   ],
+   "solution": "cd \"${STUDY_LAB_DIR:-$HOME/study-lab}\"\nprintf '%s\\n' 'count: 3' 'user: studyweb' 'from: 10.40.8.15' > logs/auth-report.txt",
+   "checks": [
+    {
+     "id": "count",
+     "type": "contains",
+     "path": "logs/auth-report.txt",
+     "text": "count: 3",
+     "label": "El informe recoge tres intentos fallidos",
+     "hint": "Distingue los fallos de las sesiones que sí se abrieron."
+    },
+    {
+     "id": "user",
+     "type": "contains",
+     "path": "logs/auth-report.txt",
+     "text": "user: studyweb",
+     "label": "El informe nombra a studyweb",
+     "hint": "Localiza la cuenta que se repite en los fallos."
+    },
+    {
+     "id": "from",
+     "type": "contains",
+     "path": "logs/auth-report.txt",
+     "text": "from: 10.40.8.15",
+     "label": "El informe nombra el origen",
+     "hint": "Compara la dirección de origen de cada intento fallido."
+    },
+    {
+     "id": "marker",
+     "type": "absent",
+     "path": "logs/auth-report.txt",
+     "text": "demo-session",
+     "label": "El informe no arrastra el marcador",
+     "hint": "Resume los datos necesarios sin copiar líneas completas."
+    }
+   ],
+   "setup": [
+    {
+     "type": "remove",
+     "path": "logs/auth-report.txt"
+    },
+    {
+     "type": "file",
+     "path": "logs/auth-sample.log",
+     "text": "Mar 01 02:11:01 study sshd[100]: Failed password for studyweb from 10.40.8.15\nMar 01 02:11:04 study sshd[100]: Failed password for studyweb from 10.40.8.15\nMar 01 02:11:09 study sshd[100]: Failed password for studyweb from 10.40.8.15\nMar 01 03:00:00 study sshd[110]: Accepted publickey for studyweb from 10.40.8.15\nMar 01 03:10:00 study app[200]: session demo-session opened\n"
+    }
+   ],
+   "unit": "Registros que se pueden enseñar"
+  },
+  {
+   "id": "auto-updates",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "Actualizaciones desatendidas",
+   "statement": "Instala unattended-upgrades y deja en /etc/apt/apt.conf.d/20auto-upgrades las dos líneas que activan las listas y la actualización. Hace falta red.",
+   "tasks": [
+    "Instala el paquete.",
+    "Escribe las dos líneas con tee.",
+    "En 20auto-upgrades, asigna \"1\" a APT::Periodic::Update-Package-Lists y APT::Periodic::Unattended-Upgrade.",
+    "Programa la limpieza semanal de paquetes obsoletos en /etc/apt/apt.conf.d/52study-lab con la línea APT::Periodic::AutocleanInterval \"7\";"
+   ],
+   "hints": [
+    "Consulta con apt-config dump qué valores periódicos ha leído APT.",
+    "No lances un salto de distribución."
+   ],
+   "solution": "mkdir -p ~/study-lab\nsudo apt-get update\nsudo DEBIAN_FRONTEND=noninteractive apt-get install -y unattended-upgrades\nsudo tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null << 'EOF'\nAPT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\nEOF\necho 'APT::Periodic::AutocleanInterval \"7\";' | sudo tee /etc/apt/apt.conf.d/52study-lab",
+   "checks": [
+    {
+     "id": "package",
+     "type": "package",
+     "name": "unattended-upgrades",
+     "label": "Está instalado unattended-upgrades",
+     "hint": "Consulta el estado del paquete en la máquina de prácticas."
+    },
+    {
+     "id": "lists",
+     "type": "contains",
+     "path": "/etc/apt/apt.conf.d/20auto-upgrades",
+     "text": "APT::Periodic::Update-Package-Lists \"1\";",
+     "label": "Las listas se actualizan solas",
+     "hint": "Revisa la opción periódica que actualiza los índices de paquetes."
+    },
+    {
+     "id": "upgrade",
+     "type": "contains",
+     "path": "/etc/apt/apt.conf.d/20auto-upgrades",
+     "text": "APT::Periodic::Unattended-Upgrade \"1\";",
+     "label": "La actualización desatendida está activa",
+     "hint": "Distingue la instalación automática de la actualización del índice."
+    },
+    {
+     "id": "cleanup",
+     "label": "APT limpia los paquetes obsoletos cada semana",
+     "hint": "Revisa el intervalo en días en 52study-lab.",
+     "type": "contains",
+     "path": "/etc/apt/apt.conf.d/52study-lab",
+     "text": "APT::Periodic::AutocleanInterval \"7\";"
+    }
+   ],
+   "unit": "Actualizaciones que no se olvidan"
+  },
+  {
+   "id": "lab-cert",
+   "kind": "exercise",
+   "level": 3,
+   "minutes": 20,
+   "title": "El certificado de study.lab",
+   "statement": "Crea un certificado autofirmado en /srv/study-tls/study.crt, con CN=study.lab (por ejemplo, para 30 días). La clave /srv/study-tls/study.key queda en 600 y de root. No la pegues en ningún sitio.",
+   "tasks": [
+    "Instala openssl si falta.",
+    "Genera el par y cierra la clave.",
+    "Guarda la salida de openssl x509 -noout -subject -enddate -nameopt RFC2253 -in /srv/study-tls/study.crt en ~/study-lab/cert.txt."
+   ],
+   "hints": [
+    "-subj evita las preguntas.",
+    "-nodes evita la frase de paso.",
+    "OpenSSL puede sobrescribir la clave sin preguntar. Usa solo las rutas reservadas de esta práctica y para si ya contienen material ajeno."
+   ],
+   "solution": "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y openssl\nsudo mkdir -p /srv/study-tls\nsudo openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/study-tls/study.key -out /srv/study-tls/study.crt -days 30 -subj '/CN=study.lab'\nsudo chown root:root /srv/study-tls/study.key /srv/study-tls/study.crt\nsudo chmod 600 /srv/study-tls/study.key\nsudo chmod 644 /srv/study-tls/study.crt\nmkdir -p ~/study-lab\nopenssl x509 -noout -subject -enddate -nameopt RFC2253 -in /srv/study-tls/study.crt > ~/study-lab/cert.txt",
+   "checks": [
+    {
+     "id": "cert",
+     "type": "contains",
+     "path": "/srv/study-tls/study.crt",
+     "text": "BEGIN CERTIFICATE",
+     "label": "El fichero contiene un certificado PEM",
+     "hint": "Comprueba que no has intercambiado las rutas de la clave y del certificado."
+    },
+    {
+     "id": "mode",
+     "type": "mode",
+     "path": "/srv/study-tls/study.key",
+     "mode": "600",
+     "label": "La clave está en modo 600",
+     "hint": "Comprueba qué permisos conserva el grupo sobre la clave."
+    },
+    {
+     "id": "owner",
+     "type": "owner",
+     "path": "/srv/study-tls/study.key",
+     "owner": "root",
+     "label": "La clave es de root",
+     "hint": "Consulta quién es el propietario de la clave privada."
+    },
+    {
+     "id": "subject",
+     "label": "El certificado identifica a study.lab",
+     "hint": "Comprueba el nombre común del certificado en formato RFC2253.",
+     "type": "contains",
+     "path": "cert.txt",
+     "text": "CN=study.lab"
+    },
+    {
+     "id": "expiry",
+     "label": "El informe incluye la fecha de caducidad",
+     "hint": "Incluye la fecha final al consultar el certificado.",
+     "type": "contains",
+     "path": "cert.txt",
+     "text": "notAfter="
+    }
+   ],
+   "setup": [
+    {
+     "type": "remove",
+     "path": "/srv/study-tls/study.key"
+    },
+    {
+     "type": "remove",
+     "path": "/srv/study-tls/study.crt"
+    },
+    {
+     "type": "remove",
+     "path": "cert.txt"
+    }
+   ],
+   "unit": "Un certificado de laboratorio"
+  },
+  {
+   "id": "hardened-host",
+   "kind": "project",
+   "level": 3,
+   "minutes": 40,
+   "title": "El servidor de la práctica",
+   "statement": "Solo en una VM desechable con consola de rescate y acceso por clave como usuario con sudo. El cambio persiste y puede dejarte fuera al recargar o reiniciar. No recargues SSH. Escribe /etc/ssh/sshd_config.d/00-study-lab.conf con PasswordAuthentication no y PermitRootLogin no. Completa también los pasos de cuenta, permisos, registro y certificado.",
+   "tasks": [
+    "En esta VM, comprueba que Include /etc/ssh/sshd_config.d/*.conf sea la primera directiva activa. Los ficheros se leen en orden alfabético y gana el primer valor global de cada opción.",
+    "Configura studyweb con /usr/sbin/nologin y el grupo studyops. Deja /srv/study-app/api.env en 640, de root:studyops.",
+    "Activa net.ipv4.conf.all.log_martians = 1 ahora y en /etc/sysctl.d/99-study-lab.conf.",
+    "Genera un certificado autofirmado para study.lab en /srv/study-tls/study.crt y protege /srv/study-tls/study.key con modo 600.",
+    "Valida 00-study-lab.conf con sudo sshd -t y guarda sudo sshd -T en ~/study-lab/ssh-effective.txt. Comprueba ambas opciones."
+   ],
+   "hints": [
+    "sysctl -w cambia el valor vivo.",
+    "sshd usa el primer valor global que lee para cada una de estas opciones. Los ficheros incluidos se leen en orden léxico en el punto del Include. Por eso 00 precede a 50-cloud-init.conf, pero no puede anular una directiva anterior. Exige que Include /etc/ssh/sshd_config.d/*.conf sea la primera directiva activa. Si falta o está dentro de Match, para y revisa la imagen de prácticas. No añadas un Include al final.",
+    "OpenSSL puede sobrescribir la clave sin preguntar. Usa solo las rutas reservadas de esta práctica y para si ya contienen material ajeno."
+   ],
+   "solution": "getent group studyops >/dev/null || sudo groupadd studyops\nid studyweb >/dev/null 2>&1 || sudo useradd -m -s /usr/sbin/nologin -G studyops studyweb\nsudo usermod -s /usr/sbin/nologin -aG studyops studyweb\nsudo chown root:studyops /srv/study-app/api.env\nsudo chmod 640 /srv/study-app/api.env\n(\nset -e\nsudo awk '/^[[:space:]]*(#|$)/ {next} {ok=(tolower($1)==\"include\" && $2==\"/etc/ssh/sshd_config.d/*.conf\"); exit} END {exit !ok}' /etc/ssh/sshd_config\nsudo tee /etc/ssh/sshd_config.d/00-study-lab.conf >/dev/null <<'EOF'\nPasswordAuthentication no\nPermitRootLogin no\nEOF\nsudo /usr/sbin/sshd -t\nmkdir -p ~/study-lab\nsudo /usr/sbin/sshd -T > ~/study-lab/ssh-effective.txt\ngrep -Fx 'passwordauthentication no' ~/study-lab/ssh-effective.txt\ngrep -Fx 'permitrootlogin no' ~/study-lab/ssh-effective.txt\n)\nsudo sysctl -w net.ipv4.conf.all.log_martians=1\nprintf '%s\\n' 'net.ipv4.conf.all.log_martians = 1' | sudo tee /etc/sysctl.d/99-study-lab.conf >/dev/null\nsudo DEBIAN_FRONTEND=noninteractive apt-get install -y openssl\nsudo mkdir -p /srv/study-tls\nsudo openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/study-tls/study.key -out /srv/study-tls/study.crt -days 30 -subj '/CN=study.lab'\nsudo chown root:root /srv/study-tls/study.key /srv/study-tls/study.crt\nsudo chmod 600 /srv/study-tls/study.key\nsudo chmod 644 /srv/study-tls/study.crt",
+   "checks": [
+    {
+     "type": "path",
+     "id": "dropin",
+     "path": "/etc/ssh/sshd_config.d/00-study-lab.conf",
+     "kind": "file",
+     "label": "El fichero de configuración de SSH está en su carpeta",
+     "hint": "Revisa el prefijo numérico y la extensión del fichero incluido."
+    },
+    {
+     "id": "user",
+     "type": "user",
+     "name": "studyweb",
+     "shell": "/usr/sbin/nologin",
+     "member": "studyops",
+     "label": "studyweb tiene un shell no interactivo y pertenece a studyops",
+     "hint": "Comprueba el shell y los grupos suplementarios por separado."
+    },
+    {
+     "id": "mode",
+     "type": "mode",
+     "path": "/srv/study-app/api.env",
+     "mode": "640",
+     "label": "api.env está en modo 640",
+     "hint": "Compara los permisos del grupo con los del propietario."
+    },
+    {
+     "id": "owner",
+     "type": "owner",
+     "path": "/srv/study-app/api.env",
+     "owner": "root",
+     "group": "studyops",
+     "label": "api.env es de root:studyops",
+     "hint": "Consulta por separado el propietario y el grupo del fichero."
+    },
+    {
+     "id": "live",
+     "type": "sysctl",
+     "name": "net.ipv4.conf.all.log_martians",
+     "value": "1",
+     "label": "log_martians está a 1",
+     "hint": "Comprueba el valor actual en el núcleo además del fichero persistente."
+    },
+    {
+     "id": "saved",
+     "type": "contains",
+     "path": "/etc/sysctl.d/99-study-lab.conf",
+     "text": "net.ipv4.conf.all.log_martians = 1",
+     "label": "log_martians queda para el próximo arranque",
+     "hint": "Revisa qué fichero de sysctl.d conservará el ajuste al reiniciar."
+    },
+    {
+     "id": "cert",
+     "type": "contains",
+     "path": "/srv/study-tls/study.crt",
+     "text": "BEGIN CERTIFICATE",
+     "label": "El fichero contiene un certificado PEM",
+     "hint": "Comprueba que no has intercambiado las rutas de la clave y del certificado."
+    },
+    {
+     "id": "key",
+     "type": "mode",
+     "path": "/srv/study-tls/study.key",
+     "mode": "600",
+     "label": "La clave del certificado está en 600",
+     "hint": "Revisa los permisos de la clave privada por separado."
+    },
+    {
+     "type": "contains",
+     "id": "passwordauthentication",
+     "path": "ssh-effective.txt",
+     "text": "passwordauthentication no",
+     "label": "SSH tiene desactivada la autenticación por contraseña",
+     "hint": "Busca valores anteriores al Include y vuelve a generar el informe tras corregirlos."
+    },
+    {
+     "type": "contains",
+     "id": "permitrootlogin",
+     "path": "ssh-effective.txt",
+     "text": "permitrootlogin no",
+     "label": "La configuración de SSH impide el acceso de root",
+     "hint": "Comprueba el valor efectivo en el informe. Restringir solo las contraseñas aún permite claves."
+    }
+   ],
+   "setup": [
+    {
+     "type": "group",
+     "name": "studyops"
+    },
+    {
+     "type": "file",
+     "path": "/srv/study-app/api.env",
+     "text": "APP_NAME=study-web\n",
+     "mode": "666"
+    },
+    {
+     "type": "remove",
+     "path": "/srv/study-tls/study.key"
+    },
+    {
+     "type": "remove",
+     "path": "/srv/study-tls/study.crt"
+    },
+    {
+     "type": "remove",
+     "path": "ssh-effective.txt"
+    }
+   ],
+   "unit": "Un servidor más cerrado"
+  }
+ ]
+}

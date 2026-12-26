@@ -14,8 +14,13 @@ import shlex
 import subprocess
 import tempfile
 
+import devices
+import platforms
+from machines import MachineError
+
 MODES = ("theory","machine","ssh","vm","container")
-CAPS = ("files","network","http","systemd","docker","kubernetes","root","reboot")
+_LINUX_CAPS = ("files","network","http","systemd","docker","kubernetes","root","reboot",*platforms.LANGS)
+CAPS = _LINUX_CAPS + tuple(k for k in platforms.CAPS if k not in _LINUX_CAPS)
 DEFAULT_CAPS = {
     "theory": (),
     "machine": (),
@@ -149,6 +154,11 @@ CHECKS = {
     "volume": ("root",{"group":_name,"name":_name},{"min_mb":_number(1,10**8),"max_mb":_number(1,10**8)}),
     "cron": ("root",{"user":_user,"text":_literal},{}),
     "manual": (None,{},{}),
+    # The real fields depend on the platform. _gear_check checks them; the capability is `on`.
+    "look": (None,{},{}),
+    "query": (None,{},{}),
+    # lang decides the capability (bash is files). _program_check checks the fields.
+    "program": (None,{},{}),
 }
 
 # ---- preparation: what a lab may leave on the machine before it starts ----
@@ -185,10 +195,73 @@ SETUP = {
     "group": ("root",{"name":_user},{}),
     "package": ("root",{"name":_package},{}),
     "service": ("systemd",{"name":_daemon,"state":_choice("started","stopped","enabled","disabled")},{}),
+    "table": (None,{},{}),
 }
 
 
+_DB = re.compile(r"[A-Za-z_][\w$]{0,62}")
+
+
+def _gear_check(row):
+    """A look or a query. The course names data; platforms.command refuses anything that changes state."""
+    kind = row.get("type")
+    platform = row.get("on")
+    if not isinstance(platform,str) or platform not in platforms.PLATFORMS:
+        raise ValueError("Unknown capability")
+    if kind=="look" and platforms.REACH[platform]=="sql" or kind=="query" and platforms.REACH[platform]!="sql":
+        raise ValueError("Unexpected check field")
+    allowed = {"id","type","label","hint","on","command","text","absent","line"} if kind=="look" else {"id","type","label","hint","on","sql","database","value","rows","text"}
+    if kind=="look" and platform in ("git","tofu"):
+        allowed = allowed|{"dir"}
+    if set(row)-allowed:
+        raise ValueError("Unexpected check field")
+    if not isinstance(row.get("id"),str) or not _ID.fullmatch(row["id"]) or row["id"]=="lab":
+        raise ValueError("Invalid check ID")
+    clean = dict(id=row["id"],type=kind,label=text(row.get("label"),200),hint=text(row.get("hint",""),600,True),on=platform)
+    if kind=="look":
+        clean["command"] = platforms.command(platform,row.get("command"))
+        if "dir" in row:
+            clean["dir"] = platforms._folder(row.get("dir"))
+        wants = [k for k in ("text","absent","line") if k in row]
+    else:
+        clean["sql"] = platforms.command(platform,row.get("sql"))
+        if "database" in row:
+            # In Redis they are numbers.
+            if not isinstance(row["database"],str) or not (re.fullmatch(r"\d{1,4}",row["database"]) if row["on"]=="redis" else _DB.fullmatch(row["database"])):
+                raise ValueError("Invalid database")
+            platforms.own_base(platform,row["database"])
+            clean["database"] = row["database"]
+        wants = [k for k in ("value","rows","text") if k in row]
+    if len(wants)!=1:
+        raise ValueError("Unexpected check field")
+    if "text" in row:
+        clean["text"] = _literal(row["text"])
+    if "absent" in row:
+        clean["absent"] = _literal(row["absent"])
+    if "line" in row:
+        line = row["line"]
+        if not isinstance(line,list) or not 1<=len(line)<=8:
+            raise ValueError("Invalid check")
+        clean["line"] = [_literal(w) for w in line]
+    if "value" in row:
+        clean["value"] = _literal(row["value"])
+    if "rows" in row:
+        clean["rows"] = _number(0,2000)(row["rows"])
+    return clean
+
+
+def _table_step(row):
+    allowed = {"type","on","name","columns","rows"}
+    if set(row)-allowed or row.get("on") not in ("postgresql","mysql"):
+        raise ValueError("Unexpected preparation field")
+    columns,rows = row.get("columns"),row.get("rows") or []
+    platforms.table(row["on"],row.get("name"),columns,rows)
+    return dict(type="table",on=row["on"],name=row["name"],columns=[[c,t] for c,t in columns],rows=rows)
+
+
 def _step(row):
+    if isinstance(row,dict) and row.get("type")=="table":
+        return _table_step(row)
     if not isinstance(row,dict) or not isinstance(row.get("type"),str) or row["type"] not in SETUP:
         raise ValueError("Unknown preparation")
     _,required,optional = SETUP[row["type"]]
@@ -197,7 +270,47 @@ def _step(row):
     return dict(type=row["type"],**{k:f(row.get(k)) for k,f in {**required,**optional}.items() if k in row or k in required})
 
 
+_LANGS = ("python","bash","node","go","c","java","julia")
+_JAVA = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _program_check(row):
+    """Run one program of the learner. The path stays inside the exercise folder."""
+    allowed = {"id","type","label","hint","lang","path","args","stdin","stdout"}
+    if set(row)-allowed:
+        raise ValueError("Unexpected check field")
+    if not isinstance(row.get("id"),str) or not _ID.fullmatch(row["id"]) or row["id"]=="lab":
+        raise ValueError("Invalid check ID")
+    lang = row.get("lang")
+    if lang not in _LANGS:
+        raise ValueError("Invalid option")
+    path = _path(row.get("path"))
+    if path.startswith("/"):
+        raise ValueError("Invalid lab path")
+    if lang=="c" and not path.endswith(".c") or lang=="go" and not path.endswith(".go") or lang=="java" and (not path.endswith(".java") or not _JAVA.fullmatch(Path(path).name[:-5])):
+        raise ValueError("Invalid lab path")
+    clean = dict(id=row["id"],type="program",label=text(row.get("label"),200),hint=text(row.get("hint",""),600,True),lang=lang,path=path)
+    if "args" in row:
+        args = row["args"]
+        if not isinstance(args,list) or len(args)>12:
+            raise ValueError("Invalid arguments")
+        for arg in args:
+            if not isinstance(arg,str) or len(arg)>200 or _CTRL.search(arg) or "\n" in arg:
+                raise ValueError("Invalid arguments")
+        clean["args"] = args
+    if "stdin" in row:
+        clean["stdin"] = text(row["stdin"],4000,True)
+    if not isinstance(row.get("stdout"),str) or len(row["stdout"])>4000 or _CTRL.search(row["stdout"]):
+        raise ValueError("Invalid lab text")
+    clean["stdout"] = row["stdout"]
+    return clean
+
+
 def _check(row):
+    if isinstance(row,dict) and row.get("type") in ("look","query"):
+        return _gear_check(row)
+    if isinstance(row,dict) and row.get("type")=="program":
+        return _program_check(row)
     if not isinstance(row,dict) or not isinstance(row.get("type"),str) or row["type"] not in CHECKS:
         raise ValueError("Unknown check")
     _,required,optional = CHECKS[row["type"]]
@@ -241,7 +354,13 @@ def validate(row):
     if not isinstance(steps,list) or len(steps)>30:
         raise ValueError("Invalid preparation")
     steps = [_step(x) for x in steps]
-    needs = {*needs,*(CHECKS[c["type"]][0] for c in checks),*(SETUP[x["type"]][0] for x in steps)}-{None}
+    def needed(item,table):
+        if item["type"] in ("look","query","table"):
+            return item["on"]
+        if item["type"]=="program":
+            return "files" if item["lang"]=="bash" else item["lang"]
+        return table[item["type"]][0]
+    needs = {*needs,*(needed(c,CHECKS) for c in checks),*(needed(x,SETUP) for x in steps)}-{None}
     if any(x["type"]=="service" for x in steps):
         needs.add("root")
     level,minutes = row.get("level",1),row.get("minutes",20)
@@ -269,12 +388,18 @@ def configure(body):
     if not isinstance(body,dict) or body.get("mode") not in MODES:
         raise ValueError("Invalid mode")
     mode = body["mode"]
-    if set(body)-{"mode","caps",*_CONFIG[mode]}:
+    if set(body)-{"mode","caps","devices",*_CONFIG[mode]}:
         raise ValueError("Unexpected target field")
     caps = body.get("caps",list(DEFAULT_CAPS[mode]))
-    if not isinstance(caps,list) or any(c not in CAPS for c in caps) or (mode=="theory" and caps):
+    # A course with only equipment has no Linux machine. Its capabilities are platform names.
+    if not isinstance(caps,list) or any(c not in CAPS for c in caps) or (mode=="theory" and any(c not in platforms.PLATFORMS for c in caps)):
         raise ValueError("Invalid capabilities")
+    chosen = {} if body.get("devices") is None else body["devices"]
+    if not isinstance(chosen,dict) or any(k not in platforms.PLATFORMS or not isinstance(v,str) or not _ID.fullmatch(v) for k,v in chosen.items()):
+        raise ValueError("Invalid devices")
     clean = dict(mode=mode,caps=[c for c in CAPS if c in caps])
+    if chosen:
+        clean["devices"] = {k:chosen[k] for k in platforms.CAPS if k in chosen}
     rules = {"machine":_ID,"guest":_ALIAS,"context":_ALIAS,"container":_ALIAS,"hostname":_HOST,
              "template":_NAME,"snapshot":_NAME}
     for key in _CONFIG[mode]:
@@ -283,7 +408,7 @@ def configure(body):
             raise ValueError("Invalid "+key)
         clean[key] = value
     needed = {"machine":("machine",),"ssh":("guest","hostname"),"vm":("guest","hostname"),"container":("context","container")}.get(mode,())
-    clean["configured"] = all(clean[k] for k in needed)
+    clean["configured"] = all(clean[k] for k in needed) or (mode=="theory" and bool(chosen or any(c in platforms.PLATFORMS for c in caps)))
     return clean
 
 
@@ -320,9 +445,34 @@ def save(folder,course,body):
     return clean
 
 
+# What an install can add. Equipment that is not installed this way is connected instead.
+_INSTALL = {
+    "python":"python","node":"node","go":"go","c":"c","java":"java","julia":"julia",
+    "docker":"docker","kubernetes":"kubernetes","helm":"kubernetes","frr":"frr",
+    "postgresql":"postgresql","mysql":"mariadb","redis":"redis","mongodb":"mongodb",
+    "git":"git","tofu":"opentofu","aws":"aws","azure":"azure","gcloud":"gcloud",
+}
+
+
+def machine_caps():
+    """Capabilities a Linux machine can have. FortiGate, Cisco and the other equipment are not here."""
+    keep = set(_LINUX_CAPS)|{k for k,reach in platforms.REACH.items() if reach=="tool"}|set(platforms.LOCAL)
+    return [c for c in CAPS if c in keep]
+
+
+def remedy(cap):
+    """install software, connect that equipment, or create a machine."""
+    if cap in _INSTALL:
+        return {"do":"install","software":_INSTALL[cap]}
+    if cap in platforms.PLATFORMS and platforms.REACH.get(cap) in ("ssh","sql") and cap not in _LINUX_CAPS:
+        return {"do":"connect","platform":cap}
+    return {"do":"create"}
+
+
 def availability(lab,config):
     """ready, variant (paper alternative) or unavailable, with the missing capabilities."""
-    missing = [n for n in lab["needs"] if n not in config["caps"]]
+    have = set(config.get("caps") or [])|set(config.get("devices") or {})
+    missing = [n for n in lab["needs"] if n not in have]
     return {"state":"ready" if not missing else "variant" if lab["variant"] else "unavailable","missing":missing}
 
 
@@ -440,23 +590,294 @@ def _probe(c):
     return "rc=3; seen=manual"
 
 
-def script(lab,hostname=""):
-    """Read-only bash script. It prints one line per check and changes nothing."""
+# The program runs as the learner. A check that was started as root has to drop, or it does not run.
+STUDENT = r'''student_name() {
+  if [ "$(id -u)" != 0 ]; then id -un; return 0; fi
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then printf '%s\n' "$SUDO_USER"; return 0; fi
+  local who dir
+  dir=${STUDY_LAB_DIR:-$HOME/study-lab}
+  who=$(stat -c %U -- "$dir" 2>/dev/null || true)
+  if [ -n "$who" ] && [ "$who" != root ] && id -- "$who" >/dev/null 2>&1; then printf '%s\n' "$who"; return 0; fi
+  if id study >/dev/null 2>&1; then printf '%s\n' study; return 0; fi
+  return 1
+}'''
+
+
+# The learner's program, or the one the exercise asks to mend. It reads the system and its tools and writes in the exercise
+# folder and in the temporary ones: not in the rest of the home, where the keys are. The kernel holds it (Landlock), and what it
+# leaves running ends with it. It is sealed too, because an exercise may bring code, or have brought it in an earlier one: no
+# connections, because a socket of Docker or of the session would do for it what it cannot do, no permissions of files, no
+# signals, no look at other processes, and only a temporary folder of its own, which goes afterwards. Where the kernel cannot do all that, it only runs if no exercise ever left a file on that machine: what
+# the learner wrote from nothing does as much by hand.
+_JAIL = """import ctypes,os,platform,resource,shutil,signal,struct,sys,tempfile,time
+lib = ctypes.CDLL(None,use_errno=True)
+number = lambda *a: lib.syscall(*[x if isinstance(x,bytes) or x is None else ctypes.c_long(x) for x in a])
+at = sys.argv.index("--")
+def processes():
+    for one in filter(str.isdigit,os.listdir("/proc")):
+        try:
+            with open("/proc/"+one+"/stat") as f: row = f.read().rpartition(")")[2].split()
+            yield int(one),int(row[1]),int(row[17]),os.stat("/proc/"+one).st_uid
+        except (OSError,ValueError,IndexError): pass
+def hold(places):
+    version = number(444,None,0,1)
+    if version<1: os._exit(1)
+    every = (1<<(13 if version<2 else 14 if version<3 else 15))-1
+    attr = struct.pack("QQQ",every,0,3) if version>5 else struct.pack("Q",every)
+    rules = number(444,attr,len(attr),0)
+    for one in places:
+        place = os.open(one[2:],os.O_PATH|os.O_CLOEXEC)
+        if number(445,rules,1,struct.pack("=Qi",(every if one[0]=="w" else 13)&(every if os.path.isdir(one[2:]) else 1<<14|7),place),0): os._exit(1)
+    if lib.prctl(38,1,0,0,0) or number(446,rules,0): os._exit(1)
+def seal():
+    # socket, io_uring (which could open one), the permissions, owner and attributes of a path, and signals.
+    arch,calls = {"x86_64":(0xC000003E,(41,425,90,92,94,260,268,452,188,189,197,198,463,466,62,200,234,129,297,424)),
+                  "aarch64":(0xC00000B7,(198,425,53,54,452,5,6,14,15,463,466,129,130,131,138,240,424))}.get(platform.machine(),(0,()))
+    if not arch or struct.calcsize("P")!=8: sys.exit(1)
+    # A second fence inside the first one: the compiler needed more.
+    own = ["w:"+os.environ["TMPDIR"],"r:/proc/self","r:/dev",*("w:/dev/"+x for x in ("null","zero","full","random","urandom")),*("r:/proc/"+x for x in ("sys","cpuinfo","meminfo","stat","loadavg","uptime","version","filesystems"))]
+    first = [x for x in os.environ["STUDY_PLACES"].split(chr(10)) if x[2:] not in ("/proc","/run","/tmp","/var/tmp","/dev")]
+    hold([("r:"+x[2:] if x.endswith("/.cache") else x) for x in first]+[x for x in own if os.path.exists(x[2:])])
+    n = len(calls)
+    steps = [(0x20,0,0,4),(0x15,0,n+3,arch),(0x20,0,0,0),(0x35,n+1,0,0x40000000),*((0x15,n-i,0,c) for i,c in enumerate(calls)),(6,0,0,0x7fff0000),(6,0,0,0x5000d)]
+    code = ctypes.create_string_buffer(b"".join(struct.pack("=HBBI",*x) for x in steps))
+    if lib.prctl(38,1,0,0,0) or lib.prctl(22,2,ctypes.create_string_buffer(struct.pack("@HP",len(steps),ctypes.addressof(code))),0,0): sys.exit(1)
+if sys.argv[1]=="seal":
+    seal()
+    keep = {k:v for k,v in os.environ.items() if k in ("PATH","HOME","USER","LOGNAME","SHELL","LANG","TERM","TZ","TMPDIR","JAVA_TOOL_OPTIONS","GOMEMLIMIT") or k.startswith("LC_")}
+    os.execvpe(sys.argv[at+1],sys.argv[at+1:],keep)
+if lib.prctl(36,1,0,0,0): sys.exit(1)
+with open("/proc/self/cmdline") as f: os.environ["STUDY_SEAL"] = f.read().split(chr(0))[3]
+os.environ["STUDY_PLACES"] = chr(10).join(sys.argv[2:at])
+def free():
+    with open("/proc/meminfo") as f: rows = dict(x.split(":") for x in f)
+    left = lambda place: (lambda v: v.f_bavail*v.f_frsize)(os.statvfs(place))
+    return left("."),left(tempfile.gettempdir()),int(rows["MemAvailable"].split()[0])*1024
+most = sum(x[2] for x in processes() if x[3]==os.getuid())+256
+hard = resource.getrlimit(resource.RLIMIT_NPROC)[1]
+most = most if hard<0 else min(most,hard)
+for one in (signal.SIGTERM,signal.SIGHUP,signal.SIGINT): signal.signal(one,lambda *_: sys.exit(143))
+# No program of an exercise needs half a gigabyte of disk, nor the last of the memory.
+disk,temp,memory = free()
+least = (disk-(1<<29),temp-(1<<29),min(memory//2,1<<27))
+os.environ["TMPDIR"] = mine = tempfile.mkdtemp(prefix="study-")
+child = os.fork()
+if not child:
+    try:
+        for one in (signal.SIGTERM,signal.SIGHUP,signal.SIGINT): signal.signal(one,signal.SIG_DFL)
+        resource.setrlimit(resource.RLIMIT_NPROC,(most,most))
+        hold(sys.argv[2:at])
+        os.execvp(sys.argv[at+1],sys.argv[at+1:])
+    finally: os._exit(127)
+end,status = time.monotonic()+150,None
+try:
+    while status is None and time.monotonic()<end:
+        one,how = os.waitpid(-1,os.WNOHANG)
+        if one==child: status = how>>8 or (how&127 and 128+(how&127))
+        elif not one:
+            if any(a<b for a,b in zip(free(),least)): break
+            time.sleep(.02)
+finally:
+    # What it left behind is ours now, wherever it went.
+    end = time.monotonic()+10
+    while time.monotonic()<end:
+        for one,above,_,_ in processes():
+            if above==os.getpid(): os.kill(one,signal.SIGKILL)
+        try:
+            while os.waitpid(-1,os.WNOHANG)[0]: pass
+        except ChildProcessError: break
+        time.sleep(.01)
+    shutil.rmtree(mine,ignore_errors=True)
+sys.exit(124 if status is None else status)
+"""
+_HOLD = r"""hold=(setpriv --no-new-privs); _home=$(getent passwd "$who" | cut -d: -f6); _py="""+shlex.quote(_JAIL)+r"""
+_jail=(python3 -I -c "$_py" held)
+for _d in /usr /bin /sbin /lib /lib64 /etc /opt /proc /sys /run /snap /var/lib "$_home"/.local "$_home"/.nvm "$_home"/.pyenv "$_home"/.juliaup "$_home"/.julia "$_home"/.sdkman "$_home"/.asdf "$_home"/go; do
+  [ -e "$_d" ] && _jail+=("r:$_d"); done
+for _d in "$PWD" /tmp /var/tmp /dev "$_home"/.cache; do [ -e "$_d" ] && _jail+=("w:$_d"); done
+as "$who" "${hold[@]}" "${_jail[@]}" -- bash -c 'python3 -I -c "$STUDY_SEAL" seal -- true' 2>/dev/null </dev/null && { hold+=("${_jail[@]}" --); held=yes; }"""
+# Noted when an exercise brings files, beside the list of what was made: no exercise can write or remove there (ours).
+_GIVEN = ".study-lab-given"
+_SEAL = '${STUDY_SEAL:+python3 -I -c "$STUDY_SEAL" seal --} '  # the fence is what sets it
+
+
+def _program_probe(c,given=False):
+    """Shell that sets rc and seen. The program's own output is not printed. given: this exercise brings files of its own."""
+    q = shlex.quote
+    path,args = "./"+c["path"],c.get("args") or []
+    files = "ulimit -f 65536 2>/dev/null || true; "
+    mem = "ulimit -v 2097152 2>/dev/null || true; "
+    # The compiler is of the machine. What is sealed is the program.
+    if c["lang"]=="c":
+        # No exec: the EXIT trap has to remove the build directory.
+        inner = files+mem+'d=$(mktemp -d) || exit 9; trap \'rm -rf "$d"\' EXIT; gcc -O2 -o "$d/p" "$1" && timeout -k 5 20 '+_SEAL+'"$d/p" "${@:2}"'
+        launch = "bash -c "+q(inner)+" _ "+q(path)+" "+" ".join(q(a) for a in args)
+    elif c["lang"]=="java":
+        inner = files+'export JAVA_TOOL_OPTIONS=-Xmx512m; d=$(mktemp -d) || exit 9; trap \'rm -rf "$d"\' EXIT; b=$(basename -- "$1" .java); cp -- "$1" "$d/$b.java" && javac -proc:none -d "$d" "$d/$b.java" && timeout -k 5 20 '+_SEAL+'java -cp "$d" "$b" "${@:2}"'
+        launch = "bash -c "+q(inner)+" _ "+q(path)+" "+" ".join(q(a) for a in args)
+    elif c["lang"]=="go":
+        # The first build on a small machine is slow, and that says nothing about the program.
+        inner = files+'d=$(mktemp -d) || exit 9; trap \'rm -rf "$d"\' EXIT; GOMEMLIMIT=256MiB timeout -k 5 90 go build -o "$d/p" "$1" && timeout -k 5 20 '+_SEAL+'"$d/p" "${@:2}"'
+        launch = "bash -c "+q(inner)+" _ "+q(path)+" "+" ".join(q(a) for a in args)
+    else:
+        # -E -s ignores PYTHONPATH and the user site, and still lets the script import its neighbours.
+        argv = {"python":["python3","-E","-s"],"bash":["bash","--noprofile","--norc"],
+                "node":["env","NODE_OPTIONS=--max-old-space-size=512","node"],
+                "julia":["julia","--startup-file=no","--quiet","--heap-size-hint=256M"]}[c["lang"]]
+        inner = files+(mem if c["lang"] in ("python","bash") else "")+'timeout -k 5 20 '+_SEAL+'"$@"'
+        launch = "bash -c "+q(inner)+" _ "+" ".join(q(a) for a in [*argv,path,*args])
+    tool = {"c":"gcc","java":"javac","python":"python3"}.get(c["lang"],c["lang"])
+    stdin = q(c.get("stdin",""))
+    want = q(c["stdout"])
+    # The output goes to a file. A program that backgrounds and keeps a pipe open cannot stall the check.
+    return "\n".join([
+        'who=$(student_name) || who=',
+        'if [ -z "$who" ] || [ "$who" = root ] || [ "$(id -u -- "$who" 2>/dev/null || echo 0)" = 0 ]; then rc=3; seen=no-user',
+        # A folder the learner cannot enter says nothing about the program.
+        f'elif [ -e {q(path)} ] && ! as "$who" test -r {q(path)}; then rc=3; seen=no-access',
+        "else",
+        '  code=; _out=$(mktemp) || _out=',
+        '  if [ -z "$_out" ]; then rc=3; seen=missing',
+        "  else",
+        # The program may come from the course: it cannot become root, not even where sudo asks for no password.
+        # Where that cannot be promised, it does not run.
+        "    if ! setpriv --no-new-privs true 2>/dev/null; then code=nopriv",
+        f'    elif ! as "$who" bash -c \'command -v "$1" >/dev/null\' _ {tool}; then code=notool; else',
+        "    held=",
+        # On a new machine that folder does not exist yet, and Go needs it.
+        *(['    as "$who" bash -c \'mkdir -p "$HOME/.cache"\' 2>/dev/null || true'] if c["lang"]=="go" else []),
+        _HOLD,
+        '    [ -n "$held" ] || '+("" if given else f'{{ [ ! -e /var/lib/study-lab/{_GIVEN} ] && [ ! -e "$_home/{_GIVEN}" ]; }} || ')+"code=given",
+        f'    if [ "$code" != given ]; then printf %s {stdin} | as "$who" "${{hold[@]}}" {launch} >"$_out" 2>/dev/null',
+        "    code=${PIPESTATUS[1]}; fi; fi",
+        '    size=$(wc -c < "$_out" 2>/dev/null || echo 0); body=$(head -c 100000 "$_out" 2>/dev/null || true); rm -f "$_out"',
+        f'    want=$(printf %s {want})',
+        '    got=$(printf \'%s\' "$body" | awk \'{ sub(/[ \\t\\r]+$/, ""); printf "%s\\n", $0 }\'; printf X)',
+        '    exp=$(printf \'%s\' "$want" | awk \'{ sub(/[ \\t\\r]+$/, ""); printf "%s\\n", $0 }\'; printf X)',
+        '    if [ "$code" = nopriv ]; then rc=3; seen=no-setpriv',
+        '    elif [ "$code" = given ]; then rc=3; seen=given',
+        '    elif [ "$code" = 124 ]; then rc=1; seen=timeout',
+        '    elif [ "$code" = 137 ]; then rc=1; seen=timeout',
+        '    elif [ "$code" = notool ]; then rc=3; seen=missing',
+        '    elif [ "$size" -gt 100000 ]; then rc=1; seen=too-long',
+        '    elif [ "$got" = "$exp" ] && [ "$code" = 0 ]; then rc=0; seen=',
+        "    else rc=1; seen=mismatch; fi",
+        "  fi",
+        "fi",
+    ])
+
+
+def _on_linux(check):
+    """Traditional probes, and looks a connected Linux machine can run itself."""
+    if check["type"] not in ("look","query"):
+        return True
+    return platforms.REACH[check["on"]]=="tool" or check["on"] in platforms.LOCAL
+
+
+def _elsewhere(check,gear):
+    return check["type"] in ("look","query") and check["on"] in gear and platforms.REACH[check["on"]]!="tool"
+
+
+def _mark(ident):
+    return (f'printf \'{MARK} %s %s %s\\n\' {ident} "$rc" '
+            '"$(printf %s "$seen" | tr -c \'[:alnum:].:*/_-\' \' \' | cut -c1-60)"')
+
+
+def _gear_probe(c):
+    """Bash that sets rc and seen. The answer stays in a variable and is never printed."""
+    q = shlex.quote
+    if c["type"]=="look":
+        body = platforms.shell(c["on"],c["command"],directory=c.get("dir",""))
+        if c["on"] in ("git","tofu"):
+            # A root checker must not run repo filters or plugins. The learner runs them.
+            ask = ('who=$(student_name) || who=; if [ -z "$who" ] || [ "$who" = root ] || [ "$(id -u -- "$who" 2>/dev/null || echo 0)" = 0 ]; then exit 9; fi; '
+                   f'as "$who" env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash -c {q(body)}')
+        else:
+            ask = body
+    else:
+        ask = platforms.shell(c["on"],c["sql"],c.get("database",""))
+    # Half an answer cannot prove that something is gone, nor how many rows there are.
+    whole = '[ "$code" != 0 ]' if c["type"]=="query" or "absent" in c else '[ "$code" != 0 ] && [ -z "$out" ]'
+    # $(…) drops the line ends of the answer, and an empty row is only that. The X keeps them.
+    lines = [f'out=$({ask} 2>/dev/null; e=$?; printf X; exit $e); code=$?; out=${{out%X}}' if c["type"]=="query" else f'out=$({ask} 2>/dev/null); code=$?',
+             'flat=$(printf \'%s\\n\' "$out" | '+("" if c["on"] in platforms.CASED else "tr '[:upper:]' '[:lower:]' | ")+'tr -s \' \\t\' \' \')',
+             f'if [ "$code" = 9 ] || {{ {whole}; }}; then rc=3; seen=no-answer',
+             'elif [ "${#out}" -gt 200000 ]; then rc=3; seen=too-long',
+             'elif printf \'%s\\n\' "$out" | grep -Eqi \'(^|[^[:alnum:]])(%[[:space:]]*(invalid|incomplete|ambiguous|unknown|authorization|bad)|syntax error|unknown command|unknown action|bad command|invalid (command|input|syntax)|permission denied|command (parse error|fail)|parsing error|unrecognized command|command fail)\'; then rc=3; seen=rejected',
+             "else"]
+    if c["type"]=="look" and "line" in c:
+        words = "\037".join(platforms.flat(w,c["on"]) for w in c["line"])
+        lines.append(f'  if printf \'%s\\n\' "$flat" | awk -v words={q(words)} \'{_AWK}\'; then rc=0; seen=; else rc=1; seen=not-there; fi')
+    elif c["type"]=="query" and "rows" in c:
+        lines.append(f'  n=$(printf \'%s\' "$out" | awk \'END{{print NR+0}}\'); if [ "$n" = {c["rows"]} ]; then rc=0; seen=; else rc=1; seen="$n rows"; fi')
+    elif c["type"]=="query" and "value" in c:
+        lines.append('  cell=$(printf \'%s\' "$out" | head -n 1 | cut -f1)')
+        lines.append(f'  want={q(c["value"])}')
+        lines.append('  if [ -z "$out" ]; then rc=1; seen=nothing; elif [ "$cell" = "$want" ] || awk -v a="$cell" -v b="$want" \'function d(x){ gsub(/[^0-9]/,"",x); return length(x) } BEGIN{ exit !(d(a)<16 && d(b)<16 && a ~ /^-?[0-9]+([.][0-9]+)?$/ && b ~ /^-?[0-9]+([.][0-9]+)?$/ && a+0==b+0) }\'; then rc=0; seen=; elif [ -z "$cell" ]; then rc=1; seen=nothing; elif printf \'%s\' "$cell" | grep -Eqx -- "-?[0-9]{1,15}([.][0-9]{1,15})?"; then rc=1; seen=$cell; else rc=1; seen=other-value; fi'.replace("-?[0-9]{1,15}([.][0-9]{1,15})?","-?[0-9]{1,15}([.][0-9]{1,15})?" if platforms.shown(c["sql"]) else "^$"))
+    else:
+        key = "absent" if "absent" in c else "text"
+        want = q(platforms.flat(c[key],c["on"]))
+        good = "rc=1; seen=still-there" if key=="absent" else "rc=0; seen="
+        bad = "rc=0; seen=" if key=="absent" else "rc=1; seen=not-there"
+        lines.append(f'  if printf \'%s\' "$flat" | grep -Fq -- {want}; then {good}; else {bad}; fi')
+    lines.append("fi")
+    return "\n".join(lines)
+
+
+_AWK = r"""function boundary(s, p, n,   b, a) { b=(p==1)?"":substr(s,p-1,1); a=(p+n>length(s))?"":substr(s,p+n,1); return (b !~ /[[:alnum:].]/ && a !~ /[[:alnum:]]/ && substr(s,p+n-1,3) !~ /^[0-9][.][0-9]/) }
+function findw(s, w,   p, i, n) { n=length(w); if (n==0) return 0; p=1; while (p<=length(s)) { i=index(substr(s,p), w); if (i==0) return 0; i=p+i-1; if (boundary(s,i,n)) return i+n; p=i+1 } return 0 }
+BEGIN { n=split(words, want, "\037") }
+{ at=1; good=1; for (i=1; i<=n; i++) { nxt=findw(substr($0, at), want[i]); if (nxt==0) { good=0; break } at=at+nxt-1 } if (good) { found=1; exit 0 } }
+END { exit found?0:1 }"""
+
+
+def script(lab,hostname="",gear=()):
+    """Read-only bash script. It prints one line per check and changes nothing. What `gear` answers is not asked here."""
+    lab = dict(lab,checks=[c for c in lab["checks"] if not _elsewhere(c,gear)])
     # The subshell keeps `exit` from closing the terminal where the learner pastes this.
     lines = ["# Study Lab · "+lab["id"]+" · read-only checks","("]
+    if any(c["type"]=="program" for c in lab["checks"]):
+        lines[0] += ". It also runs your program, as you, without network and only inside the exercise folder"
     if hostname:
         lines.append(f'if [ "$(hostname)" != {shlex.quote(hostname)} ]; then echo "{MARK} wrong-host"; exit 9; fi')
     lines.append(f'echo "{MARK} lab {lab["id"]}"')
-    if any(not c["path"].startswith("/") for c in lab["checks"] if "path" in c):
+    if any(not c["path"].startswith("/") for c in lab["checks"] if "path" in c) or any(c.get("dir") for c in lab["checks"]):
         # Without the exercise folder nothing can be verified, which is not a failure.
         lines.append(f'cd "${{STUDY_LAB_DIR:-$HOME/study-lab}}" 2>/dev/null || {{ echo "{MARK} no-folder"; exit 8; }}')
     if any("path" in c for c in lab["checks"]):
         lines.append(LOOK)
+    if any(c["type"]=="program" or c["type"] in ("look","query") and _on_linux(c) for c in lab["checks"]):
+        lines.append(platforms.SHELL)
+    if any(c["type"]=="program" or c.get("on") in ("git","tofu") for c in lab["checks"]):
+        lines.append(STUDENT)
     for c in lab["checks"]:
-        lines.append(f'rc=3; seen=; {_probe(c)}; printf \'{MARK} %s %s %s\\n\' {c["id"]} "$rc" '
-                     '"$(printf %s "$seen" | tr -c \'[:alnum:].:*/_-\' \' \' | cut -c1-60)"')
+        if c["type"] in ("look","query") and not _on_linux(c):
+            continue
+        if c["type"]=="program":
+            lines += ["rc=3; seen=",_program_probe(c,any(s["type"]=="file" for s in lab.get("setup") or [])),_mark(c["id"])]
+        elif c["type"] in ("look","query"):
+            lines += ["rc=3; seen=",_gear_probe(c),_mark(c["id"])]
+        else:
+            lines.append(f'rc=3; seen=; {_probe(c)}; {_mark(c["id"])}')
     lines += [f'echo "{MARK} end"',")"]
     return "\n".join(lines)+"\n"
+
+
+def orders(lab):
+    """Read-only orders to type when that equipment is not connected. No secrets."""
+    out = []
+    for c in lab["checks"]:
+        if c["type"]=="look":
+            row = dict(id=c["id"],on=c["on"],command=c["command"])
+            if c.get("dir"):
+                row["dir"] = c["dir"]
+            out.append(row)
+        elif c["type"]=="query":
+            row = dict(id=c["id"],on=c["on"],command=c["sql"])
+            if c.get("database"):
+                row["database"] = c["database"]
+            out.append(row)
+    return out
 
 
 # A preparation may only touch the exercise folder and what an earlier preparation made. Whatever
@@ -465,7 +886,7 @@ GUARD = '''if [ "$(id -u)" = 0 ]; then made=/var/lib/study-lab/made; else made=$
 mkdir -p -- "$(dirname -- "$made")" && touch -- "$made" || exit 8
 ours() {
   p=$(readlink -m -- "$(dirname -- "$1")")/$(basename -- "$1")
-  case "$p" in "$here"/*) return 0;; /srv/?*|/opt/?*|/var/www/?*|/tmp/?*) ;; *) why=outside; return 1;; esac
+  case "$p" in */.study-lab-*) why=outside; return 1;; "$here"/*) return 0;; /srv/?*|/opt/?*|/var/www/?*|/tmp/?*) ;; *) why=outside; return 1;; esac
   q=$p
   while [ "$q" != / ]; do ! grep -qxF -- "$q" "$made" || return 0; q=$(dirname -- "$q"); done
   if [ -e "$p" ] || [ -L "$p" ]; then why=taken; return 1; fi
@@ -484,6 +905,8 @@ PREPARE_LIMIT = 600
 def _action(x):
     q = shlex.quote
     kind = x["type"]
+    if kind=="table":
+        return platforms.shell_table(x["on"],platforms.table(x["on"],x["name"],x["columns"],x["rows"]))
     if "path" in x:
         path = q(x["path"] if x["path"].startswith("/") else "./"+x["path"])
         chmod = f' && chmod {x["mode"]} {path}' if "mode" in x else ""
@@ -493,7 +916,7 @@ def _action(x):
         return f"{there}{{ ours {path} && mkdir -p -- {path} && [ ! -L {path} ]{chmod}; }}"
     if kind=="file":
         body = base64.b64encode(x["text"].encode()).decode()
-        return f"ours {path} && mkdir -p -- \"$(dirname -- {path})\" && rm -f -- {path} && printf %s {body} | base64 -d > {path}{chmod}"
+        return f"ours {path} && touch -- \"$(dirname -- \"$made\")/{_GIVEN}\" && mkdir -p -- \"$(dirname -- {path})\" && rm -f -- {path} && printf %s {body} | base64 -d > {path}{chmod}"
     if kind=="link":
         return f"ours {path} && mkdir -p -- \"$(dirname -- {path})\" && ln -sfn -- {q(x['target'])} {path}"
     if kind=="remove":
@@ -505,7 +928,8 @@ def _action(x):
         name = x["name"]
         # Only users made by a preparation can be removed by another one.
         return (f"getent passwd {name} >/dev/null || useradd -m -s /bin/bash -c study-lab-practice {name}" if x["state"]=="present" else
-                f'if row=$(getent passwd {name}); then case "$row" in *:study-lab-practice:*) userdel -r {name} >/dev/null 2>&1 || ! getent passwd {name} >/dev/null;; *) echo "not ours: {name}"; false;; esac; fi')
+                # Any other one stays, even with the name of the exercise: nothing proves who made it. The page says how to remove it.
+                f'if row=$(getent passwd {name}); then case "$row" in *:study-lab-practice:*) userdel -r {name} >/dev/null 2>&1 || ! getent passwd {name} >/dev/null;; *) why=taken; false;; esac; fi')
     if kind=="group":
         return f"getent group {x['name']} >/dev/null || groupadd {x['name']}"
     if kind=="package":
@@ -514,11 +938,17 @@ def _action(x):
     return f"timeout 60 systemctl {verb} -- {q(x['name'])} >/dev/null 2>&1"
 
 
-def setup_script(lab):
-    """Leaves the starting point of a lab. It stops at the first step that fails."""
+def setup_script(lab,numbers=None):
+    """Leaves the starting point of a lab. It stops at the first step that fails.
+
+    numbers are the original 1-based indexes, so a later chunk still points at the full lab.
+    """
+    chosen = list(enumerate(lab["setup"],1)) if numbers is None else [(n,lab["setup"][n-1]) for n in numbers]
     lines = ["(",f'echo "{MARK} setup {lab["id"]}"','here=${STUDY_LAB_DIR:-$HOME/study-lab}','mkdir -p -- "$here" && cd "$here" && here=$(pwd -P) || exit 8','umask 022',GUARD]
+    if any(x["type"]=="table" for _,x in chosen):
+        lines.insert(1,platforms.SHELL)
     steps = [(x["type"]=="owner" and not x["path"].startswith("/"),f'why=; {{ {_action(x)}; }} || {{ echo "{MARK} failed {n} $why"; exit 7; }}')
-             for n,x in enumerate(lab["setup"],1)]
+             for n,x in chosen]
     # Whatever root created in the exercise folder belongs to its learner, except the owners the lab asks for.
     lines += [*(x for last,x in steps if not last),'[ "$(id -u)" != 0 ] || chown -Rh --reference="$HOME" -- "$here"',
               *(x for last,x in steps if last),f'echo "{MARK} ready"',")"]
@@ -531,6 +961,133 @@ def prepared(lab,output):
         return dict(ok=True)
     m = re.search(rf"^{MARK} failed (\d{{1,2}})(?: (\w*))?$",output,re.M)
     return dict(ok=False,step=lab["setup"][int(m[1])-1] if m and 0<int(m[1])<=len(lab["setup"]) else None,taken=bool(m and m[2]=="taken"))
+
+
+# A prompt, and only a prompt. A sentence that happens to end with the order does not count.
+_PROMPTS = r"(?:PS [A-Za-z]:\\[^>]*>|(?:MariaDB )?\[[^\]\n]{1,80}\] ?[#>$]|[\w.@:~/-]{1,80}(?: ?\([^)\n]{1,40}\))? ?[#>$]|[\w.-]+=[*!]?[#>])"
+_PROMPT = re.compile(rf"(?i)^{_PROMPTS}$")
+_PROMPTED = re.compile(rf"(?i)^{_PROMPTS}")
+_WORD = re.compile(r"\w+\$|[^@:~\s]*/[^@:~\s]*[#>$]")
+_PROMPT_START = re.compile(rf"(?i)^{_PROMPTS}\s*\S?")
+# The routes a router has chosen: "C>* 10.0.0.0/24 is directly connected".
+_ROUTE = re.compile(r"^[A-Za-z]>[*\w]? ?\s*[\da-fA-F:.]+/\d")
+_TABLE_FOOT = re.compile(r"(?i)^\s*(?:\(\d+ (?:rows?|filas?)(?: affected)?\)|\d+ rows? in set\b.*|empty set\b.*|\d+ rows? selected\.?|no rows selected\.?)\s*$")
+
+
+def _prompt_line(line):
+    line = line.strip()
+    return bool(_PROMPT_START.match(line)) and not _ROUTE.match(line)
+
+
+def _slice(output,command,whole=False,table=True):
+    """Output of the last line whose prompt is followed by this order, up to the next prompt.
+
+    Empty when there is nothing and no other prompt either: the screen was cut and proves nothing.
+    whole: the end has to be there, because what is counted or missing may come after the cut.
+    """
+    want = " ".join(command.split()).rstrip("; ")
+    lines = output.splitlines()
+    hit = None
+    for i,line in enumerate(lines):
+        flat = " ".join(line.split()).rstrip("; ")
+        if not flat.endswith(want):
+            continue
+        prefix = flat[:len(flat)-len(want)].strip()
+        if prefix and (prefix in "#$>" or _PROMPT.fullmatch(prefix)):
+            hit,mine = i,prefix
+    if hit is None:
+        return None
+    # A prompt of a single sign only ends at itself: that sign alone says little on another line.
+    bare = len(mine)==1
+    body,closed = [],False
+    for line in lines[hit+1:]:
+        # «precio$ 10» and «Ethernet0/1# up» look like a prompt too: they only are one if the order was typed there.
+        if bare and (line.strip()==mine or line.startswith(mine+" ")) or _prompt_line(line) and (not bare and line.strip().startswith(mine[:-1]) or not _WORD.fullmatch(_PROMPTED.match(line.strip())[0].rstrip())):
+            closed = True
+            break
+        body.append(line)
+    text = "\n".join(body)
+    if whole and not closed and not (table and any(_TABLE_FOOT.match(line) for line in body)):
+        return ""
+    return text if text.strip() else "\n" if closed else ""
+
+
+def _is_rule(line):
+    text = line.strip()
+    return bool(text) and "-" in text and re.fullmatch(r"[+\-| ]+",text)
+
+
+def _cells(line,bars=False):
+    raw = line.strip()
+    if len(raw)>=2 and raw[0]=="|" and raw[-1]=="|":
+        return [c.strip() for c in raw.strip("|").split("|")]
+    if bars and "|" in raw:
+        return [c.strip() for c in line.split("|")]
+    if "\t" in line:
+        return [c.strip() for c in line.split("\t")]
+    parts = [c for c in re.split(r" {2,}",raw) if c]
+    return parts or [raw]
+
+
+def _parse_rows(text):
+    """psql and mysql draw a header and rules. The value row is what follows the header."""
+    lines = text.splitlines()
+    foot = next((m for m in (re.match(r"\s*\(?(\d+) (?:rows?|filas?)\b",x) for x in lines if _TABLE_FOOT.match(x)) if m),None)
+    rows = _table_rows(lines)
+    # Fewer or more than the foot says: part of the screen is missing.
+    return None if foot and int(foot[1])!=len(rows) else rows
+
+
+def _table_rows(lines):
+    if any(_is_rule(line) for line in lines):
+        pending,data,passed = [],[],False
+        # Between bars, the header ends at the second rule. Without rows there is nothing after it.
+        if sum(1 for x in lines if _is_rule(x))>1 and _is_rule(next((x for x in lines if x.strip()),"")):
+            lines = lines[next(n for n,x in enumerate(lines) if _is_rule(x))+1:]
+        for line in lines:
+            if _is_rule(line) or _TABLE_FOOT.match(line):
+                said = re.match(r"\s*\((\d+) ",line)
+                # An empty value is a line without anything. The foot says how many rows there were.
+                while pending and not pending[-1].strip() and not (said and int(said[1])==len(pending)):
+                    pending.pop()
+                if passed and pending:
+                    data = pending
+                passed,pending = True,[]
+                continue
+            if passed:
+                pending.append(line)
+        pending = [x for x in pending if x.strip()]
+        if pending:
+            data = pending
+        # psql draws no bars at the edges.
+        bars = any(_is_rule(line) and "+" in line for line in lines)
+        return [_cells(line,bars) for line in data]
+    return [_cells(line) for line in lines if line.strip() and not _TABLE_FOOT.match(line)]
+
+
+def _from_gear(check,text):
+    if check["type"]=="look":
+        return platforms.judge(check,text)
+    return platforms.compare(check,_parse_rows(text))
+
+
+def _transcript(found,output,lab,only_missing):
+    hit = False
+    order = lambda c:" ".join((c.get("command") or c.get("sql") or "").split()).rstrip("; ")
+    asked = {}
+    for c in lab["checks"]:
+        if c["type"] in ("look","query"):
+            asked.setdefault(order(c),set()).add((c["on"],c.get("dir",""),c.get("database","")))
+    for c in lab["checks"]:
+        if c["type"] not in ("look","query") or (only_missing and c["id"] in found):
+            continue
+        piece = _slice(output,c.get("command") or c.get("sql"),"absent" in c or "rows" in c,c["type"]=="query")
+        if piece is None:
+            continue
+        # The same order in two places: the screen does not say which one answered.
+        found[c["id"]] = ("3","two-places") if len(asked[order(c)])>1 else _from_gear(c,piece) if piece else ("3","no-answer")
+        hit = True
+    return hit
 
 
 def grade(lab,output):
@@ -555,13 +1112,19 @@ def grade(lab,output):
                 block[m[1]] = (m[2],(m[3] or "").strip()[:60])
     if elsewhere:
         raise ValueError("Unexpected host")
+    # On a new machine the exercise folder may not exist yet, and nothing could be looked at.
+    empty = "no-folder" if found=={} and MARK+" no-folder" in (x.strip() for x in output.splitlines()) else "not-run"
     if found is None:
-        raise ValueError("Output belongs to another lab")
+        found = {}
+        if not _transcript(found,output,lab,False):
+            raise ValueError("Output belongs to another lab")
+    else:
+        _transcript(found,output,lab,True)
     steps = []
     for c in lab["checks"]:
-        rc,seen = found.get(c["id"],("3","not-run"))
+        rc,seen = found.get(c["id"],("3",empty))
         state = {"0":"pass","1":"fail","3":"unverified"}[rc]
-        steps.append(dict(id=c["id"],label=c["label"],state=state,seen=seen,hint=c["hint"] if state=="fail" else ""))
+        steps.append(dict(id=c["id"],label=c["label"],state=state,seen=seen,hint=c["hint"] if state=="fail" or seen=="no-answer" else ""))
     states = {s["state"] for s in steps}
     result = "failed" if "fail" in states else "passed" if states=={"pass"} else "incomplete"
     return dict(result=result,steps=steps)
@@ -569,47 +1132,166 @@ def grade(lab,output):
 
 def limit(lab):
     # A container check may wait three times 10 s. The page itself gives up after 240 s.
-    return min(220,30+35*len(lab["checks"]))
+    # The first build of a Go program may take more than a minute.
+    return min(220,30+35*len(lab["checks"])+90*any(c.get("lang")=="go" for c in lab["checks"]))
+
+
+def _gear_ready(config):
+    caps = config.get("caps") or []
+    return bool(config.get("devices")) or any(c in platforms.PLATFORMS for c in caps)
 
 
 def _usable(lab,config):
-    if not config["configured"] or config["mode"]=="theory":
+    if (not config["configured"] or config["mode"]=="theory") and not _gear_ready(config):
         raise ValueError("Target not configured")
     if availability(lab,config)["state"]!="ready":
         raise ValueError("Missing capabilities")
 
 
-def prepare(lab,config,remote):
-    """`remote(script, timeout, root)` runs one of our scripts on the connected machine."""
-    _usable(lab,config)
-    if config["mode"]!="machine" or not lab["setup"]:
-        raise ValueError("Nothing to prepare")
-    return prepared(lab,remote(setup_script(lab),PREPARE_LIMIT,"root" in config["caps"]))
+def _linux_setup(step,gear):
+    if step["type"]!="table":
+        return True
+    if gear.get(step["on"]):
+        return False
+    return step["on"] in platforms.LOCAL
 
 
-def execute(lab,config,run=subprocess.run,remote=None):
-    """Direct run on a dedicated target. The caller checks authorisation and confirmation."""
-    _usable(lab,config)
+def _run_script(lab,config,run,remote,gear=()):
+    """The Linux half of a check. Empty when there is no machine to ask."""
+    # Connected equipment does not vouch for a machine nobody has set up.
+    if not config["configured"]:
+        return ""
     if config["mode"]=="machine":
-        output = remote(script(lab),limit(lab),"root" in config["caps"])[:MAX_OUTPUT]
-        return grade(lab,output if f"{MARK} lab {lab['id']}" in output else f"{MARK} lab {lab['id']}\n")
+        if remote is None:
+            return ""
+        output = remote(script(lab,"",gear),limit(lab),"root" in config.get("caps",[]))
+        output = output if isinstance(output,str) else ""
+        if f"{MARK} lab {lab['id']}" not in output and f"{MARK} wrong-host" not in output:
+            output = f"{MARK} lab {lab['id']}\n"
+        return output[:MAX_OUTPUT]
     if config["mode"]=="container":
         argv = ["docker","--context",config["context"],"exec","-i",config["container"],"bash","-s"]
-        body = script(lab)
-    else:
+        body = script(lab,"",gear)
+    elif config["mode"] in ("ssh","vm"):
         argv = ["ssh","-oBatchMode=yes","-oStrictHostKeyChecking=yes","-oForwardAgent=no",
                 "-oClearAllForwardings=yes","-oConnectTimeout=8",config["guest"],"bash -s"]
-        body = script(lab,config["hostname"])
+        body = script(lab,config["hostname"],gear)
+    else:
+        return ""
     try:
         done = run(argv,input=body,capture_output=True,text=True,timeout=limit(lab))
         output = done.stdout[:MAX_OUTPUT]
     except subprocess.TimeoutExpired as e:
-        # What was checked before the limit still counts. The rest stays unverified.
         output = e.stdout or ""
         output = (output if isinstance(output,str) else output.decode(errors="replace"))[:MAX_OUTPUT]
     except (OSError,UnicodeError):
         output = ""
     if f"{MARK} lab {lab['id']}" not in output and f"{MARK} wrong-host" not in output:
-        # Unreachable target: nothing was verified, so nothing failed.
         output = f"{MARK} lab {lab['id']}\n"
-    return grade(lab,output)
+    return output
+
+
+def _device_answer(folder,gear,check):
+    target = (gear or {}).get(check["on"])
+    if not target or not folder or platforms.REACH[check["on"]]=="tool":
+        return None
+    try:
+        if check["type"]=="look":
+            return platforms.judge(check,devices.look(folder,target,check["command"]))
+        return platforms.compare(check,devices.query(folder,target,check["sql"],check.get("database","")))
+    except MachineError as error:
+        if str(error)=="driver":
+            raise
+        return "3","no-answer"
+
+
+def prepare(lab,config,remote,gear=None,folder=None):
+    """`remote(script, timeout, root)` runs one of our scripts on the connected machine."""
+    gear = gear or {}
+    # The equipment this course chose is not here: its tables are not made anywhere else instead.
+    lost = next((x for x in lab["setup"] if x["type"]=="table" and x["on"] in (config.get("devices") or {}) and not gear.get(x["on"])),None)
+    if lost:
+        return dict(ok=False,unverified=True,step=lost)
+    if not any(x["type"]=="table" for x in lab["setup"]):
+        _usable(lab,config)
+        if config["mode"]!="machine" or not config["configured"] or not lab["setup"]:
+            raise ValueError("Nothing to prepare")
+        return prepared(lab,remote(setup_script(lab),PREPARE_LIMIT,"root" in config["caps"]))
+    _usable(lab,config)
+    linuxish = [x for x in lab["setup"] if _linux_setup(x,gear)]
+    # Before the first step: half a preparation is worse than none.
+    if linuxish and (config["mode"]!="machine" or not config["configured"]):
+        raise ValueError("Nothing to prepare")
+    steps,nums = list(enumerate(lab["setup"],1)),[]
+    # Other equipment does not depend on this machine. Its own steps go together: owners are set once, at the end.
+    for n,step in steps:
+        if step["type"]=="table" and gear.get(step["on"]):
+            try:
+                devices.fill(folder,gear[step["on"]],platforms.table(step["on"],step["name"],step["columns"],step["rows"]))
+            except MachineError as error:
+                if str(error)=="driver":
+                    raise
+                return dict(ok=False,unverified=True,step=step)
+        elif _linux_setup(step,gear):
+            nums.append(n)
+        else:
+            return dict(ok=False,unverified=True,step=step)
+    return prepared(lab,remote(setup_script(lab,nums),PREPARE_LIMIT,"root" in config["caps"])) if nums else dict(ok=True)
+
+
+def execute(lab,config,run=subprocess.run,remote=None,gear=None,folder=None):
+    """Direct run on a dedicated target. The caller checks authorisation and confirmation."""
+    if not any(c["type"] in ("look","query") for c in lab["checks"]):
+        _usable(lab,config)
+        if not config["configured"] or config["mode"]=="theory":
+            raise ValueError("Target not configured")
+        if config["mode"]=="machine":
+            output = remote(script(lab),limit(lab),"root" in config["caps"])[:MAX_OUTPUT]
+            return grade(lab,output if f"{MARK} lab {lab['id']}" in output else f"{MARK} lab {lab['id']}\n")
+        if config["mode"]=="container":
+            argv = ["docker","--context",config["context"],"exec","-i",config["container"],"bash","-s"]
+            body = script(lab)
+        else:
+            argv = ["ssh","-oBatchMode=yes","-oStrictHostKeyChecking=yes","-oForwardAgent=no",
+                    "-oClearAllForwardings=yes","-oConnectTimeout=8",config["guest"],"bash -s"]
+            body = script(lab,config["hostname"])
+        try:
+            done = run(argv,input=body,capture_output=True,text=True,timeout=limit(lab))
+            output = done.stdout[:MAX_OUTPUT]
+        except subprocess.TimeoutExpired as e:
+            # What was checked before the limit still counts. The rest stays unverified.
+            output = e.stdout or ""
+            output = (output if isinstance(output,str) else output.decode(errors="replace"))[:MAX_OUTPUT]
+        except (OSError,UnicodeError):
+            output = ""
+        if f"{MARK} lab {lab['id']}" not in output and f"{MARK} wrong-host" not in output:
+            # Unreachable target: nothing was verified, so nothing failed.
+            output = f"{MARK} lab {lab['id']}\n"
+        return grade(lab,output)
+    _usable(lab,config)
+    gear = gear or {}
+    linux = ""
+    # The equipment this course chose is not here: this machine does not answer for it.
+    lost = {c["id"] for c in lab["checks"] if c["type"] in ("look","query") and platforms.REACH[c["on"]]!="tool" and c["on"] in (config.get("devices") or {}) and c["on"] not in gear}
+    if any(_on_linux(c) and not _elsewhere(c,gear) and c["id"] not in lost for c in lab["checks"]):
+        linux = _run_script(dict(lab,checks=[c for c in lab["checks"] if c["id"] not in lost]),config,run,remote,gear)
+        if f"{MARK} wrong-host" in linux:
+            grade(lab,linux)
+    marks = {}
+    if linux:
+        try:
+            graded = grade(lab,linux)
+        except ValueError as error:
+            if str(error)=="Unexpected host":
+                raise
+            graded = None
+        if graded:
+            code = {"pass":"0","fail":"1","unverified":"3"}
+            marks = {s["id"]:(code[s["state"]],s["seen"]) for s in graded["steps"]}
+    lines = [f"{MARK} lab {lab['id']}"]
+    for c in lab["checks"]:
+        answered = _device_answer(folder,gear,c) if _elsewhere(c,gear) else None
+        rc,seen = ("3","no-answer") if c["id"] in lost else answered if answered else marks.get(c["id"],("3","not-run"))
+        lines.append(f"{MARK} {c['id']} {rc}"+(f" {seen}" if seen else " "))
+    lines.append(f"{MARK} end")
+    return grade(lab,"\n".join(lines)+"\n")

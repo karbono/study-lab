@@ -1,0 +1,843 @@
+{
+ "title": "SQL y PostgreSQL",
+ "lang": "es",
+ "sources": {
+  "notes": {
+   "title": "Apuntes de SQL",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "Tablas y filas",
+  "Filtrar con WHERE",
+  "Orden y límite",
+  "Sumas y cuentas",
+  "Unir dos tablas",
+  "Filas que sobran",
+  "El valor nulo",
+  "Datos mal medidos",
+  "Informe de clientes"
+ ],
+ "labs": [
+  {
+   "id": "fila-nueva",
+   "unit": "Tablas y filas",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "La venta de nora",
+   "statement": "study_lab.ventas ya tiene ventas de ana y de luis. Añade la de nora: día 2026-03-04, 9 euros. No crees otra tabla. Un segundo INSERT duplicaría la fila y la comprobación, que espera un solo 9, fallaría.",
+   "tasks": [
+    "INSERT en study_lab.ventas con las tres columnas.",
+    "Conéctate con sudo -u postgres psql -d postgres."
+   ],
+   "hints": [
+    "La fecha va entre comillas simples, año-mes-día."
+   ],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "ventas",
+     "columns": [
+      [
+       "dia",
+       "date"
+      ],
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": [
+      [
+       "2026-03-01",
+       "ana",
+       12
+      ],
+      [
+       "2026-03-01",
+       "luis",
+       8
+      ],
+      [
+       "2026-03-02",
+       "ana",
+       18
+      ]
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "id": "euros",
+     "type": "query",
+     "label": "nora tiene 9 euros",
+     "hint": "Filtra por el cliente nora.",
+     "on": "postgresql",
+     "sql": "select euros from study_lab.ventas where cliente = 'nora'",
+     "value": "9"
+    }
+   ],
+   "solution": "sudo -u postgres psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'\ninsert into study_lab.ventas (dia, cliente, euros)\nvalues ('2026-03-04', 'nora', 9);\nSQL\n"
+  },
+  {
+   "id": "filtro",
+   "unit": "Filtrar con WHERE",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 20,
+   "title": "Ventas por encima de diez",
+   "statement": "Copia a study_lab.altas, que está vacía, las ventas cuyo importe es mayor que 10. El 10 no entraría, y nora con 9 tampoco. Tienen que quedar dos filas. La del día 2026-03-02 es de ana. Eva vende por 10 y queda fuera.",
+   "tasks": [
+    "INSERT ... SELECT con where euros > 10.",
+    "Si repites el ejercicio, vacía altas antes. Si no, el conteo suma restos."
+   ],
+   "hints": [
+    "Filtrar en pantalla no llena la tabla de destino."
+   ],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "ventas",
+     "columns": [
+      [
+       "dia",
+       "date"
+      ],
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": [
+      [
+       "2026-03-01",
+       "ana",
+       12
+      ],
+      [
+       "2026-03-01",
+       "luis",
+       8
+      ],
+      [
+       "2026-03-02",
+       "ana",
+       18
+      ],
+      [
+       "2026-03-04",
+       "nora",
+       9
+      ],
+      [
+       "2026-03-05",
+       "eva",
+       10
+      ]
+     ]
+    },
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "altas",
+     "columns": [
+      [
+       "dia",
+       "date"
+      ],
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": []
+    }
+   ],
+   "checks": [
+    {
+     "id": "cuantos",
+     "type": "query",
+     "label": "Hay dos ventas copiadas",
+     "hint": "Mayor que 10, no mayor o igual.",
+     "on": "postgresql",
+     "sql": "select count(*) from study_lab.altas",
+     "value": "2"
+    },
+    {
+     "id": "dia",
+     "type": "query",
+     "label": "La venta del 2 de marzo pertenece a ana",
+     "hint": "Comprueba que conservas la fecha y el cliente de la misma fila.",
+     "on": "postgresql",
+     "sql": "select cliente from study_lab.altas where dia = '2026-03-02'",
+     "value": "ana"
+    }
+   ],
+   "solution": "sudo -u postgres psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'\ninsert into study_lab.altas (dia, cliente, euros)\nselect dia, cliente, euros\nfrom study_lab.ventas\nwhere euros > 10;\nSQL\n"
+  },
+  {
+   "id": "primero",
+   "unit": "Orden y límite",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 20,
+   "title": "La venta mayor",
+   "statement": "Guarda en study_lab.primero, vacía, la venta de mayor importe: el cliente y los euros. Ordena por euros de mayor a menor y, si empatan, por el cliente. Corta con LIMIT 1. En estos datos el máximo es único: ana con 18.",
+   "tasks": [
+    "ORDER BY euros desc, cliente asc LIMIT 1.",
+    "No copies el día. La tabla destino no lo tiene."
+   ],
+   "hints": [
+    "LIMIT sin ORDER BY corta una fila cualquiera."
+   ],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "ventas",
+     "columns": [
+      [
+       "dia",
+       "date"
+      ],
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": [
+      [
+       "2026-03-01",
+       "ana",
+       12
+      ],
+      [
+       "2026-03-01",
+       "luis",
+       8
+      ],
+      [
+       "2026-03-02",
+       "ana",
+       18
+      ],
+      [
+       "2026-03-04",
+       "nora",
+       9
+      ]
+     ]
+    },
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "primero",
+     "columns": [
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": []
+    }
+   ],
+   "checks": [
+    {
+     "id": "euros",
+     "type": "query",
+     "label": "El importe guardado es 18",
+     "hint": "Ordena el importe de mayor a menor.",
+     "on": "postgresql",
+     "sql": "select euros from study_lab.primero",
+     "value": "18"
+    },
+    {
+     "id": "cliente",
+     "type": "query",
+     "label": "El cliente es ana",
+     "hint": "Comprueba que el cliente procede de la misma fila que el importe máximo.",
+     "on": "postgresql",
+     "sql": "select cliente from study_lab.primero",
+     "value": "ana"
+    }
+   ],
+   "solution": "sudo -u postgres psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'\ninsert into study_lab.primero (cliente, euros)\nselect cliente, euros\nfrom study_lab.ventas\norder by euros desc, cliente asc\nlimit 1;\nSQL\n"
+  },
+  {
+   "id": "totales",
+   "unit": "Sumas y cuentas",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "Un total por cliente",
+   "statement": "Llena study_lab.totales con una fila por cliente y la suma de sus euros. ana tiene 12 y 18, así que su total es 30. Hay tres clientes. No filtres: entran todos.",
+   "tasks": [
+    "GROUP BY cliente y sum(euros).",
+    "La columna de destino se llama total."
+   ],
+   "hints": [
+    "Sin GROUP BY, PostgreSQL rechaza cliente al lado de una suma."
+   ],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "ventas",
+     "columns": [
+      [
+       "dia",
+       "date"
+      ],
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": [
+      [
+       "2026-03-01",
+       "ana",
+       12
+      ],
+      [
+       "2026-03-01",
+       "luis",
+       8
+      ],
+      [
+       "2026-03-02",
+       "ana",
+       18
+      ],
+      [
+       "2026-03-04",
+       "nora",
+       9
+      ]
+     ]
+    },
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "totales",
+     "columns": [
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "total",
+       "int"
+      ]
+     ],
+     "rows": []
+    }
+   ],
+   "checks": [
+    {
+     "id": "ana",
+     "type": "query",
+     "label": "ana suma 30",
+     "hint": "Suma las dos ventas, no te quedes con una.",
+     "on": "postgresql",
+     "sql": "select total from study_lab.totales where cliente = 'ana'",
+     "value": "30"
+    },
+    {
+     "id": "cuantos",
+     "type": "query",
+     "label": "Hay tres clientes",
+     "hint": "Una fila por cliente, no una sola suma global.",
+     "on": "postgresql",
+     "sql": "select count(*) from study_lab.totales",
+     "value": "3"
+    }
+   ],
+   "solution": "sudo -u postgres psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'\ninsert into study_lab.totales (cliente, total)\nselect cliente, sum(euros)\nfrom study_lab.ventas\ngroup by cliente;\nSQL\n"
+  },
+  {
+   "id": "cruce",
+   "unit": "Unir dos tablas",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 25,
+   "title": "Ventas por ciudad",
+   "statement": "ana y nora viven en madrid. luis vive en sevilla. ana compró 12 y 18, nora 7 y luis 8. Llena study_lab.por_ciudad con el total de cada ciudad. madrid suma 37 y sevilla suma 8. El nombre en clientes se llama nombre y en ventas se llama cliente.",
+   "tasks": [
+    "JOIN por v.cliente = c.nombre.",
+    "Agrupa por ciudad. No filtres una de las dos."
+   ],
+   "hints": [
+    "Sumar antes de unir te deja sin ciudad."
+   ],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "clientes",
+     "columns": [
+      [
+       "nombre",
+       "text"
+      ],
+      [
+       "ciudad",
+       "text"
+      ]
+     ],
+     "rows": [
+      [
+       "ana",
+       "madrid"
+      ],
+      [
+       "luis",
+       "sevilla"
+      ],
+      [
+       "nora",
+       "madrid"
+      ]
+     ]
+    },
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "ventas",
+     "columns": [
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": [
+      [
+       "ana",
+       12
+      ],
+      [
+       "ana",
+       18
+      ],
+      [
+       "luis",
+       8
+      ],
+      [
+       "nora",
+       7
+      ]
+     ]
+    },
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "por_ciudad",
+     "columns": [
+      [
+       "ciudad",
+       "text"
+      ],
+      [
+       "total",
+       "int"
+      ]
+     ],
+     "rows": []
+    }
+   ],
+   "checks": [
+    {
+     "id": "madrid",
+     "type": "query",
+     "label": "madrid suma 37",
+     "hint": "ana y nora viven las dos en madrid.",
+     "on": "postgresql",
+     "sql": "select total from study_lab.por_ciudad where ciudad = 'madrid'",
+     "value": "37"
+    },
+    {
+     "id": "sevilla",
+     "type": "query",
+     "label": "sevilla suma 8",
+     "hint": "No filtres la ciudad.",
+     "on": "postgresql",
+     "sql": "select total from study_lab.por_ciudad where ciudad = 'sevilla'",
+     "value": "8"
+    }
+   ],
+   "solution": "sudo -u postgres psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'\ninsert into study_lab.por_ciudad (ciudad, total)\nselect c.ciudad, sum(v.euros)\nfrom study_lab.clientes as c\njoin study_lab.ventas as v on v.cliente = c.nombre\ngroup by c.ciudad;\nSQL\n"
+  },
+  {
+   "id": "sobran",
+   "unit": "Filas que sobran",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 25,
+   "title": "Una gemela y un negativo",
+   "statement": "study_lab.cargos tiene dos filas idénticas de ana con 20, la de luis con 15 y una de nora con -5 que no es una venta. Borra una sola de las gemelas de ana y todas las filas con euros negativos. La suma que queda es 35 y el conteo es 2. ctid distingue las gemelas. No lo uses como clave de una aplicación.",
+   "tasks": [
+    "Un DELETE de una gemela, con LIMIT 1 dentro de la subconsulta.",
+    "Otro DELETE de los euros negativos."
+   ],
+   "hints": [
+    "Prueba el WHERE con un SELECT antes de borrar."
+   ],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "cargos",
+     "columns": [
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": [
+      [
+       "ana",
+       20
+      ],
+      [
+       "ana",
+       20
+      ],
+      [
+       "luis",
+       15
+      ],
+      [
+       "nora",
+       -5
+      ]
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "id": "suma",
+     "type": "query",
+     "label": "La suma que queda es 35",
+     "hint": "Una ana de 20 y luis de 15.",
+     "on": "postgresql",
+     "sql": "select sum(euros) from study_lab.cargos",
+     "value": "35"
+    },
+    {
+     "id": "cuantos",
+     "type": "query",
+     "label": "Quedan dos filas",
+     "hint": "No borres las dos ana.",
+     "on": "postgresql",
+     "sql": "select count(*) from study_lab.cargos",
+     "value": "2"
+    }
+   ],
+   "solution": "sudo -u postgres psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'\ndelete from study_lab.cargos\nwhere ctid = (\n  select ctid from study_lab.cargos\n  where cliente = 'ana' and euros = 20\n    and (select count(*) from study_lab.cargos where cliente = 'ana' and euros = 20) > 1\n  limit 1\n);\ndelete from study_lab.cargos where euros < 0;\nSQL\n"
+  },
+  {
+   "id": "nulos",
+   "unit": "El valor nulo",
+   "kind": "exercise",
+   "level": 3,
+   "minutes": 20,
+   "title": "El estado que no está",
+   "statement": "En study_lab.pedidos, ana está listo y luis está en duda. La duda no es un estado: deja la celda de luis en NULL. ana tiene que seguir en listo. WHERE estado = NULL no encuentra filas. La forma que sí funciona es IS NULL.",
+   "tasks": [
+    "UPDATE del estado de luis a null, con WHERE por el cliente.",
+    "No borres la fila."
+   ],
+   "hints": [
+    "La palabra 'NULL' entre comillas es un texto, no un nulo."
+   ],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "pedidos",
+     "columns": [
+      [
+       "id",
+       "int"
+      ],
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "estado",
+       "text"
+      ]
+     ],
+     "rows": [
+      [
+       1,
+       "ana",
+       "listo"
+      ],
+      [
+       2,
+       "luis",
+       "duda"
+      ]
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "id": "vacio",
+     "type": "query",
+     "label": "Hay un estado nulo",
+     "hint": "IS NULL, no un igual.",
+     "on": "postgresql",
+     "sql": "select count(*) from study_lab.pedidos where estado is null",
+     "value": "1"
+    },
+    {
+     "id": "listo",
+     "type": "query",
+     "label": "El pedido de ana sigue en estado listo",
+     "hint": "Revisa qué filas selecciona la condición antes de actualizar.",
+     "on": "postgresql",
+     "sql": "select count(*) from study_lab.pedidos where estado = 'listo'",
+     "value": "1"
+    }
+   ],
+   "solution": "sudo -u postgres psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'\nupdate study_lab.pedidos\nset estado = null\nwhere cliente = 'luis';\nSQL\n"
+  },
+  {
+   "id": "precio",
+   "unit": "Datos mal medidos",
+   "kind": "incident",
+   "level": 3,
+   "minutes": 20,
+   "title": "Céntimos en la fila 4",
+   "statement": "La fila id 4 de study_lab.precios guardó el importe en céntimos: 1800 donde tenían que ir 18 euros. ana tiene 10 y luis 12, ya en euros. Divide solo esa fila entre 100. La fila 4 queda en 18 y la suma de la tabla en 40. No lances el UPDATE dos veces: 18 pasaría a 0.",
+   "tasks": [
+    "UPDATE where id = 4, euros = euros / 100.",
+    "No dividas las otras filas."
+   ],
+   "hints": [
+    "Filtra por id, no por el importe 1800."
+   ],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "precios",
+     "columns": [
+      [
+       "id",
+       "int"
+      ],
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": [
+      [
+       1,
+       "ana",
+       10
+      ],
+      [
+       2,
+       "luis",
+       12
+      ],
+      [
+       4,
+       "nora",
+       1800
+      ]
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "id": "fila",
+     "type": "query",
+     "label": "La fila 4 vale 18",
+     "hint": "Antes de repetir la operación, comprueba en qué unidad está el precio actual.",
+     "on": "postgresql",
+     "sql": "select euros from study_lab.precios where id = 4",
+     "value": "18"
+    },
+    {
+     "id": "suma",
+     "type": "query",
+     "label": "La tabla suma 40",
+     "hint": "Comprueba si has modificado otras filas además de la que estaba en céntimos.",
+     "on": "postgresql",
+     "sql": "select sum(euros) from study_lab.precios",
+     "value": "40"
+    }
+   ],
+   "solution": "sudo -u postgres psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'\nupdate study_lab.precios\nset euros = euros / 100\nwhere id = 4;\nSQL\n"
+  },
+  {
+   "id": "informe",
+   "unit": "Informe de clientes",
+   "kind": "project",
+   "level": 3,
+   "minutes": 35,
+   "title": "Madrid por encima de veinte",
+   "statement": "Llena study_lab.informe con una fila por cliente de madrid cuyo total sea mayor que 20. ana tiene 12 y 18, vive en madrid y suma 30: entra. nora vive en madrid y suma 15: no entra. luis suma 8 y vive en sevilla: no entra. Tiene que quedar una fila, la de ana, con total 30.",
+   "tasks": [
+    "Une clientes y ventas, agrupa por nombre y ciudad.",
+    "HAVING de la ciudad madrid y de la suma mayor que 20.",
+    "Si repites el INSERT, vacía informe antes."
+   ],
+   "hints": [
+    "sum no puede ir en el WHERE. Va en el HAVING."
+   ],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "clientes",
+     "columns": [
+      [
+       "nombre",
+       "text"
+      ],
+      [
+       "ciudad",
+       "text"
+      ]
+     ],
+     "rows": [
+      [
+       "ana",
+       "madrid"
+      ],
+      [
+       "luis",
+       "sevilla"
+      ],
+      [
+       "nora",
+       "madrid"
+      ]
+     ]
+    },
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "ventas",
+     "columns": [
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "euros",
+       "int"
+      ]
+     ],
+     "rows": [
+      [
+       "ana",
+       12
+      ],
+      [
+       "ana",
+       18
+      ],
+      [
+       "luis",
+       8
+      ],
+      [
+       "nora",
+       15
+      ]
+     ]
+    },
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "informe",
+     "columns": [
+      [
+       "cliente",
+       "text"
+      ],
+      [
+       "ciudad",
+       "text"
+      ],
+      [
+       "total",
+       "int"
+      ]
+     ],
+     "rows": []
+    }
+   ],
+   "checks": [
+    {
+     "id": "total",
+     "type": "query",
+     "label": "ana tiene un total de 30",
+     "hint": "Suma sus dos ventas.",
+     "on": "postgresql",
+     "sql": "select total from study_lab.informe where cliente = 'ana'",
+     "value": "30"
+    },
+    {
+     "id": "cuantos",
+     "type": "query",
+     "label": "El informe tiene una fila",
+     "hint": "nora no llega a 20 y luis no vive en madrid.",
+     "on": "postgresql",
+     "sql": "select count(*) from study_lab.informe",
+     "value": "1"
+    }
+   ],
+   "solution": "sudo -u postgres psql -d postgres -v ON_ERROR_STOP=1 <<'SQL'\ninsert into study_lab.informe (cliente, ciudad, total)\nselect c.nombre, c.ciudad, sum(v.euros)\nfrom study_lab.clientes as c\njoin study_lab.ventas as v on v.cliente = c.nombre\ngroup by c.nombre, c.ciudad\nhaving c.ciudad = 'madrid' and sum(v.euros) > 20;\nSQL\n"
+  }
+ ]
+}

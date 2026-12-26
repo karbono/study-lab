@@ -13,12 +13,27 @@ window.studyPaint = function(color, node = document.documentElement) {
     return toward ? "#fff" : "#000";
   };
   const white = [255,255,255], ink = [17,19,24];
+  const rWhite = ratio(rgb, white), rInk = ratio(rgb, ink);
+  let fillColor = color, onCourse = "#fff";
+  if (rWhite >= 4.5) {
+    onCourse = "#fff";
+  } else if (rInk >= 4.5) {
+    onCourse = "#111318";
+  } else if (rInk >= rWhite) {
+    // Mid-luminance sliver: nudge fill slightly lighter until dark ink reaches AA (>= 4.6).
+    onCourse = "#111318";
+    fillColor = tone(ink, 255, 4.6);
+  } else {
+    onCourse = "#fff";
+    fillColor = tone(white, 0, 4.6);
+  }
   for (const [name,value] of Object.entries({
-    "--course": color, "--on-course": ratio(rgb,white) >= 4 ? "#fff" : ratio(rgb,ink) > ratio(rgb,white) ? "#111318" : "#fff",
-    "--tone-dark": tone([31,34,41],255,4.8), "--tone-light": tone([236,238,242],0,4.8),
-    "--bar-dark": tone([31,34,41],255,3), "--bar-light": tone([255,255,255],0,3),
+    "--course": fillColor, "--on-course": onCourse,
+    // Same surfaces as the tokens in style.css: the lightest panel, and the empty meter track.
+    "--tone-dark": tone([50,56,72],255,4.8), "--tone-light": tone([255,255,255],0,4.8),
+    "--bar-dark": tone([16,19,26],255,3), "--bar-light": tone([230,234,241],0,3),
   })) node.style.setProperty(name,value);
-  return color;
+  return fillColor;
 };
 window.studyStyle = function(meta, custom) {
   const style = {...{icon:"SL",short:"Study Lab",color:"#3b6fe0"},...meta?.appearance,...custom};

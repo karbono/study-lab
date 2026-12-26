@@ -840,7 +840,15 @@ def build(folder, lang="es", title="", *, use_ai=False, transcribe=False, transc
     cmd_exercises = _extract_command_exercises(raw_entries, lang)
     if cmd_exercises:
         course["exercises"] = cmd_exercises
-    if use_ai and chunks:
+    if use_ai:
+        smart(course,lang)
+    return course
+
+
+def smart(course, lang="es"):
+    """Vectors and cards made by the model, when somebody asked for them. Only what is in the course is sent."""
+    chunks,cards,warnings,es = course["chunks"],course["cards"],course["warnings"],lang=="es"
+    if chunks:
         if os.getenv("STUDY_EMBED_MODEL"):
             try:
                 for i in range(0,len(chunks),32):

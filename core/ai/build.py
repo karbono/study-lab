@@ -9,6 +9,7 @@ import engine
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))
 import labs
+import scope
 import synthesis
 import webpage
 
@@ -29,7 +30,7 @@ def enrich(course):
     return course
 
 
-def draft(root, lang=None, ai=False, transcribe=False, videos=True):
+def draft(root, lang=None, ai=False, transcribe=False, videos=True, objectives=None, *, topic="", omit=(), keep=(), updating=False, path_id="", titled="", known=""):
     settings = root / "course.json"
     if settings.is_symlink():
         raise ValueError("Invalid manifest")
@@ -48,9 +49,11 @@ def draft(root, lang=None, ai=False, transcribe=False, videos=True):
     # Pages of a manual, as whoever brought them declared. A title of its own does not make a note a manual.
     declared = data.get("sources") if isinstance(data.get("sources"),dict) else {}
     manuals = {k for k,v in declared.items() if isinstance(v,dict) and (v.get("licence") or v.get("kind")=="official")}
-    course = engine.build(root,resolved_lang,title,use_ai=ai,transcribe=transcribe,
+    course = engine.build(root,resolved_lang,title,transcribe=transcribe,
                           transcribe_lang=explicit_lang,videos=videos,manuals=manuals)
     course["lab"] = lab
+    if objectives and "objectives" not in data:
+        data = dict(data, objectives=list(objectives))
     if "exercises" in data:
         if not isinstance(data["exercises"],list) or not all(isinstance(e,dict) and
                 all(isinstance(e.get(k),str) for k in ("title","task","answer")) for e in data["exercises"]):
@@ -60,7 +63,32 @@ def draft(root, lang=None, ai=False, transcribe=False, videos=True):
         if not isinstance(data["objectives"],list) or not all(isinstance(x,str) for x in data["objectives"]):
             raise ValueError("Invalid objectives")
         course["objectives"] = data["objectives"]
+    # The folder name is not a topic, and neither are headings the draft itself invented.
+    manifest_title = data.get("title") if isinstance(data.get("title"),str) else ""
+    named = str(topic or "").strip()
+    asked = named or manifest_title or str(titled or "")
+    lessons = syllabus([scope.file_of(o[1]) for o in course["origins"]])
+    tops = {f.split("/")[0]+"/" for f in lessons}
+    # Three or more numbered folders at the top are the lessons themselves, not several courses.
+    whole = any(_LESSON.match(t) for t in tops)
+    course["numbered"] = dict.fromkeys(tops,True)
+    report = scope.judge(scope.sources_of(course,whole),asked,hint=" ".join([*(objectives or ()),*([manifest_title] if named else [])]),
+                         known=known,loose=not named and not objectives and not known,path_id=path_id or "",omit=omit or (),keep=keep or (),
+                         updating=bool(updating),lang=resolved_lang,ai=bool(ai))
+    course.pop("numbered")
+    waiting = report["pending"]
+    if ai and waiting:
+        # Nothing is sent to a model until the learner has said what belongs to the course.
+        raise ValueError("Confirm the material first")
+    scope.apply(course,report)
+    course["owners"] = scope.owners(course,waiting)
+    if ai:
+        engine.smart(course,resolved_lang)
     course["synthesis"] = sources(course,data)
+    remembered = synthesis.clean_scope(scope.remember(report))
+    course["synthesis"].setdefault("decisions",{})
+    course["synthesis"]["decisions"]["scope"] = remembered
+    course["scope"] = remembered
     return enrich(course)
 
 
@@ -253,14 +281,22 @@ if __name__=="__main__":
     cli.add_argument("--lang","--language",choices=LANG,default=None)
     cli.add_argument("--ai",action="store_true")
     cli.add_argument("--transcribe",action="store_true")
+    cli.add_argument("--keep",action="append",default=[],metavar="NAME",help="doubtful material that does belong")
+    cli.add_argument("--omit",action="append",default=[],metavar="NAME",help="material to leave out")
     args = cli.parse_args()
     if not ID.fullmatch(args.id):
         cli.error("Use a lowercase course ID")
     output = Path("drafts")/(args.id+".json")
     if output.exists():
         cli.error("Choose a new draft ID")
-    result = draft(args.folder,args.lang,args.ai,args.transcribe)
-    result.pop("skipped")
+    told = dict(omit=args.omit,keep=args.keep)
+    result = draft(args.folder,args.lang,False,args.transcribe,**told)
+    if result["scope"]["pending"]:
+        cli.error("Does this belong to the course? Repeat with --keep or --omit for each one: "+", ".join(result["scope"]["pending"]))
+    if args.ai:
+        result = draft(args.folder,args.lang,True,args.transcribe,**told)
+    for key in ("skipped","scope","owners"):
+        result.pop(key)
     result.pop("synthesis")  # This CLI feeds engine.py publish. The web flow keeps the merge.
     engine._write(result,output)
     print(output,len(result["chunks"]),"chunks")

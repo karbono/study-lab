@@ -1,0 +1,600 @@
+{
+ "title": "Prometheus, Grafana y Loki",
+ "lang": "es",
+ "sources": {
+  "notes": {
+   "title": "Apuntes de monitorización",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "Qué scrapea Prometheus",
+  "Una consulta PromQL",
+  "Reglas de alerta",
+  "Alertmanager agrupa",
+  "Un panel de Grafana",
+  "Loki y las etiquetas",
+  "Una alerta al revés",
+  "Registros sin etiqueta",
+  "El puesto de guardia"
+ ],
+ "labs": [
+  {
+   "id": "scrape",
+   "unit": "Qué scrapea Prometheus",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "El trabajo academia",
+   "statement": "Escribe ~/study-lab/vigilancia/prometheus.yml con un trabajo llamado academia que scrapea 127.0.0.1:9100 cada 30 segundos. Este ejercicio corrige el fichero. Si Prometheus está instalado, su página de targets enseña el trabajo. Si no lo está, no se simula un scrape.",
+   "tasks": [
+    "job_name: \"academia\" y el destino 127.0.0.1:9100.",
+    "9090 es Prometheus, no el exportador."
+   ],
+   "hints": [
+    "La indentación de targets va dentro del trabajo."
+   ],
+   "checks": [
+    {
+     "id": "trabajo",
+     "type": "contains",
+     "label": "El trabajo se llama academia",
+     "hint": "El nombre exacto, en minúsculas.",
+     "path": "vigilancia/prometheus.yml",
+     "text": "job_name: \"academia\""
+    },
+    {
+     "id": "destino",
+     "type": "contains",
+     "label": "El destino es el exportador local",
+     "hint": "Comprueba el puerto del exportador y la dirección de bucle local.",
+     "path": "vigilancia/prometheus.yml",
+     "text": "127.0.0.1:9100"
+    },
+    {
+     "type": "contains",
+     "id": "interval",
+     "path": "vigilancia/prometheus.yml",
+     "text": "scrape_interval: 30s",
+     "label": "Prometheus consulta el destino cada 30 segundos",
+     "hint": "Revisa la unidad de tiempo del intervalo de recogida."
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/vigilancia\ncat > ~/study-lab/vigilancia/prometheus.yml << 'EOF'\nglobal:\n  scrape_interval: 30s\nscrape_configs:\n  - job_name: \"academia\"\n    static_configs:\n      - targets: [\"127.0.0.1:9100\"]\nEOF\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "vigilancia/prometheus.yml"
+    }
+   ]
+  },
+  {
+   "id": "consulta",
+   "unit": "Una consulta PromQL",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "Destinos caídos",
+   "statement": "Deja en ~/study-lab/vigilancia/promql.txt una sola línea: up{job=\"academia\"} == 0. Selecciona los destinos caídos de ese trabajo. == 1 sería la consulta contraria. Sin un Prometheus que scrapee, no hay un número que enseñar: se corrige la línea.",
+   "tasks": [
+    "Comillas dobles en el valor de la etiqueta."
+   ],
+   "hints": [
+    "Se compara la línea exacta del enunciado. Revisa las comillas y los espacios a ambos lados de ==."
+   ],
+   "checks": [
+    {
+     "id": "linea",
+     "type": "contains",
+     "label": "La consulta selecciona up igual a 0",
+     "hint": "Se compara la línea exacta del enunciado. Revisa las comillas y los espacios a ambos lados de ==.",
+     "path": "vigilancia/promql.txt",
+     "text": "up{job=\"academia\"} == 0"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/vigilancia\ncat > ~/study-lab/vigilancia/promql.txt << 'EOF'\nup{job=\"academia\"} == 0\nEOF\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "vigilancia/promql.txt"
+    }
+   ]
+  },
+  {
+   "id": "regla",
+   "unit": "Reglas de alerta",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "AcademiaCaida",
+   "statement": "Escribe ~/study-lab/vigilancia/reglas.yml con el grupo academia y la alerta AcademiaCaida. La expresión es up{job=\"academia\"} == 0, espera for: 2m y lleva la etiqueta equipo: guardia. El nombre no lleva espacios ni acentos.",
+   "tasks": [
+    "alert: AcademiaCaida bajo rules.",
+    "La expresión es la de los destinos caídos."
+   ],
+   "hints": [
+    "for: 2m evita disparar al primer scrape fallido."
+   ],
+   "checks": [
+    {
+     "id": "nombre",
+     "type": "contains",
+     "label": "La alerta se llama AcademiaCaida",
+     "hint": "Sin espacio y sin acento.",
+     "path": "vigilancia/reglas.yml",
+     "text": "alert: AcademiaCaida"
+    },
+    {
+     "id": "expr",
+     "type": "contains",
+     "label": "La expresión mira los caídos",
+     "hint": "Revisa qué valor toma la métrica cuando falla la recogida.",
+     "path": "vigilancia/reglas.yml",
+     "text": "up{job=\"academia\"} == 0"
+    },
+    {
+     "id": "delay",
+     "label": "La alerta espera dos minutos",
+     "hint": "Revisa el valor y la unidad del campo for.",
+     "type": "contains",
+     "path": "vigilancia/reglas.yml",
+     "text": "for: 2m"
+    },
+    {
+     "id": "team",
+     "label": "La alerta identifica al equipo de guardia",
+     "hint": "Revisa la etiqueta equipo en labels.",
+     "type": "contains",
+     "path": "vigilancia/reglas.yml",
+     "text": "equipo: guardia"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/vigilancia\ncat > ~/study-lab/vigilancia/reglas.yml << 'EOF'\ngroups:\n  - name: academia\n    rules:\n      - alert: AcademiaCaida\n        expr: up{job=\"academia\"} == 0\n        for: 2m\n        labels:\n          equipo: guardia\nEOF\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "vigilancia/reglas.yml"
+    }
+   ]
+  },
+  {
+   "id": "rutas",
+   "unit": "Alertmanager agrupa",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "El receptor guardia",
+   "statement": "Escribe ~/study-lab/vigilancia/alertmanager.yml. La ruta entrega a receiver: guardia, agrupa por alertname y espera group_wait: 30s. El receptor se llama igual. No pongas un correo ni una URL con clave: este ejercicio no tiene credenciales.",
+   "tasks": [
+    "receiver y name coinciden: guardia.",
+    "group_wait lleva la unidad 30s."
+   ],
+   "hints": [
+    "Un nombre distinto en la lista de receptores no carga."
+   ],
+   "checks": [
+    {
+     "id": "receptor",
+     "type": "contains",
+     "label": "La ruta entrega a guardia",
+     "hint": "El mismo nombre en receivers.",
+     "path": "vigilancia/alertmanager.yml",
+     "text": "receiver: guardia"
+    },
+    {
+     "id": "espera",
+     "type": "contains",
+     "label": "La espera del grupo es 30s",
+     "hint": "30s, con la unidad.",
+     "path": "vigilancia/alertmanager.yml",
+     "text": "group_wait: 30s"
+    },
+    {
+     "type": "contains",
+     "id": "name",
+     "path": "vigilancia/alertmanager.yml",
+     "text": "- name: guardia",
+     "label": "El receptor guardia está definido",
+     "hint": "Comprueba que la ruta menciona un receptor de la lista."
+    },
+    {
+     "id": "group",
+     "label": "La ruta define cómo agrupar las alertas",
+     "hint": "Revisa el campo group_by dentro de route.",
+     "type": "contains",
+     "path": "vigilancia/alertmanager.yml",
+     "text": "group_by:"
+    },
+    {
+     "id": "key",
+     "label": "Las alertas se agrupan por nombre",
+     "hint": "Revisa la lista de etiquetas de agrupación.",
+     "type": "contains",
+     "path": "vigilancia/alertmanager.yml",
+     "text": "alertname"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/vigilancia\ncat > ~/study-lab/vigilancia/alertmanager.yml << 'EOF'\nroute:\n  receiver: guardia\n  group_by: [\"alertname\"]\n  group_wait: 30s\nreceivers:\n  - name: guardia\nEOF\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "vigilancia/alertmanager.yml"
+    }
+   ]
+  },
+  {
+   "id": "panel",
+   "unit": "Un panel de Grafana",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "panel-academia",
+   "statement": "Escribe ~/study-lab/vigilancia/panel.json con el título panel-academia y la expresión up del trabajo academia. El panel enseña la serie. No le pongas == 0: eso es la alerta. Las comillas de PromQL, dentro del JSON, se escapan. La comprobación lee el fichero, no un tablero de una versión concreta.",
+   "tasks": [
+    "El título literal es \"title\": \"panel-academia\".",
+    "La expresión no compara con cero.",
+    "En panel.json usa la expresión up{job=\"academia\"} sin comparación."
+   ],
+   "hints": [
+    "Traducir el título hace fallar la búsqueda."
+   ],
+   "checks": [
+    {
+     "id": "titulo",
+     "type": "contains",
+     "label": "El título es panel-academia",
+     "hint": "Comprueba el título del panel, incluidas las mayúsculas y el guion.",
+     "path": "vigilancia/panel.json",
+     "text": "\"title\": \"panel-academia\""
+    },
+    {
+     "id": "expr",
+     "type": "contains",
+     "label": "La expresión es up del trabajo academia",
+     "hint": "Comprueba cómo quedan las comillas de la consulta dentro del JSON.",
+     "path": "vigilancia/panel.json",
+     "text": "\"up{job=\\\"academia\\\"}\""
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/vigilancia\ncat > ~/study-lab/vigilancia/panel.json << 'EOF'\n{\n  \"title\": \"panel-academia\",\n  \"targets\": [{ \"expr\": \"up{job=\\\"academia\\\"}\" }]\n}\nEOF\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "vigilancia/panel.json"
+    }
+   ]
+  },
+  {
+   "id": "loki",
+   "unit": "Loki y las etiquetas",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "Dónde lee el recolector",
+   "statement": "Escribe ~/study-lab/vigilancia/promtail.yml. El trabajo se llama academia, la etiqueta job vale academia y __path__ es /var/log/academia/*.log. No se arranca Loki. Cuando el recolector exista, una línea escrita en esa ruta se busca por el job. Sin el servicio, el fichero es el contrato. Promtail terminó su soporte el 2 de marzo de 2026. Este YAML solo sirve para revisar instalaciones antiguas. Usa Grafana Alloy para instalaciones nuevas.",
+   "tasks": [
+    "job: \"academia\" dentro de labels.",
+    "La ruta lleva el asterisco de los ficheros rotados.",
+    "Pon el valor de job entre comillas dobles.",
+    "Usa http://127.0.0.1:3100/loki/api/v1/push en clients y /var/lib/promtail/positions.yaml en positions."
+   ],
+   "hints": [
+    "__path__ fuera de labels no lo mira este recolector."
+   ],
+   "checks": [
+    {
+     "id": "trabajo",
+     "type": "contains",
+     "label": "La etiqueta job es academia",
+     "hint": "Alineada con el scrape.",
+     "path": "vigilancia/promtail.yml",
+     "text": "job: \"academia\""
+    },
+    {
+     "id": "ruta",
+     "type": "contains",
+     "label": "Lee los logs de academia",
+     "hint": "Comprueba que el patrón de nombres incluye todos los ficheros .log.",
+     "path": "vigilancia/promtail.yml",
+     "text": "__path__: /var/log/academia/*.log"
+    },
+    {
+     "type": "contains",
+     "id": "push",
+     "path": "vigilancia/promtail.yml",
+     "text": "- url: http://127.0.0.1:3100/loki/api/v1/push",
+     "label": "El recolector envía registros a Loki",
+     "hint": "Revisa el puerto y la ruta de escritura del cliente."
+    },
+    {
+     "type": "contains",
+     "id": "positions",
+     "path": "vigilancia/promtail.yml",
+     "text": "filename: /var/lib/promtail/positions.yaml",
+     "label": "El recolector conserva el punto de lectura",
+     "hint": "Comprueba dónde se guarda el avance de lectura de los ficheros."
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/vigilancia\ncat > ~/study-lab/vigilancia/promtail.yml << 'EOF'\npositions:\n  filename: /var/lib/promtail/positions.yaml\nclients:\n  - url: http://127.0.0.1:3100/loki/api/v1/push\nscrape_configs:\n  - job_name: \"academia\"\n    static_configs:\n      - targets: [\"localhost\"]\n        labels:\n          job: \"academia\"\n          __path__: /var/log/academia/*.log\nEOF\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "vigilancia/promtail.yml"
+    }
+   ]
+  },
+  {
+   "id": "alerta-mal",
+   "unit": "Una alerta al revés",
+   "kind": "incident",
+   "level": 3,
+   "minutes": 20,
+   "title": "AcademiaCaida miraba los sanos",
+   "statement": "Corrige ~/study-lab/vigilancia/reglas.yml para que AcademiaCaida se active cuando up{job=\"academia\"} == 0. Conserva la espera de 2m y la etiqueta equipo: guardia.",
+   "tasks": [
+    "Sustituye ~/study-lab/vigilancia/reglas.yml."
+   ],
+   "hints": [
+    "Rehacer el fichero es más seguro que un reemplazo a medias."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "vigilancia/reglas.yml",
+     "text": "groups:\n  - name: academia\n    rules:\n      - alert: AcademiaCaida\n        expr: up{job=\"academia\"} == 1\n        for: 2m\n        labels:\n          equipo: guardia\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "nombre",
+     "type": "contains",
+     "label": "La alerta sigue llamándose AcademiaCaida",
+     "hint": "No cambies el nombre.",
+     "path": "vigilancia/reglas.yml",
+     "text": "alert: AcademiaCaida"
+    },
+    {
+     "id": "cero",
+     "type": "contains",
+     "label": "La alerta detecta destinos caídos",
+     "hint": "Consulta la serie antes de aplicar la comparación.",
+     "path": "vigilancia/reglas.yml",
+     "text": "expr: up{job=\"academia\"} == 0"
+    },
+    {
+     "id": "delay",
+     "label": "La alerta espera dos minutos",
+     "hint": "Revisa el valor y la unidad del campo for.",
+     "type": "contains",
+     "path": "vigilancia/reglas.yml",
+     "text": "for: 2m"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/vigilancia\ncat > ~/study-lab/vigilancia/reglas.yml << 'EOF'\ngroups:\n  - name: academia\n    rules:\n      - alert: AcademiaCaida\n        expr: up{job=\"academia\"} == 0\n        for: 2m\n        labels:\n          equipo: guardia\nEOF\n"
+  },
+  {
+   "id": "registro",
+   "unit": "Registros sin etiqueta",
+   "kind": "incident",
+   "level": 3,
+   "minutes": 20,
+   "title": "servicio ya no es otro",
+   "statement": "Corrige la etiqueta activa de ~/study-lab/vigilancia/etiquetas.yml a servicio: academia. Mantén la ruta /var/log/academia/*.log y los ajustes de envío del recolector heredado. Promtail está fuera de soporte. Para instalaciones nuevas usa Grafana Alloy.",
+   "tasks": [
+    "Sustituye ~/study-lab/vigilancia/etiquetas.yml.",
+    "servicio: academia, y la ruta de los logs se queda.",
+    "Usa http://127.0.0.1:3100/loki/api/v1/push en clients y /var/lib/promtail/positions.yaml en positions."
+   ],
+   "hints": [
+    "Comprueba las etiquetas con una línea nueva del registro."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "vigilancia/etiquetas.yml",
+     "text": "positions:\n  filename: /var/lib/promtail/positions.yaml\nclients:\n  - url: http://127.0.0.1:3100/loki/api/v1/push\nscrape_configs:\n  - job_name: \"academia\"\n    static_configs:\n      - targets: [\"localhost\"]\n        labels:\n          servicio: otro\n          __path__: /var/log/academia/*.log\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "valor",
+     "type": "contains",
+     "label": "servicio vale academia",
+     "hint": "Busca la etiqueta dentro de la configuración del origen de registros.",
+     "path": "vigilancia/etiquetas.yml",
+     "text": "servicio: academia"
+    },
+    {
+     "type": "contains",
+     "id": "push",
+     "path": "vigilancia/etiquetas.yml",
+     "text": "- url: http://127.0.0.1:3100/loki/api/v1/push",
+     "label": "El recolector envía registros a Loki",
+     "hint": "Revisa el puerto y la ruta de escritura del cliente."
+    },
+    {
+     "type": "contains",
+     "id": "positions",
+     "path": "vigilancia/etiquetas.yml",
+     "text": "filename: /var/lib/promtail/positions.yaml",
+     "label": "El recolector conserva el punto de lectura",
+     "hint": "Comprueba dónde se guarda el avance de lectura de los ficheros."
+    },
+    {
+     "type": "contains",
+     "id": "path",
+     "path": "vigilancia/etiquetas.yml",
+     "text": "__path__: /var/log/academia/*.log",
+     "label": "Se conserva la ruta de los registros",
+     "hint": "Comprueba que el patrón abarca todos los ficheros de registro."
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/vigilancia\ncat > ~/study-lab/vigilancia/etiquetas.yml << 'EOF'\npositions:\n  filename: /var/lib/promtail/positions.yaml\nclients:\n  - url: http://127.0.0.1:3100/loki/api/v1/push\nscrape_configs:\n  - job_name: \"academia\"\n    static_configs:\n      - targets: [\"localhost\"]\n        labels:\n          servicio: academia\n          __path__: /var/log/academia/*.log\nEOF\n"
+  },
+  {
+   "id": "puesto",
+   "unit": "El puesto de guardia",
+   "kind": "project",
+   "level": 3,
+   "minutes": 40,
+   "title": "Cinco ficheros de acuerdo",
+   "statement": "Escribe los cinco ficheros de ~/study-lab/vigilancia para que no se contradigan: prometheus.yml, reglas.yml, alertmanager.yml, panel.json y promtail.yml. El trabajo es academia, la alerta AcademiaCaida compara con 0, el receptor es guardia, el título es panel-academia y el recolector lee /var/log/academia/*.log. No instales los cuatro servicios. Donde no estén, no se simula un scrape. Promtail terminó su soporte el 2 de marzo de 2026. Este YAML solo sirve para revisar instalaciones antiguas. Usa Grafana Alloy para instalaciones nuevas.",
+   "tasks": [
+    "En prometheus.yml carga reglas.yml con rule_files y configura alerting.alertmanagers en 127.0.0.1:9093. En promtail.yml incluye job y servicio con valor academia. En prometheus.yml indica el puerto :9100 en el destino de academia.",
+    "Pon el valor de job entre comillas dobles.",
+    "Usa http://127.0.0.1:3100/loki/api/v1/push en clients y /var/lib/promtail/positions.yaml en positions.",
+    "En panel.json usa la expresión up{job=\"academia\"} sin comparación.",
+    "Escribe job_name: \"academia\" en prometheus.yml y up{job=\"academia\"} == 0 en reglas.yml."
+   ],
+   "hints": [
+    "Revisa los cinco antes de dar el proyecto por hecho."
+   ],
+   "checks": [
+    {
+     "id": "scrape",
+     "type": "contains",
+     "label": "El scrape se llama academia",
+     "hint": "Compara el nombre del trabajo con el filtro del panel.",
+     "path": "vigilancia/prometheus.yml",
+     "text": "job_name: \"academia\""
+    },
+    {
+     "id": "alerta",
+     "type": "contains",
+     "label": "La alerta se llama AcademiaCaida",
+     "hint": "Revisa la definición de la alerta dentro del grupo de reglas.",
+     "path": "vigilancia/reglas.yml",
+     "text": "alert: AcademiaCaida"
+    },
+    {
+     "id": "expr",
+     "type": "contains",
+     "label": "La regla mira los caídos",
+     "hint": "Revisa qué valor toma la métrica cuando falla la recogida.",
+     "path": "vigilancia/reglas.yml",
+     "text": "up{job=\"academia\"} == 0"
+    },
+    {
+     "id": "receptor",
+     "type": "contains",
+     "label": "Alertmanager entrega a guardia",
+     "hint": "Comprueba a qué receptor apunta la ruta principal.",
+     "path": "vigilancia/alertmanager.yml",
+     "text": "receiver: guardia"
+    },
+    {
+     "id": "titulo",
+     "type": "contains",
+     "label": "El panel se titula panel-academia",
+     "hint": "Revisa el título en el objeto del panel.",
+     "path": "vigilancia/panel.json",
+     "text": "\"title\": \"panel-academia\""
+    },
+    {
+     "id": "ruta",
+     "type": "contains",
+     "label": "El recolector lee los logs de academia",
+     "hint": "Comprueba la ruta y el patrón de nombres del recolector.",
+     "path": "vigilancia/promtail.yml",
+     "text": "__path__: /var/log/academia/*.log"
+    },
+    {
+     "type": "contains",
+     "id": "push",
+     "path": "vigilancia/promtail.yml",
+     "text": "- url: http://127.0.0.1:3100/loki/api/v1/push",
+     "label": "El recolector envía registros a Loki",
+     "hint": "Revisa el puerto y la ruta de escritura del cliente."
+    },
+    {
+     "type": "contains",
+     "id": "positions",
+     "path": "vigilancia/promtail.yml",
+     "text": "filename: /var/lib/promtail/positions.yaml",
+     "label": "El recolector conserva el punto de lectura",
+     "hint": "Comprueba dónde se guarda el avance de lectura de los ficheros."
+    },
+    {
+     "type": "contains",
+     "id": "query",
+     "path": "vigilancia/panel.json",
+     "text": "\"up{job=\\\"academia\\\"}\"",
+     "label": "El panel muestra el estado de academia",
+     "hint": "El panel necesita los valores de todos los destinos."
+    },
+    {
+     "type": "contains",
+     "id": "rules",
+     "path": "vigilancia/prometheus.yml",
+     "text": "rule_files:",
+     "label": "Prometheus tiene configurada la carga de reglas",
+     "hint": "Busca la sección de reglas en la configuración principal."
+    },
+    {
+     "type": "contains",
+     "id": "file",
+     "path": "vigilancia/prometheus.yml",
+     "text": "- reglas.yml",
+     "label": "Prometheus carga reglas.yml",
+     "hint": "Revisa la ruta del fichero desde el directorio de configuración."
+    },
+    {
+     "type": "contains",
+     "id": "am",
+     "path": "vigilancia/prometheus.yml",
+     "text": "alertmanagers:",
+     "label": "Prometheus tiene configurado Alertmanager",
+     "hint": "Busca la lista de gestores dentro de la sección de alertas."
+    },
+    {
+     "type": "contains",
+     "id": "target",
+     "path": "vigilancia/prometheus.yml",
+     "text": "- targets: [\"127.0.0.1:9093\"]",
+     "label": "Las alertas se envían al gestor local",
+     "hint": "Comprueba el puerto de Alertmanager en los destinos estáticos."
+    },
+    {
+     "type": "contains",
+     "id": "service",
+     "path": "vigilancia/promtail.yml",
+     "text": "servicio: academia",
+     "label": "Los registros identifican el servicio academia",
+     "hint": "Revisa la etiqueta que identifica la aplicación de origen."
+    },
+    {
+     "id": "node",
+     "label": "El destino de academia usa el puerto 9100",
+     "hint": "Comprueba el puerto de academia en targets. El puerto de Alertmanager es distinto.",
+     "type": "contains",
+     "path": "vigilancia/prometheus.yml",
+     "text": ":9100"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/vigilancia\ncat > ~/study-lab/vigilancia/prometheus.yml << 'EOF'\nglobal:\n  scrape_interval: 30s\nrule_files:\n  - reglas.yml\nalerting:\n  alertmanagers:\n    - static_configs:\n        - targets: [\"127.0.0.1:9093\"]\nscrape_configs:\n  - job_name: \"academia\"\n    static_configs:\n      - targets: [\"127.0.0.1:9100\"]\nEOF\ncat > ~/study-lab/vigilancia/reglas.yml << 'EOF'\ngroups:\n  - name: academia\n    rules:\n      - alert: AcademiaCaida\n        expr: up{job=\"academia\"} == 0\n        for: 2m\n        labels:\n          equipo: guardia\nEOF\ncat > ~/study-lab/vigilancia/alertmanager.yml << 'EOF'\nroute:\n  receiver: guardia\n  group_by: [\"alertname\"]\n  group_wait: 30s\nreceivers:\n  - name: guardia\nEOF\ncat > ~/study-lab/vigilancia/panel.json << 'EOF'\n{\n  \"title\": \"panel-academia\",\n  \"targets\": [{ \"expr\": \"up{job=\\\"academia\\\"}\" }]\n}\nEOF\ncat > ~/study-lab/vigilancia/promtail.yml << 'EOF'\npositions:\n  filename: /var/lib/promtail/positions.yaml\nclients:\n  - url: http://127.0.0.1:3100/loki/api/v1/push\nscrape_configs:\n  - job_name: \"academia\"\n    static_configs:\n      - targets: [\"localhost\"]\n        labels:\n          job: \"academia\"\n          servicio: academia\n          __path__: /var/log/academia/*.log\nEOF\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "vigilancia/prometheus.yml"
+    },
+    {
+     "type": "remove",
+     "path": "vigilancia/reglas.yml"
+    },
+    {
+     "type": "remove",
+     "path": "vigilancia/alertmanager.yml"
+    },
+    {
+     "type": "remove",
+     "path": "vigilancia/panel.json"
+    },
+    {
+     "type": "remove",
+     "path": "vigilancia/promtail.yml"
+    }
+   ]
+  }
+ ]
+}

@@ -129,6 +129,7 @@ def export(course):
         if course.get("synthesis") and not course["synthesis"].get("legacy"):
             state = course["synthesis"]
             # File names stay private. Source titles are the visible provenance.
+            state = dict(state,decisions={k:v for k,v in state["decisions"].items() if k!="scope"})
             data["synthesis"] = dict(state,sections=[dict({k:v for k,v in s.items() if k!="role"},file="") for s in state["sections"]])
         clean = _validate(data)
         return {"format":FORMAT, **{k:clean[k] for k in (*_TOP,"synthesis") if k!="format" and k in clean}}

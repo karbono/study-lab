@@ -1,0 +1,327 @@
+{
+ "title": "Python desde cero",
+ "lang": "es",
+ "sources": {
+  "notes": {
+   "title": "Apuntes de Python",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "Valores y variables",
+  "Texto y números",
+  "Decisiones",
+  "Bucles",
+  "Listas",
+  "Diccionarios",
+  "Funciones",
+  "Ficheros de texto",
+  "Un programa completo"
+ ],
+ "labs": [
+  {
+   "id": "eco",
+   "unit": "Valores y variables",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "Eco del nombre",
+   "statement": "Escribe eco.py. Lee un nombre por la entrada estándar, quita los espacios de los bordes y escribe el nombre y, en la línea siguiente, cuántos caracteres tiene. Con Ana la salida es Ana y después 3. No imprimas una pregunta.",
+   "tasks": [
+    "Guarda el programa en ~/study-lab/eco.py.",
+    "Usa readline y strip. print añade el salto."
+   ],
+   "hints": [
+    "len cuenta caracteres, no palabras."
+   ],
+   "checks": [
+    {
+     "id": "salida",
+     "type": "program",
+     "label": "El programa muestra el nombre y su longitud",
+     "hint": "Comprueba en qué momento quitas los espacios del texto.",
+     "lang": "python",
+     "path": "eco.py",
+     "stdout": "Ana\n3\n",
+     "stdin": "Ana\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/eco.py <<'PY'\nimport sys\nnombre = sys.stdin.readline().strip()\nprint(nombre)\nprint(len(nombre))\nPY\n"
+  },
+  {
+   "id": "rect",
+   "unit": "Texto y números",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "Área y perímetro",
+   "statement": "rect.py lee dos enteros, alto y ancho. La primera línea de salida es el área. La segunda es el perímetro, la suma de los cuatro lados. Con 3 y 4 sale 12 y después 14. Convierte con int antes de multiplicar.",
+   "tasks": [
+    "Guarda el programa en ~/study-lab/rect.py.",
+    "No uses la división con decimales: la salida son enteros."
+   ],
+   "hints": [
+    "El perímetro es 2 * (alto + ancho)."
+   ],
+   "checks": [
+    {
+     "id": "salida",
+     "type": "program",
+     "label": "El programa calcula el área y el perímetro",
+     "hint": "Revisa el orden de los resultados y los saltos de línea.",
+     "lang": "python",
+     "path": "rect.py",
+     "stdout": "12\n14\n",
+     "stdin": "3\n4\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/rect.py <<'PY'\nimport sys\nalto = int(sys.stdin.readline())\nancho = int(sys.stdin.readline())\nprint(alto * ancho)\nprint(2 * (alto + ancho))\nPY\n"
+  },
+  {
+   "id": "umbral",
+   "unit": "Decisiones",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "Por encima de diez",
+   "statement": "umbral.py lee un entero. Si es mayor que 10 escribe above. En cualquier otro caso escribe below. El 10 pertenece a below. La prueba llama al programa dos veces, con 12 y con 10.",
+   "tasks": [
+    "Guarda el programa en ~/study-lab/umbral.py.",
+    "La frontera es estricta: 10 no es above."
+   ],
+   "hints": [
+    "Una sola línea de salida en cada llamada."
+   ],
+   "checks": [
+    {
+     "id": "alto",
+     "type": "program",
+     "label": "12 queda por encima",
+     "hint": "La condición es > 10.",
+     "lang": "python",
+     "path": "umbral.py",
+     "stdout": "above\n",
+     "stdin": "12\n"
+    },
+    {
+     "id": "frontera",
+     "type": "program",
+     "label": "El valor límite se clasifica como below",
+     "hint": "Prueba el valor exacto del límite además de sus vecinos.",
+     "lang": "python",
+     "path": "umbral.py",
+     "stdout": "below\n",
+     "stdin": "10\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/umbral.py <<'PY'\nimport sys\nvalor = int(sys.stdin.readline())\nif valor > 10:\n    print(\"above\")\nelse:\n    print(\"below\")\nPY\n"
+  },
+  {
+   "id": "suma",
+   "unit": "Bucles",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "Suma los que siguen",
+   "statement": "La primera línea de suma.py dice cuántos enteros vienen. Suma los que siguen e imprime solo el total. Con 3, 10, 20 y 5 el total es 35. El acumulador nace fuera del bucle.",
+   "tasks": [
+    "Guarda el programa en ~/study-lab/suma.py.",
+    "range(n) da n vueltas, no n+1."
+   ],
+   "hints": [
+    "No imprimas el total en cada vuelta."
+   ],
+   "checks": [
+    {
+     "id": "total",
+     "type": "program",
+     "label": "La suma es 35",
+     "hint": "Acumula fuera del for.",
+     "lang": "python",
+     "path": "suma.py",
+     "stdout": "35\n",
+     "stdin": "3\n10\n20\n5\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/suma.py <<'PY'\nimport sys\nn = int(sys.stdin.readline())\ntotal = 0\nfor _ in range(n):\n    total += int(sys.stdin.readline())\nprint(total)\nPY\n"
+  },
+  {
+   "id": "unicos",
+   "unit": "Listas",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 25,
+   "title": "Palabras repetidas",
+   "statement": "El programa de partida convierte cada línea en entero y se cae con palabras y con líneas vacías. unicos.py debe quedarse con una de cada palabra, saltar las líneas vacías y escribirlas ordenadas. Con pera, una línea vacía, manzana y otra pera, la salida es manzana y después pera.",
+   "tasks": [
+    "Sustituye ~/study-lab/unicos.py. No envuelvas el int en silencio: cambia la idea.",
+    "Ordena al final, cuando ya has leído todo."
+   ],
+   "hints": [
+    "Una línea vacía no es una palabra."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "unicos.py",
+     "text": "import sys\nfor line in sys.stdin:\n    print(int(line))\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "lista",
+     "type": "program",
+     "label": "Las palabras salen ordenadas y sin duplicados",
+     "hint": "Comprueba cómo tratas las líneas vacías antes de ordenar.",
+     "lang": "python",
+     "path": "unicos.py",
+     "stdout": "manzana\npera\n",
+     "stdin": "pera\n\nmanzana\npera\n"
+    }
+   ],
+   "solution": "cat > ~/study-lab/unicos.py <<'PY'\nimport sys\nvistos = []\nfor linea in sys.stdin:\n    palabra = linea.strip()\n    if palabra and palabra not in vistos:\n        vistos.append(palabra)\nfor palabra in sorted(vistos):\n    print(palabra)\nPY\n"
+  },
+  {
+   "id": "cuentas",
+   "unit": "Diccionarios",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "Cuenta palabras",
+   "statement": "cuentas.py lee todo el texto, cuenta cada palabra y escribe las cuentas en orden alfabético de la palabra. Con sol mar sol la salida es mar 1 y después sol 2. split separa por espacios. No cambies las mayúsculas: la prueba va en minúsculas.",
+   "tasks": [
+    "Guarda el programa en ~/study-lab/cuentas.py.",
+    "Imprime palabra, un espacio y el número. Sin llaves."
+   ],
+   "hints": [
+    "get(clave, 0) evita el KeyError de la primera vez."
+   ],
+   "checks": [
+    {
+     "id": "cuentas",
+     "type": "program",
+     "label": "El programa cuenta y ordena las palabras",
+     "hint": "Comprueba si estás ordenando por palabra o por frecuencia.",
+     "lang": "python",
+     "path": "cuentas.py",
+     "stdout": "mar 1\nsol 2\n",
+     "stdin": "sol mar sol\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/cuentas.py <<'PY'\nimport sys\ncuentas = {}\nfor palabra in sys.stdin.read().split():\n    cuentas[palabra] = cuentas.get(palabra, 0) + 1\nfor palabra in sorted(cuentas):\n    print(palabra, cuentas[palabra])\nPY\n"
+  },
+  {
+   "id": "media",
+   "unit": "Funciones",
+   "kind": "exercise",
+   "level": 3,
+   "minutes": 20,
+   "title": "Media entera",
+   "statement": "media.py lee enteros separados por espacios o líneas, calcula su media entera con una función y escribe solo ese número. La media entera es sum // len. Con 2, 4 y 6 sale 4. Prueba tú también 2, 4 y 5, que tiene que dar 3: la prueba automática solo ve el 4.",
+   "tasks": [
+    "Guarda el programa en ~/study-lab/media.py.",
+    "La función devuelve. El print está fuera, una sola vez."
+   ],
+   "hints": [
+    "La barra simple imprime un decimal."
+   ],
+   "checks": [
+    {
+     "id": "media",
+     "type": "program",
+     "label": "La media de 2, 4 y 6 es 4",
+     "hint": "División entera, no round.",
+     "lang": "python",
+     "path": "media.py",
+     "stdout": "4\n",
+     "stdin": "2\n4\n6\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/media.py <<'PY'\nimport sys\n\ndef media(numeros):\n    return sum(numeros) // len(numeros)\n\nnumeros = [int(trozo) for trozo in sys.stdin.read().split()]\nprint(media(numeros))\nPY\n"
+  },
+  {
+   "id": "informe",
+   "unit": "Ficheros de texto",
+   "kind": "incident",
+   "level": 3,
+   "minutes": 30,
+   "title": "Informe de marzo",
+   "statement": "informe.py recibe la ruta en el primer argumento. Suma los enteros de las líneas con exactamente dos campos cuyo primero es ok y cuyo segundo es un entero. El resto se salta. El fichero de la prueba suma 3, 4 y 1, así que la salida es 8. Busca la ruta tal cual y, si no existe, dentro de ~/study-lab.",
+   "tasks": [
+    "Sustituye ~/study-lab/informe.py. El fichero de datos ya está en notas/marzo.txt.",
+    "No conviertas una línea corta: mírala antes."
+   ],
+   "hints": [
+    "try solo alrededor de int, no alrededor de open."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "informe.py",
+     "text": "import sys\nprint(int(open(sys.argv[1]).read().split()[1]))\n"
+    },
+    {
+     "type": "file",
+     "path": "notas/marzo.txt",
+     "text": "ok 3\nmala\nok 4\n\nok 1\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "total",
+     "type": "program",
+     "label": "Las líneas ok suman 8",
+     "hint": "Dos campos, el primero ok, el segundo entero.",
+     "lang": "python",
+     "path": "informe.py",
+     "stdout": "8\n",
+     "args": [
+      "notas/marzo.txt"
+     ]
+    }
+   ],
+   "solution": "cat > ~/study-lab/informe.py <<'PY'\nimport os\nimport sys\n\ndef ruta(nombre):\n    if os.path.isfile(nombre):\n        return nombre\n    return os.path.join(os.path.expanduser(\"~\"), \"study-lab\", nombre)\n\ntotal = 0\nwith open(ruta(sys.argv[1]), encoding=\"utf-8\") as fichero:\n    for linea in fichero:\n        trozos = linea.split()\n        if len(trozos) == 2 and trozos[0] == \"ok\":\n            try:\n                total += int(trozos[1])\n            except ValueError:\n                continue\nprint(total)\nPY\n"
+  },
+  {
+   "id": "bitacora",
+   "unit": "Un programa completo",
+   "kind": "project",
+   "level": 3,
+   "minutes": 40,
+   "title": "Bitácora de altas",
+   "statement": "bitacora.py lee una bitácora de tres campos: nombre, tipo y cantidad. Solo cuenta las líneas cuyo tipo es alta y cuya cantidad es un entero. Agrupa por nombre. Escribe solo las sumas mayores que cero, ordenadas por el nombre, una línea por nombre. En el fichero de la prueba ana suma 5 y nora suma 4. luis es baja y no sale.",
+   "tasks": [
+    "Guarda el programa en ~/study-lab/bitacora.py.",
+    "La ruta llega en el primer argumento. Búscala también bajo ~/study-lab.",
+    "Una línea corta o un tipo distinto se salta. No es un fallo del fichero.",
+    "Usa bitacora/dia.txt como primer argumento e imprime cada nombre y su total separados por un espacio."
+   ],
+   "hints": [
+    "Imprime cuando el diccionario ya está cerrado."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "bitacora/dia.txt",
+     "text": "ana alta 2\nluis baja 1\nana alta 3\nxx alta\nnora alta 0\nnora alta 4\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "sumas",
+     "type": "program",
+     "label": "La bitácora muestra los totales positivos por nombre",
+     "hint": "Filtra el tipo de evento antes de sumar y revisa el orden de salida.",
+     "lang": "python",
+     "path": "bitacora.py",
+     "stdout": "ana 5\nnora 4\n",
+     "args": [
+      "bitacora/dia.txt"
+     ]
+    }
+   ],
+   "solution": "cat > ~/study-lab/bitacora.py <<'PY'\nimport os\nimport sys\n\ndef ruta(nombre):\n    if os.path.isfile(nombre):\n        return nombre\n    return os.path.join(os.path.expanduser(\"~\"), \"study-lab\", nombre)\n\ntotales = {}\nwith open(ruta(sys.argv[1]), encoding=\"utf-8\") as fichero:\n    for linea in fichero:\n        trozos = linea.split()\n        if len(trozos) != 3:\n            continue\n        nombre, tipo, cantidad = trozos\n        if tipo != \"alta\":\n            continue\n        try:\n            numero = int(cantidad)\n        except ValueError:\n            continue\n        totales[nombre] = totales.get(nombre, 0) + numero\nfor nombre in sorted(totales):\n    if totales[nombre] > 0:\n        print(nombre, totales[nombre])\nPY\n"
+  }
+ ]
+}

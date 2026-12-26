@@ -4,12 +4,14 @@ In Linux everything hangs from a single tree that starts at /. A path that start
 
 ## Example: files and folders
 
-Group the reports of a year in their own folder and check the result.
+Prepare the reports exercise and group both years.
 
 ```sh
-mkdir -p reports/2026
-mv report-2026-*.txt reports/2026/
-ls -R reports
+cd ~/study-lab/reports || exit 1
+mkdir -p 2025 2026
+mv sales-2025-0[12].txt 2025/
+mv sales-2026-0[12].txt 2026/
+rm draft.tmp
 ```
 
 # Symbolic links
@@ -21,8 +23,7 @@ A symbolic link is a small file that stores the path of another one. Programs th
 Point current to the second version. Without -n, ln would create the link inside the old folder.
 
 ```sh
-ln -sfn /srv/shop/v2 /srv/shop/current
-readlink /srv/shop/current
+sudo ln -sfn /srv/shop/v2 /srv/shop/current
 ```
 
 # File permissions
@@ -34,9 +35,8 @@ Permissions separate what the owner, the group and everyone else can do. Each di
 Give a file to a group and close it to the rest.
 
 ```sh
-chgrp shopops shop.conf
-chmod 640 shop.conf
-stat -c '%a %U %G' shop.conf
+sudo chown root:appops /srv/app/app.conf
+sudo chmod 640 /srv/app/app.conf
 ```
 
 # Users and groups
@@ -48,8 +48,9 @@ Each process runs as a user, and that user decides what it may touch. The user h
 Create a group and a user that belongs to it.
 
 ```sh
-groupadd support
-useradd -m -s /bin/bash -G support marta
+getent group support >/dev/null || sudo groupadd -g 3500 support
+id marta >/dev/null 2>&1 || sudo useradd -m marta
+sudo usermod -s /bin/bash -aG support marta
 id marta
 ```
 
@@ -62,7 +63,7 @@ A log is a text file where each line records an event with its date. grep keeps 
 Count how many times each service failed.
 
 ```sh
-grep ERROR app.log | awk '{print $3}' | sort | uniq -c | sort -rn
+grep ERROR ~/study-lab/logs/app.log | awk '{print $3}' | sort | uniq -c | sort -rn
 ```
 
 # Scheduled tasks
@@ -74,7 +75,14 @@ cron runs commands at fixed times. Each line has five fields, which are minute, 
 Run a script every day at 02:30.
 
 ```sh
-30 2 * * * /opt/backup/run.sh >> /var/log/backup.log 2>&1
+(
+set -e
+if ! jobs=$(sudo env LC_ALL=C crontab -u study -l 2>&1); then
+  case "$jobs" in *"no crontab for study"*) jobs=;; *) echo "$jobs" >&2; exit 1;; esac
+fi
+printf '%s\n' "$jobs" | awk '!/^[[:space:]]*30 2 [*] [*] [*] \/opt\/backup\/run[.]sh$/ {print}
+END {print "30 2 * * * /opt/backup/run.sh"}' | sudo crontab -u study -
+)
 ```
 
 # Ports and local web
@@ -86,10 +94,10 @@ A program that offers something on the network listens on an address and a port.
 Serve a folder on port 8081 and ask for its page.
 
 ```sh
-cd /srv/web
-nohup python3 -m http.server 8081 --bind 127.0.0.1 >/tmp/web.log 2>&1 &
-ss -ltn
-curl -i http://127.0.0.1:8081/
+if ! curl -fsS --max-time 3 http://127.0.0.1:8081/ | grep -Fq 'Shop open'; then
+   nohup python3 -m http.server 8081 --bind 127.0.0.1 --directory /srv/web >"$HOME/study-web.log" 2>&1 &
+ fi
+curl --retry 3 --retry-connrefused --max-time 5 http://127.0.0.1:8081/
 ```
 
 # Services with systemd
@@ -98,12 +106,11 @@ systemd starts services, watches them and keeps their logs. start turns one on n
 
 ## Example: services with systemd
 
-Leave a web server on, now and after a reboot.
+Leave a web server on, now and after a reboot. Freshly installed, nginx listens on port 80 on every address of the machine: anyone who can reach it over the network can see it. Do this on a practice machine and, once the app has checked it, turn it off with `sudo systemctl disable --now nginx` if you are not going to use it.
 
 ```sh
-systemctl enable --now nginx
-systemctl status nginx
-journalctl -u nginx -n 20
+if command -v dnf >/dev/null; then sudo dnf install -y nginx; else sudo apt-get install -y nginx; fi
+sudo systemctl enable --now nginx
 ```
 
 # Disks with LVM
@@ -114,12 +121,19 @@ LVM puts a layer between the disks and the file systems. A disk becomes a physic
 
 Create a 500 MB volume on the empty disk and mount it. Find the empty disk with lsblk first and write its name instead of sdX.
 
+Verify the practice disk identity, lsblk -f and sudo wipefs -n /dev/sdX. An unmounted device may still hold data.
+
 ```sh
-lsblk
-vgcreate practice /dev/sdX
-lvcreate -n data -L 500M practice
-mkfs.ext4 /dev/practice/data
-mkdir -p /srv/data
-echo '/dev/practice/data /srv/data ext4 defaults 0 2' >> /etc/fstab
-mount -a
+(
+set -e
+lsblk -f
+sudo wipefs -n /dev/sdX
+test -z "$(sudo wipefs -n --noheadings /dev/sdX)"
+sudo vgcreate practice /dev/sdX
+sudo lvcreate -n data -L 500M practice
+sudo mkfs.ext4 /dev/practice/data
+sudo mkdir -p /srv/data
+echo '/dev/practice/data /srv/data ext4 defaults 0 2' | sudo tee -a /etc/fstab
+sudo mount /srv/data
+)
 ```

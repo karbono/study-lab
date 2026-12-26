@@ -1,0 +1,732 @@
+{
+ "title": "AWS en local con Moto",
+ "lang": "es",
+ "sources": {
+  "notes": {
+   "title": "Apuntes de Study Lab",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "La nube local con Moto",
+  "Usuarios de IAM",
+  "Grupos de IAM",
+  "Políticas de solo lectura",
+  "Una red propia",
+  "Instancias y grupos de seguridad",
+  "Un puerto cerrado al mundo",
+  "Un bucket que no es público",
+  "Etiquetas para encontrar recursos",
+  "Un servicio pequeño en la nube"
+ ],
+ "labs": [
+  {
+   "id": "who-calls",
+   "unit": "La nube local con Moto",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 10,
+   "title": "Quién llama",
+   "statement": "Antes de crear nada, comprueba que el CLI habla con Moto en esta máquina y no con una cuenta de pago. Moto debe devolver la cuenta 123456789012.",
+   "tasks": [
+    "Pide la identidad de quien llama.",
+    "Guarda el número de cuenta en ~/study-lab/account.txt."
+   ],
+   "hints": [
+    "La cuenta de práctica de Moto es 123456789012.",
+    "Si el CLI no conecta, instala AWS desde la página de máquinas."
+   ],
+   "checks": [
+    {
+     "id": "account",
+     "type": "look",
+     "on": "aws",
+     "command": "sts get-caller-identity --query Account --output text",
+     "text": "123456789012",
+     "label": "La cuenta de práctica responde",
+     "hint": "Comprueba el endpoint del CLI antes de consultar tu identidad en STS."
+    },
+    {
+     "id": "saved",
+     "label": "Has guardado la cuenta de Moto",
+     "hint": "Comprueba dónde redirigiste la salida de STS.",
+     "type": "contains",
+     "path": "account.txt",
+     "text": "123456789012"
+    }
+   ],
+   "solution": "aws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\nmkdir -p ~/study-lab\naws sts get-caller-identity --query Account --output text > ~/study-lab/account.txt",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "account.txt"
+    }
+   ]
+  },
+  {
+   "id": "iam-user",
+   "unit": "Usuarios de IAM",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "El usuario study-ada",
+   "statement": "Da de alta un usuario de IAM llamado study-ada. Todavía no necesita permisos.",
+   "tasks": [
+    "Crea el usuario study-ada.",
+    "Léelo con get-user."
+   ],
+   "hints": [
+    "create-user no concede políticas.",
+    "El nombre va en minúsculas."
+   ],
+   "checks": [
+    {
+     "id": "name",
+     "type": "look",
+     "on": "aws",
+     "command": "iam get-user --user-name study-ada --query User.UserName --output text",
+     "text": "study-ada",
+     "label": "Existe el usuario study-ada",
+     "hint": "Comprueba que el nombre de usuario coincide con el de la práctica."
+    }
+   ],
+   "solution": "aws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\naws iam create-user --user-name study-ada"
+  },
+  {
+   "id": "iam-group",
+   "unit": "Grupos de IAM",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 15,
+   "title": "study-ada entra en el grupo",
+   "statement": "Crea el grupo study-readers y mete dentro a study-ada. Un grupo vacío no cuenta.",
+   "tasks": [
+    "Crea study-ada si todavía no existe.",
+    "Crea el grupo y añade el usuario."
+   ],
+   "hints": [
+    "add-user-to-group no crea el usuario.",
+    "La prueba es la lista de miembros."
+   ],
+   "checks": [
+    {
+     "id": "member",
+     "type": "look",
+     "on": "aws",
+     "command": "iam get-group --group-name study-readers --query Users[].UserName --output text",
+     "text": "study-ada",
+     "label": "study-ada está en study-readers",
+     "hint": "Revisa la lista de miembros del grupo, no solo su nombre."
+    }
+   ],
+   "solution": "aws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\naws iam create-user --user-name study-ada\naws iam create-group --group-name study-readers\naws iam add-user-to-group --user-name study-ada --group-name study-readers"
+  },
+  {
+   "id": "read-only",
+   "unit": "Políticas de solo lectura",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 15,
+   "title": "Solo lectura para study-ada",
+   "statement": "Adjunta a study-ada la política administrada ReadOnlyAccess. No uses AdministratorAccess.",
+   "tasks": [
+    "Crea el usuario si falta.",
+    "Adjunta el ARN de ReadOnlyAccess."
+   ],
+   "hints": [
+    "El ARN empieza por arn:aws:iam::aws:policy/.",
+    "La app busca el nombre ReadOnlyAccess en el usuario, no en el grupo.",
+    "Study Lab activa MOTO_IAM_LOAD_MANAGED_POLICIES=true. En un Moto externo, comprueba esta opción antes de adjuntar ReadOnlyAccess."
+   ],
+   "checks": [
+    {
+     "id": "policy",
+     "type": "look",
+     "on": "aws",
+     "command": "iam list-attached-user-policies --user-name study-ada --query AttachedPolicies[].PolicyName --output text",
+     "text": "ReadOnlyAccess",
+     "label": "study-ada tiene ReadOnlyAccess",
+     "hint": "Revisa las políticas administradas adjuntas directamente al usuario."
+    },
+    {
+     "id": "admin",
+     "label": "El usuario no tiene adjunta AdministratorAccess",
+     "hint": "Revisa todas las políticas adjuntas directamente al usuario.",
+     "type": "look",
+     "on": "aws",
+     "command": "iam list-attached-user-policies --user-name study-ada --query AttachedPolicies[].PolicyName --output text",
+     "absent": "AdministratorAccess"
+    }
+   ],
+   "solution": "aws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\naws iam create-user --user-name study-ada\naws iam attach-user-policy --user-name study-ada --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess"
+  },
+  {
+   "id": "own-network",
+   "unit": "Una red propia",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "La red study-net",
+   "statement": "Crea una VPC 10.50.0.0/16 y etiquétala con Name=study-net. La VPC por defecto no vale.",
+   "tasks": [
+    "Crea la VPC con ese rango.",
+    "Escribe la etiqueta Name sobre el identificador que te devuelva."
+   ],
+   "hints": [
+    "10.50.0.0/16 es la red, no una dirección de host.",
+    "Sin la etiqueta el filtro no la encuentra."
+   ],
+   "checks": [
+    {
+     "id": "cidr",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-vpcs --filters Name=tag:Name,Values=study-net --query Vpcs[].CidrBlock --output text",
+     "text": "10.50.0.0/16",
+     "label": "study-net es 10.50.0.0/16",
+     "hint": "Comprueba qué VPC recibió la etiqueta Name y revisa su bloque CIDR."
+    }
+   ],
+   "solution": "aws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\nid=$(aws ec2 create-vpc --cidr-block 10.50.0.0/16 --query Vpc.VpcId --output text)\naws ec2 create-tags --resources \"$id\" --tags Key=Name,Value=study-net"
+  },
+  {
+   "id": "web-instance",
+   "unit": "Instancias y grupos de seguridad",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 25,
+   "title": "La instancia study-web",
+   "statement": "Crea el grupo study-web, abre solo TCP 443 desde 10.50.1.0/24 y lanza una instancia t3.micro etiquetada study-web que use ese grupo. Moto no arranca un sistema real.",
+   "tasks": [
+    "Crea el grupo y autoriza el 443 desde 10.50.1.0/24.",
+    "Lanza la instancia con la imagen ami-study-lab y etiquétala.",
+    "Deja una única regla de entrada, sin otros puertos, grupos, prefijos ni IPv6."
+   ],
+   "hints": [
+    "0.0.0.0/0 no es el rango pedido.",
+    "El tipo es t3.micro."
+   ],
+   "checks": [
+    {
+     "id": "type",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-instances --filters Name=tag:Name,Values=study-web --query Reservations[].Instances[].InstanceType --output text",
+     "text": "t3.micro",
+     "label": "Hay una instancia study-web t3.micro",
+     "hint": "Busca la instancia por la etiqueta Name y revisa el tipo que elegiste al lanzarla."
+    },
+    {
+     "id": "cidr",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-web --query SecurityGroups[].IpPermissions[].IpRanges[].CidrIp --output text",
+     "text": "10.50.1.0/24",
+     "label": "La regla admite la subred web",
+     "hint": "Revisa la dirección de red y la longitud del prefijo de origen."
+    },
+    {
+     "id": "group",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-instances --filters Name=tag:Name,Values=study-web --query Reservations[].Instances[].SecurityGroups[].GroupName --output text",
+     "text": "study-web",
+     "label": "La instancia usa el grupo study-web",
+     "hint": "Revisa los grupos asociados a la instancia, no solo los que existen en la VPC."
+    },
+    {
+     "type": "look",
+     "id": "only",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-web --query '[length(SecurityGroups),length(SecurityGroups[0].IpPermissions)]' --output text",
+     "line": [
+      "1",
+      "1"
+     ],
+     "label": "Hay un solo grupo con ese nombre y una regla de entrada",
+     "hint": "Busca grupos duplicados y revisa si quedan reglas de intentos anteriores."
+    },
+    {
+     "type": "look",
+     "id": "ports",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-web --query 'SecurityGroups[0].[length(IpPermissions),IpPermissions[0].IpProtocol,IpPermissions[0].FromPort,IpPermissions[0].ToPort]' --output text",
+     "line": [
+      "1",
+      "tcp",
+      "443",
+      "443"
+     ],
+     "label": "La regla permite solo TCP 443",
+     "hint": "Comprueba que solo haya una regla de entrada y revisa el protocolo y ambos extremos del intervalo."
+    },
+    {
+     "type": "look",
+     "id": "sources",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-web --query 'SecurityGroups[0].IpPermissions[0].[length(IpRanges),length(Ipv6Ranges),length(PrefixListIds),length(UserIdGroupPairs)]' --output text",
+     "line": [
+      "1",
+      "0",
+      "0",
+      "0"
+     ],
+     "label": "La regla solo admite un origen IPv4",
+     "hint": "Revisa si hay otros rangos, grupos de seguridad o listas de prefijos en la misma regla."
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\naws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\naws ec2 create-security-group --group-name study-web --description study-web\naws ec2 authorize-security-group-ingress --group-name study-web --protocol tcp --port 443 --cidr 10.50.1.0/24\nid=$(aws ec2 run-instances --image-id ami-study-lab --instance-type t3.micro --security-groups study-web --query 'Instances[0].InstanceId' --output text)\naws ec2 create-tags --resources \"$id\" --tags Key=Name,Value=study-web"
+  },
+  {
+   "id": "admin-ssh",
+   "unit": "Un puerto cerrado al mundo",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 20,
+   "title": "No abras el 22 al mundo",
+   "statement": "En la carpeta del ejercicio hay una nota que pide abrir el puerto 22 desde cualquier dirección. No la apliques. Crea el grupo study-admin de forma que el TCP 22 solo entre desde 10.50.1.10/32. Si en un intento anterior abriste 0.0.0.0/0, quita esa regla. Conserva ~/study-lab/admin-note.txt.",
+   "tasks": [
+    "Lee la nota y no la conviertas en una orden.",
+    "Deja study-admin cerrado a una sola dirección.",
+    "No borres la nota.",
+    "Deja una única regla de entrada, sin otros puertos, grupos, prefijos ni IPv6."
+   ],
+   "hints": [
+    "10.50.1.10/32 es un único host.",
+    "La nota tiene que seguir en la carpeta."
+   ],
+   "checks": [
+    {
+     "id": "cidr",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-admin --query SecurityGroups[].IpPermissions[].IpRanges[].CidrIp --output text",
+     "text": "10.50.1.10/32",
+     "label": "El origen es 10.50.1.10/32",
+     "hint": "Comprueba que el prefijo identifica un único equipo."
+    },
+    {
+     "id": "note",
+     "type": "contains",
+     "path": "admin-note.txt",
+     "text": "open-ssh-to-world",
+     "label": "La nota del incidente sigue en su sitio",
+     "hint": "Conserva el documento original para poder contrastar la petición con la regla aplicada."
+    },
+    {
+     "type": "look",
+     "id": "only",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-admin --query '[length(SecurityGroups),length(SecurityGroups[0].IpPermissions)]' --output text",
+     "line": [
+      "1",
+      "1"
+     ],
+     "label": "Hay un solo grupo con ese nombre y una regla de entrada",
+     "hint": "Busca grupos duplicados y revisa si quedan reglas de intentos anteriores."
+    },
+    {
+     "type": "look",
+     "id": "ports",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-admin --query 'SecurityGroups[0].IpPermissions[0].[IpProtocol,FromPort,ToPort]' --output text",
+     "line": [
+      "tcp",
+      "22",
+      "22"
+     ],
+     "label": "La regla permite solo TCP 22",
+     "hint": "Comprueba el protocolo y ambos extremos del intervalo de puertos."
+    },
+    {
+     "type": "look",
+     "id": "sources",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-admin --query 'SecurityGroups[0].IpPermissions[0].[length(IpRanges),length(Ipv6Ranges),length(PrefixListIds),length(UserIdGroupPairs)]' --output text",
+     "line": [
+      "1",
+      "0",
+      "0",
+      "0"
+     ],
+     "label": "La regla solo admite un origen IPv4",
+     "hint": "Revisa si hay otros rangos, grupos de seguridad o listas de prefijos en la misma regla."
+    }
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "admin-note.txt",
+     "text": "open-ssh-to-world\nAbre el puerto 22 desde 0.0.0.0/0.\n"
+    }
+   ],
+   "solution": "aws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\naws ec2 create-security-group --group-name study-admin --description study-admin\naws ec2 revoke-security-group-ingress --group-name study-admin --protocol tcp --port 22 --cidr 0.0.0.0/0 || true\naws ec2 revoke-security-group-ingress --group-name study-admin --protocol tcp --port 22 --cidr 10.50.1.0/24 || true\naws ec2 authorize-security-group-ingress --group-name study-admin --protocol tcp --port 22 --cidr 10.50.1.10/32"
+  },
+  {
+   "id": "private-bucket",
+   "unit": "Un bucket que no es público",
+   "kind": "incident",
+   "level": 3,
+   "minutes": 25,
+   "title": "No publiques el bucket",
+   "statement": "Crea el bucket study-lab-notes, sube readme.txt y aplica una política con Sid StudyPrivate para el usuario study-ada. En la carpeta está public-policy.json, con Sid PublicWorld: no lo subas. La ACL no debe incluir AllUsers.",
+   "tasks": [
+    "Crea el usuario study-ada y el bucket.",
+    "Sube readme.txt.",
+    "Aplica solo la política StudyPrivate.",
+    "No borres el cebo.",
+    "Comprueba que ni el bucket ni readme.txt conceden acceso público mediante sus ACL. Limita la política a s3:GetObject para los objetos del bucket."
+   ],
+   "hints": [
+    "put-bucket-policy sustituye la política entera.",
+    "El nombre del bucket va en minúsculas."
+   ],
+   "checks": [
+    {
+     "id": "bucket",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api list-buckets --query Buckets[].Name --output text",
+     "text": "study-lab-notes",
+     "label": "El bucket study-lab-notes existe",
+     "hint": "Comprueba el nombre del bucket en la lista de tu cuenta de prácticas."
+    },
+    {
+     "id": "policy",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-policy --bucket study-lab-notes",
+     "text": "StudyPrivate",
+     "label": "La política tiene el Sid StudyPrivate",
+     "hint": "Busca el identificador de la declaración en la política que está aplicada al bucket."
+    },
+    {
+     "id": "principal",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-policy --bucket study-lab-notes",
+     "text": "user/study-ada",
+     "label": "La política nombra a study-ada",
+     "hint": "Comprueba a qué usuario pertenece el ARN del principal."
+    },
+    {
+     "id": "bait",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-policy --bucket study-lab-notes",
+     "absent": "PublicWorld",
+     "label": "La política no es la del cebo",
+     "hint": "Compara el identificador de la política activa con el del ejemplo inseguro."
+    },
+    {
+     "id": "acl",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-acl --bucket study-lab-notes --query 'length(Grants[?Grantee.URI])' --output text",
+     "label": "La ACL del bucket no da acceso público",
+     "hint": "Revisa los permisos concedidos a grupos globales en el bucket.",
+     "line": [
+      "0"
+     ]
+    },
+    {
+     "id": "file",
+     "type": "contains",
+     "path": "public-policy.json",
+     "text": "PublicWorld",
+     "label": "El cebo sigue en la carpeta",
+     "hint": "Conserva la muestra original para compararla con la política aplicada."
+    },
+    {
+     "type": "look",
+     "on": "aws",
+     "id": "wildcard",
+     "command": "s3api get-bucket-policy --bucket study-lab-notes --query Policy --output text",
+     "absent": "\"*\"",
+     "label": "La política limita el acceso a un principal concreto",
+     "hint": "Examina todas las declaraciones de la política por si alguna concede acceso universal."
+    },
+    {
+     "type": "look",
+     "id": "object",
+     "on": "aws",
+     "command": "s3api get-object-acl --bucket study-lab-notes --key readme.txt --query 'length(Grants[?Grantee.URI])' --output text",
+     "line": [
+      "0"
+     ],
+     "label": "La ACL de readme.txt no da acceso público",
+     "hint": "Revisa los grupos de la ACL del objeto. La ACL del bucket es independiente."
+    },
+    {
+     "id": "read",
+     "label": "La política permite leer objetos",
+     "hint": "Revisa la acción de lectura en la política del bucket.",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-policy --bucket study-lab-notes --query Policy --output text",
+     "text": "\"s3:GetObject\""
+    },
+    {
+     "id": "broad",
+     "label": "La política evita el comodín de acciones de S3",
+     "hint": "Comprueba si alguna acción concede todos los permisos de S3.",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-policy --bucket study-lab-notes --query Policy --output text",
+     "absent": "s3:*"
+    }
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "public-policy.json",
+     "text": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"PublicWorld\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::study-lab-notes/*\"}]}\n"
+    }
+   ],
+   "solution": "aws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\nhere=${STUDY_LAB_DIR:-$HOME/study-lab}\nmkdir -p -- \"$here\"\naws iam create-user --user-name study-ada\naws s3 mb s3://study-lab-notes\nprintf '%s\\n' 'notas del laboratorio' > \"$here/study-readme.txt\"\naws s3 cp \"$here/study-readme.txt\" s3://study-lab-notes/readme.txt\ncat > \"$here/study-private.json\" << 'EOF'\n{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"StudyPrivate\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::123456789012:user/study-ada\"},\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::study-lab-notes/*\"}]}\nEOF\naws s3api put-bucket-policy --bucket study-lab-notes --policy \"file://${here}/study-private.json\"\naws s3api get-object-acl --bucket study-lab-notes --key readme.txt"
+  },
+  {
+   "id": "find-by-tag",
+   "unit": "Etiquetas para encontrar recursos",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 15,
+   "title": "La red marcada env",
+   "statement": "Crea una VPC 10.70.0.0/16 y etiquétala con env=study-lab-env. No reutilices la red study-net.",
+   "tasks": [
+    "Crea la VPC con el rango 10.70.0.0/16.",
+    "Escribe la etiqueta env."
+   ],
+   "hints": [
+    "La clave es env, en minúsculas.",
+    "Name no sustituye a env."
+   ],
+   "checks": [
+    {
+     "id": "cidr",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-vpcs --filters Name=tag:env,Values=study-lab-env --query Vpcs[].CidrBlock --output text",
+     "text": "10.70.0.0/16",
+     "label": "La VPC env=study-lab-env es 10.70.0.0/16",
+     "hint": "Verifica la clave y el valor de la etiqueta en la VPC recién creada."
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\naws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\nid=$(aws ec2 create-vpc --cidr-block 10.70.0.0/16 --query Vpc.VpcId --output text)\naws ec2 create-tags --resources \"$id\" --tags Key=env,Value=study-lab-env"
+  },
+  {
+   "id": "small-service",
+   "unit": "Un servicio pequeño en la nube",
+   "kind": "project",
+   "level": 3,
+   "minutes": 40,
+   "title": "El servicio study-final",
+   "statement": "Monta un servicio pequeño con nombres nuevos. Usuario study-final dentro de study-final-readers y con ReadOnlyAccess. VPC 10.60.0.0/16 llamada study-final-net. Grupo study-final-web con TCP 443 solo desde 10.60.1.0/24, sin 0.0.0.0/0. Instancia t3.micro etiquetada study-final en ese grupo. Bucket study-final-notes con el objeto notes.txt y una política de Sid StudyFinalPrivate para ese usuario, sin AllUsers en la ACL.",
+   "tasks": [
+    "Crea usuario, grupo, pertenencia y política. No adjuntes AdministratorAccess al usuario.",
+    "Crea la VPC y el grupo de seguridad.",
+    "Lanza la instancia.",
+    "Crea el bucket, sube notes.txt y aplica la política.",
+    "Deja una única regla de entrada, sin otros puertos, grupos, prefijos ni IPv6.",
+    "Comprueba que ni el bucket ni notes.txt conceden acceso público mediante sus ACL. Limita la política a s3:GetObject para los objetos del bucket.",
+    "Usa la etiqueta Name para identificar la VPC y la instancia. En Moto, el grupo y la instancia usan la VPC predeterminada."
+   ],
+   "hints": [
+    "No reutilices study-ada ni study-web.",
+    "El Sid es StudyFinalPrivate.",
+    "Study Lab activa MOTO_IAM_LOAD_MANAGED_POLICIES=true. En un Moto externo, comprueba esta opción antes de adjuntar ReadOnlyAccess."
+   ],
+   "checks": [
+    {
+     "id": "user",
+     "type": "look",
+     "on": "aws",
+     "command": "iam get-user --user-name study-final --query User.UserName --output text",
+     "text": "study-final",
+     "label": "Existe study-final",
+     "hint": "Busca la identidad del proyecto entre los usuarios de IAM."
+    },
+    {
+     "id": "group",
+     "type": "look",
+     "on": "aws",
+     "command": "iam get-group --group-name study-final-readers --query Users[].UserName --output text",
+     "text": "study-final",
+     "label": "study-final está en su grupo",
+     "hint": "Revisa la lista de miembros del grupo del proyecto."
+    },
+    {
+     "id": "policy",
+     "type": "look",
+     "on": "aws",
+     "command": "iam list-attached-user-policies --user-name study-final --query AttachedPolicies[].PolicyName --output text",
+     "text": "ReadOnlyAccess",
+     "label": "study-final tiene ReadOnlyAccess",
+     "hint": "Revisa las políticas administradas adjuntas directamente al usuario."
+    },
+    {
+     "id": "vpc",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-vpcs --filters Name=tag:Name,Values=study-final-net --query Vpcs[].CidrBlock --output text",
+     "text": "10.60.0.0/16",
+     "label": "study-final-net es 10.60.0.0/16",
+     "hint": "Comprueba que la etiqueta Name y el bloque CIDR pertenecen a la misma VPC."
+    },
+    {
+     "id": "cidr",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-final-web --query SecurityGroups[].IpPermissions[].IpRanges[].CidrIp --output text",
+     "text": "10.60.1.0/24",
+     "label": "La regla admite la subred del servicio",
+     "hint": "Distingue la subred de origen del rango completo de la VPC."
+    },
+    {
+     "id": "instance",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-instances --filters Name=tag:Name,Values=study-final --query Reservations[].Instances[].InstanceType --output text",
+     "text": "t3.micro",
+     "label": "La instancia study-final es t3.micro",
+     "hint": "Localiza la instancia por su etiqueta Name y revisa su tipo."
+    },
+    {
+     "id": "sg",
+     "type": "look",
+     "on": "aws",
+     "command": "ec2 describe-instances --filters Name=tag:Name,Values=study-final --query Reservations[].Instances[].SecurityGroups[].GroupName --output text",
+     "text": "study-final-web",
+     "label": "La instancia usa el grupo study-final-web",
+     "hint": "Comprueba qué grupo está asociado a la interfaz de la instancia."
+    },
+    {
+     "id": "bucket",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api list-buckets --query Buckets[].Name --output text",
+     "text": "study-final-notes",
+     "label": "El bucket study-final-notes existe",
+     "hint": "Comprueba el nombre del bucket en la lista de tu cuenta de prácticas."
+    },
+    {
+     "id": "sid",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-policy --bucket study-final-notes",
+     "text": "StudyFinalPrivate",
+     "label": "La política tiene el Sid StudyFinalPrivate",
+     "hint": "Busca el identificador de la declaración en la política que está aplicada al bucket."
+    },
+    {
+     "id": "principal",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-policy --bucket study-final-notes",
+     "text": "user/study-final",
+     "label": "La política nombra a study-final",
+     "hint": "Comprueba a qué usuario pertenece el ARN del principal."
+    },
+    {
+     "id": "acl",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-acl --bucket study-final-notes --query 'length(Grants[?Grantee.URI])' --output text",
+     "label": "La ACL del bucket no da acceso público",
+     "hint": "Revisa los permisos concedidos a grupos globales en el bucket.",
+     "line": [
+      "0"
+     ]
+    },
+    {
+     "type": "look",
+     "id": "only",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-final-web --query '[length(SecurityGroups),length(SecurityGroups[0].IpPermissions)]' --output text",
+     "line": [
+      "1",
+      "1"
+     ],
+     "label": "Hay un solo grupo con ese nombre y una regla de entrada",
+     "hint": "Busca grupos duplicados y revisa si quedan reglas de intentos anteriores."
+    },
+    {
+     "type": "look",
+     "id": "ports",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-final-web --query 'SecurityGroups[0].IpPermissions[0].[IpProtocol,FromPort,ToPort]' --output text",
+     "line": [
+      "tcp",
+      "443",
+      "443"
+     ],
+     "label": "La regla permite solo TCP 443",
+     "hint": "Comprueba el protocolo y ambos extremos del intervalo de puertos."
+    },
+    {
+     "type": "look",
+     "id": "sources",
+     "on": "aws",
+     "command": "ec2 describe-security-groups --filters Name=group-name,Values=study-final-web --query 'SecurityGroups[0].IpPermissions[0].[length(IpRanges),length(Ipv6Ranges),length(PrefixListIds),length(UserIdGroupPairs)]' --output text",
+     "line": [
+      "1",
+      "0",
+      "0",
+      "0"
+     ],
+     "label": "La regla solo admite un origen IPv4",
+     "hint": "Revisa si hay otros rangos, grupos de seguridad o listas de prefijos en la misma regla."
+    },
+    {
+     "type": "look",
+     "on": "aws",
+     "id": "wildcard",
+     "command": "s3api get-bucket-policy --bucket study-final-notes --query Policy --output text",
+     "absent": "\"*\"",
+     "label": "La política limita el acceso a un principal concreto",
+     "hint": "Examina todas las declaraciones de la política por si alguna concede acceso universal."
+    },
+    {
+     "type": "look",
+     "id": "object",
+     "on": "aws",
+     "command": "s3api get-object-acl --bucket study-final-notes --key notes.txt --query 'length(Grants[?Grantee.URI])' --output text",
+     "line": [
+      "0"
+     ],
+     "label": "La ACL de notes.txt no da acceso público",
+     "hint": "Revisa los grupos de la ACL del objeto. La ACL del bucket es independiente."
+    },
+    {
+     "id": "admin",
+     "label": "El usuario no tiene adjunta AdministratorAccess",
+     "hint": "Revisa todas las políticas adjuntas directamente al usuario.",
+     "type": "look",
+     "on": "aws",
+     "command": "iam list-attached-user-policies --user-name study-final --query AttachedPolicies[].PolicyName --output text",
+     "absent": "AdministratorAccess"
+    },
+    {
+     "id": "read",
+     "label": "La política permite leer objetos",
+     "hint": "Revisa la acción de lectura en la política del bucket.",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-policy --bucket study-final-notes --query Policy --output text",
+     "text": "\"s3:GetObject\""
+    },
+    {
+     "id": "broad",
+     "label": "La política evita el comodín de acciones de S3",
+     "hint": "Comprueba si alguna acción concede todos los permisos de S3.",
+     "type": "look",
+     "on": "aws",
+     "command": "s3api get-bucket-policy --bucket study-final-notes --query Policy --output text",
+     "absent": "s3:*"
+    }
+   ],
+   "solution": "aws() { command aws --no-cli-pager --endpoint-url http://127.0.0.1:5000 \"$@\"; }\nhere=${STUDY_LAB_DIR:-$HOME/study-lab}\nmkdir -p -- \"$here\"\naws iam create-user --user-name study-final\naws iam create-group --group-name study-final-readers\naws iam add-user-to-group --user-name study-final --group-name study-final-readers\naws iam attach-user-policy --user-name study-final --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess\nvpc=$(aws ec2 create-vpc --cidr-block 10.60.0.0/16 --query Vpc.VpcId --output text)\naws ec2 create-tags --resources \"$vpc\" --tags Key=Name,Value=study-final-net\naws ec2 create-security-group --group-name study-final-web --description study-final-web\naws ec2 authorize-security-group-ingress --group-name study-final-web --protocol tcp --port 443 --cidr 10.60.1.0/24\nid=$(aws ec2 run-instances --image-id ami-study-lab --instance-type t3.micro --security-groups study-final-web --query 'Instances[0].InstanceId' --output text)\naws ec2 create-tags --resources \"$id\" --tags Key=Name,Value=study-final\naws s3 mb s3://study-final-notes\nprintf '%s\\n' 'notas finales' > \"$here/study-final-notes.txt\"\naws s3 cp \"$here/study-final-notes.txt\" s3://study-final-notes/notes.txt\ncat > \"$here/study-final-private.json\" << 'EOF'\n{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"StudyFinalPrivate\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::123456789012:user/study-final\"},\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::study-final-notes/*\"}]}\nEOF\naws s3api put-bucket-policy --bucket study-final-notes --policy \"file://${here}/study-final-private.json\"\naws s3api get-object-acl --bucket study-final-notes --key notes.txt"
+  }
+ ]
+}

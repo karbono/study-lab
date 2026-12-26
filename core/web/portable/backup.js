@@ -16,8 +16,15 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
     unsure: () => t("It could not be checked that this repository is private. Look at it and save again to confirm it.", "No se ha podido comprobar que este repositorio es privado. Míralo y vuelve a guardar para confirmarlo."),
     nothing: () => t("There are no courses or progress here now, so the copy was left as it was.", "Ahora mismo aquí no hay cursos ni progreso, así que la copia se ha dejado como estaba."),
     busy: () => t("A copy is being made right now.", "Ahora mismo se está haciendo una copia."),
+    signin: () => t("Sign-in is required for the private copy. This open server does not ask for it, so the copy is not available.", "Hace falta iniciar sesión para la copia privada. Este servidor abierto no la pide, así que la copia no está disponible."),
   };
   const why = code => (WHY[code] || (() => t("It did not work. The reason is in the log of the server.", "No ha funcionado. El motivo está en el registro del servidor.")))();
+  function cause(e) {
+    const msg = String(e?.message || "");
+    if (e instanceof TypeError || e?.name === "TimeoutError" || e?.name === "AbortError" || /Failed to fetch|Load failed|NetworkError/i.test(msg)) return t("Needs a connection to the server.", "Necesita conexión con el servidor.");
+    if (msg === "Login required") return WHY.signin();
+    return why(msg);
+  }
   async function api(body) {
     const r = await fetch("/api/backup", body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(900000) } : { cache: "no-store" });
     const j = await r.json().catch(() => ({}));
@@ -29,7 +36,7 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
     if (busy) return;
     busy = true; note = text; bad = false;
     paint();
-    try { state = await api(body); note = done(state); if (state.brought?.length) await reload().catch(() => {}); } catch (e) { note = why(e.message); bad = true; state = await api().catch(() => state); }
+    try { state = await api(body); note = done(state); if (state.brought?.length) await reload().catch(() => {}); } catch (e) { note = cause(e); bad = true; state = await api().catch(() => state); }
     busy = false;
     paint();
   }
@@ -81,7 +88,7 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
   }
   return () => {
     if (!state) {
-      api().then(j => { state = j; paint(); }, () => { if (page() === "backup") view.replaceChildren(info(t("Needs a connection to the server.", "Necesita conexión con el servidor."))); });
+      api().then(j => { state = j; paint(); }, e => { if (page() === "backup") view.replaceChildren(info(cause(e))); });
       return [info("…")];
     }
     return [...(!state.available ? [box(p(WHY.nogit()))] : !state.connected ? first() : state.on ? ready() : second()),

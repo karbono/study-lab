@@ -39,16 +39,20 @@ else:  # the public edition does not carry the RHCSA course
 import labctl
 import labs
 import backup
+import devices
 import machines
+import paths
+import platforms
 import proxmox
 import software
+import update
 
 ROOT = catalog.ROOT/"rhcsa"
 WEB = CORE/"web"
-CONF = BASE/"private"/"lab.conf"
+CONF = catalog.DATA/"private"/"lab.conf"
 HOST = os.getenv("STUDY_BIND","127.0.0.1")
-PROGRESS = Path(os.getenv("STUDY_PROGRESS_DIR",BASE/"progress"))
-MEDIA = Path(os.getenv("STUDY_MEDIA_DIR",BASE/"media"))
+PROGRESS = Path(os.getenv("STUDY_PROGRESS_DIR",catalog.DATA/"progress"))
+MEDIA = Path(os.getenv("STUDY_MEDIA_DIR",catalog.DATA/"media"))
 MOUNTS = {"course":MEDIA/"rhcsa", "subs":catalog.SUBS/"rhcsa"}
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
             "-o", "StrictHostKeyChecking=yes"]
@@ -168,6 +172,18 @@ def read_progress(path):
 def valid_state(state):
     return (isinstance(state, dict) and state.get("version") in (1, 2)
             and isinstance(state.get("videos", {}), dict))
+
+
+def progress_writable(ident):
+    """A course set aside stays aside. An offline browser must not create it again."""
+    return bool(ident) and ident in catalog.metadata and not catalog.is_retired(ident)
+
+
+def connector_notice(missing):
+    """Both languages: whoever installed it may read the log in either."""
+    if not missing:
+        return ""
+    return "Missing connector / Falta el conector: " + ", ".join(missing)
 
 
 def write_progress(path,state, base):
@@ -412,15 +428,16 @@ def run_exam(body):
 
 CHECKS_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_CHECKS")=="1"
 LAB_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_RHCSA_LABS")=="1"
-IMPORT = {"/api/import/"+x for x in ("draft","publish","review","proposal","brief","revise","drafts","open","discard","scan","plan","job",*catalog.FIND)}
+IMPORT = {"/api/import/"+x for x in ("draft","publish","review","proposal","brief","revise","confirm","drafts","open","discard","scan","plan","job","example","aside","restore",*catalog.FIND)}
 # Both interfaces use one stylesheet and one icon set. The alias keeps them inside the offline scope.
-SHARED = {"/portable/shell.css":["style.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
-          "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/flow.js":["flow.js"]}
+SHARED = {"/portable/shell.css":["style.css"],"/portable/living.css":["living.css"],"/portable/session.css":["session.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
+          "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/flow.js":["flow.js"],"/portable/living.js":["living.js"],"/portable/session.js":["session.js"]}
 # Free photos and fonts of the app. The login page needs them too.
 ASSET = re.compile(r"/portable/(photos/[a-z]+(-s)?\.webp|fonts/[a-z]+\.woff2)")
 COVER = re.compile(r"/portable/covers/([a-z0-9][a-z0-9_-]{0,62})/([a-z0-9-]+\.[a-z]+)")
 LIMITS = {"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/proposal":4_000_000,
-          "/api/import/review":64_000,"/api/labs":100_000,"/api/cover":2_100_000}
+          "/api/import/review":64_000,"/api/import/seek":64_000,"/api/import/bring":64_000,
+          "/api/labs":100_000,"/api/cover":2_100_000}
 ALLOWED = {"localhost","127.0.0.1","[::1]"} | set(os.getenv("STUDY_HOSTS","").split(","))
 
 
@@ -488,20 +505,136 @@ def machine_api(body=None):
     return 400,{"error":"action"}
 
 
+def device_api(body=None):
+    """Same gate as the machines: login, and nothing runs when checks are switched off."""
+    if os.getenv("STUDY_ENABLE_CHECKS")=="0":
+        return 403,{"error":"off"}
+    folder = machine_folder()
+    if body is None:
+        return 200,{"devices":[devices.public(d) for d in devices.rows(folder)],"catalogue":platforms.catalogue()}
+    action = body.get("action")
+    try:
+        if action=="recipe":
+            return 200,devices.recipe(folder,body.get("platform"),body.get("user") or "")
+        if action=="scan":
+            return 200,devices.scan(body.get("host"),body.get("port") or 22,bool(body.get("old")))
+        if action=="add":
+            return 200,{"device":devices.public(devices.add(folder,body))}
+        if action=="test":
+            if not isinstance(body.get("id"),str):
+                raise machines.MachineError("unknown")
+            return 200,{"device":devices.public(devices.test(folder,body["id"]))}
+        if action=="remove":
+            if not isinstance(body.get("id"),str):
+                raise machines.MachineError("unknown")
+            devices.remove(folder,body["id"])
+            return 200,{"ok":True}
+    except machines.MachineError as error:
+        return 409,{"error":str(error)}
+    return 400,{"error":"action"}
+
+
+def lost_devices(config):
+    """Platforms whose device, chosen for this course, is no longer connected. Another one never takes its place by itself."""
+    if API_MODE!="auth" or os.getenv("STUDY_ENABLE_CHECKS")=="0":
+        return []
+    here = {(d["platform"],d["id"]) for d in devices.rows(machine_folder()) if d.get("seen")}
+    return [k for k,v in ((config or {}).get("devices") or {}).items() if (k,v) not in here]
+
+
+def picked_devices(config):
+    """One connected device per platform: the one this course chose, or the last one that answered when it chose none."""
+    if API_MODE!="auth" or os.getenv("STUDY_ENABLE_CHECKS")=="0":
+        return {}
+    groups = {}
+    for d in devices.rows(machine_folder()):
+        if d.get("seen"):
+            groups.setdefault(d["platform"],[]).append(d)
+    chosen = (config or {}).get("devices") or {}
+    gear = {}
+    for platform,group in groups.items():
+        want = chosen.get(platform)
+        d = next((d for d in group if d["id"]==want),None) if want else max(group,key=lambda d:d.get("seen") or 0)
+        if d:
+            gear[platform] = d
+    return gear
+
+
+def _with_gear(config):
+    gear,lost = picked_devices(config),lost_devices(config)
+    if not gear and not lost:
+        return config
+    caps = [c for c in config.get("caps") or [] if c not in lost]
+    mapping = {k:v for k,v in (config.get("devices") or {}).items() if k not in lost}
+    for platform,d in gear.items():
+        mapping[platform] = d["id"]
+        if platform not in caps:
+            caps.append(platform)
+    config = dict(config,caps=caps,devices=mapping)
+    if config.get("mode")=="theory" and gear:
+        config["configured"] = True
+    return config
+
+
+def look_for_update():
+    try:
+        update.check()
+    except Exception:
+        logging.exception("Updates")
+
+
+def restart():
+    """core/start.py is waiting for this code. The page gets its answer first."""
+    time.sleep(1.5)
+    logging.shutdown()
+    os._exit(update.RESTART)
+
+
+def change_version(action):
+    if action=="check":
+        update.check(True)
+    elif action in ("install","back"):
+        # What takes minutes on another machine would be cut in half.
+        if proxmox.current(machine_folder()).get("state")=="running" or (catalog.job or {}).get("state")=="working":
+            raise update.UpdateError("busy")
+        if action=="back":
+            update.back()
+            threading.Thread(target=restart,daemon=True).start()
+        elif update.status()["step"]:
+            raise update.UpdateError("busy")
+        else:
+            update.allowed()
+            def work():
+                try:
+                    update.install(restart)
+                except update.UpdateError:
+                    pass
+            update._step("download")
+            threading.Thread(target=work,daemon=True).start()
+    else:
+        raise update.UpdateError("action")
+    return update.status()
+
+
 def lab_target(ident):
     """The environment of a course. While nothing was chosen, the first connected machine that can do its exercises."""
     folder,provider = PROGRESS/".labs",catalog.metadata[ident]["labProvider"]
     config = labs.load(folder,ident,provider)
+    saved_devices = config.get("devices")
     chosen = (folder/(ident+".json")).is_file()
     if API_MODE!="auth" or (chosen and config["mode"]!="machine"):
-        return config,None
+        return _with_gear(config),None
     known = [m for m in machine_list() if m["seen"]]
     m = next((x for x in known if x["id"]==config.get("machine")),None) if chosen else max(known,key=lambda x:len(x["caps"]),default=None)
     if not m:
-        return config if not chosen else dict(config,configured=False,caps=[]),None
+        config = config if not chosen else dict(config,configured=False,caps=[])
+        return _with_gear(config),None
     # An empty list is what the page sends for "whatever that machine can do".
     caps = [c for c in m["caps"] if not (chosen and config["caps"]) or c in config["caps"]]
-    return dict(mode="machine",machine=m["id"],caps=caps,configured=True),m
+    merged = dict(mode="machine",machine=m["id"],caps=caps,configured=True)
+    if saved_devices:
+        merged["devices"] = saved_devices
+    return _with_gear(merged),m
 
 
 def course_labs(ident,body=None):
@@ -511,14 +644,17 @@ def course_labs(ident,body=None):
     if body is not None and body.get("action")=="configure":
         labs.save(PROGRESS/".labs",ident,body.get("config"))
     config,machine = lab_target(ident)
-    # Connecting a machine is the permission to use it. STUDY_ENABLE_CHECKS=0 forbids it on this server.
-    direct = CHECKS_ENABLED or (machine is not None and os.getenv("STUDY_ENABLE_CHECKS")!="0")
+    lost = lost_devices(labs.load(PROGRESS/".labs",ident,catalog.metadata[ident]["labProvider"]))
+    gear = {k:d for k,d in picked_devices(config).items() if k not in lost}
+    # Connecting a machine, or a piece of equipment, is the permission to use it.
+    # STUDY_ENABLE_CHECKS=0 forbids it on this server.
+    direct = CHECKS_ENABLED or ((machine is not None or bool(gear)) and os.getenv("STUDY_ENABLE_CHECKS")!="0")
     if body is not None and body.get("action")!="configure":
         lab = next((x for x in rows if x["id"]==body.get("lab")),None)
         if not lab:
             return 404,{"error":"unknown lab"}
         if body.get("action")=="script":
-            return 200,{"script":labs.script(lab)}
+            return 200,{"script":labs.script(lab),"orders":labs.orders(lab)}
         if body.get("action")=="grade":
             return 200,labs.grade(lab,body.get("output"))
         if body.get("action") in ("run","prepare"):
@@ -528,14 +664,25 @@ def course_labs(ident,body=None):
                 return 400,{"error":"Confirmation required"}
             if config["mode"]=="machine" and not machine:
                 return 409,{"error":"machine-unknown"}
-            remote = lambda script,timeout,root: machines.remote(machine_folder(),machine,script,timeout,root)
+            remote = (lambda script,timeout,root: machines.remote(machine_folder(),machine,script,timeout,root)) if machine else None
             try:
-                return 200,labs.execute(lab,config,remote=remote) if body["action"]=="run" else labs.prepare(lab,config,remote)
+                result = labs.execute(lab,config,remote=remote,gear=gear,folder=machine_folder()) if body["action"]=="run" else labs.prepare(lab,config,remote,gear=gear,folder=machine_folder())
+                return 200,result
             except machines.MachineError as error:
                 return 409,{"error":"machine-"+str(error)}
         raise ValueError("action")
-    return 200,{"config":config,"caps":labs.CAPS,"defaults":labs.DEFAULT_CAPS,"direct":direct,
-                "suggest":software.suggest(course),"machine":machines.public(machine) if machine else None,"canConnect":API_MODE=="auth",
+    suggested = []
+    path_sw = paths.software_for(catalog.metadata[ident].get("path"))
+    for sid in [*path_sw,*software.suggest(course)]:
+        if sid in suggested or sid not in software.SOFTWARE:
+            continue
+        rival = software.SOFTWARE[sid].get("rival")
+        if rival and rival in suggested:
+            continue
+        suggested.append(sid)
+    return 200,{"config":config,"caps":labs.CAPS,"machineCaps":labs.machine_caps(),"remedy":{c:labs.remedy(c) for c in labs.CAPS},"defaults":labs.DEFAULT_CAPS,"direct":direct,
+                "suggest":suggested,"machine":machines.public(machine) if machine else None,"canConnect":API_MODE=="auth",
+                "devices":{k:devices.public(d) for k,d in gear.items()},"lost":lost,
                 "labs":{x["id"]:labs.availability(x,config) for x in rows}}
 
 
@@ -557,7 +704,9 @@ class Handler(SimpleHTTPRequestHandler):
         default = "rhcsa" if catalog.metadata.get("rhcsa",{}).get("native") else None
         ids = urllib.parse.parse_qs(query,keep_blank_values=True).get("course",[default])
         self.path = path
-        if len(ids)!=1 or (ids[0] is not None and ids[0] not in catalog.metadata) or (ids[0] is None and path=="/api/progress"):
+        # A course set aside still has its page, so it can be brought back. Its files do not.
+        retired = len(ids)==1 and ids[0] is not None and catalog.is_retired(ids[0])
+        if len(ids)!=1 or (ids[0] is not None and ids[0] not in catalog.metadata and not retired) or (ids[0] is None and path=="/api/progress"):
             self.send_error(404)
             return False
         self.requested_course = ids[0] if "course" in urllib.parse.parse_qs(query,keep_blank_values=True) else None
@@ -800,7 +949,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(raw)
         if self.path == "/api/courses":
-            return self.send_json({"courses":[dict(m,cover=covers.load(shelf(),k)) for k,m in list(catalog.metadata.items())],"lang":catalog.LANGUAGE,"autoLang":catalog.AUTO,
+            return self.send_json({"courses":[dict(m,cover=covers.load(shelf(),k)) for k,m in list(catalog.metadata.items())],"aside":catalog.retired_rows(),"lang":catalog.LANGUAGE,"autoLang":catalog.AUTO,
                 "downloaders":downloads.enabled(),"transcribe":importlib.util.find_spec("faster_whisper") is not None,
                 "defaultLab":lab if (lab:=os.getenv("STUDY_DEFAULT_LAB")) in catalog.library.PROVIDERS else "theory",
                 "brand":os.getenv("STUDY_NAME","Study Lab")[:60],
@@ -815,6 +964,12 @@ class Handler(SimpleHTTPRequestHandler):
                 except (OSError,ValueError,KeyError):
                     pass
             return self.send_json({"error":"Unknown job"},404)
+        if self.path == "/api/update":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            if update.enabled():
+                threading.Thread(target=look_for_update,daemon=True).start()
+            return self.send_json(update.status())
         if self.path == "/api/labs":
             if not self.course or self.native:
                 return self.send_json({"error":"No configurable labs"},404)
@@ -823,12 +978,19 @@ class Handler(SimpleHTTPRequestHandler):
             if API_MODE != "auth":
                 return self.send_json({"error":"Login required"},403)
             return self.send_json(dict(machine_api()[1],proxmox=proxmox.status(machine_folder())))
+        if self.path == "/api/devices":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            status,result = device_api()
+            return self.send_json(result,status)
         if self.path == "/api/backup":
             if API_MODE != "auth":
                 return self.send_json({"error":"Login required"},403)
             return self.send_json(backup.status(PROGRESS/".backup"))
         if self.path == "/api/import/inbox":
             return self.send_json({"folders":catalog._inbox(),"free":catalog.brought(),"examples":catalog.samples()})
+        if self.path == "/api/import/paths":
+            return self.send_json(paths.catalogue(catalog.EXAMPLES,catalog.metadata))
         if self.path == "/api/study":
             return catalog.api(self,catalog.courses.copy(),lang=catalog.LANGUAGE)
         if self.path in ("/api/status","/api/lab") and (not LAB_ENABLED or not self.native):
@@ -852,6 +1014,8 @@ class Handler(SimpleHTTPRequestHandler):
                 rows.append(dict(academy.glance(ident,state,day,file.stat().st_mtime if saved else None),cover=covers.load(shelf(),ident)))
             return self.send_json({"courses":rows,"today":day.isoformat()})
         if self.path == "/api/progress":
+            if not progress_writable(self.course):
+                return self.send_json({"error":"This course was set aside"},410)
             state, h = read_progress(self.progress)
             return self.send_json({"state": state, "hash": h})
         if self.path == "/api/lab":
@@ -912,6 +1076,13 @@ class Handler(SimpleHTTPRequestHandler):
             except (OSError,ValueError,KeyError):
                 logging.exception("Backup")
                 return self.send_json({"error":"failed"},500)
+        if self.path == "/api/update":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            try:
+                return self.send_json(change_version(body.get("action")))
+            except update.UpdateError as error:
+                return self.send_json({"error":str(error)},409)
         if self.path == "/api/proxmox":
             if API_MODE != "auth":
                 return self.send_json({"error":"Login required"},403)
@@ -927,6 +1098,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error":"Login required"},403)
             try:
                 status,result = machine_api(body)
+            except (OSError,subprocess.SubprocessError):
+                status,result = 503,{"error":"unreachable"}
+            return self.send_json(result,status)
+        if self.path == "/api/devices":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            try:
+                status,result = device_api(body)
             except (OSError,subprocess.SubprocessError):
                 status,result = 503,{"error":"unreachable"}
             return self.send_json(result,status)
@@ -951,6 +1130,8 @@ class Handler(SimpleHTTPRequestHandler):
             status,result = catalog.change(self.path.rsplit("/",1)[1],body)
             return self.send_json(result,status)
         if self.path == "/api/progress":
+            if not progress_writable(self.course):
+                return self.send_json({"error":"This course was set aside"},410)
             if not isinstance(body.get("state"),dict) or (self.native and not valid_state(body["state"])) :
                 return self.send_json({"error": "not a tracker state"}, 400)
             saved, state, h = write_progress(self.progress,body["state"], body.get("base"))
@@ -1009,6 +1190,9 @@ def main():
         print(f"API open without login on {HOST} (STUDY_API_OPEN=1)", flush=True)
     if API_MODE == "auth":
         backup.watch(PROGRESS/".backup",places())
+    missing = [name for name,mod in (("pg8000","pg8000"),("PyMySQL","pymysql"),("pymongo","pymongo"),("python-tds","pytds"),("oracledb","oracledb")) if importlib.util.find_spec(mod) is None]
+    if notice := connector_notice(missing):
+        print(notice, flush=True)
     srv = ThreadingHTTPServer((HOST, port), Handler)
     print(f"Study Lab · http://{HOST}:{port}/ · {len(catalog.courses)} courses · labs enabled: {LAB_ENABLED}",
           flush=True)

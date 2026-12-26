@@ -3,7 +3,7 @@
   <img src="core/web/portable/icon.svg" alt="" width="88" height="88">
   <h1>Study Lab</h1>
   <p><strong>Convierte tus apuntes, libros y vídeos en un curso que puedas estudiar.</strong><br>
-  En tu propio equipo, privado, en el móvil y en el ordenador. Sin cuenta de IA.</p>
+  La academia de informática que te montas en tu propio equipo: cursos, máquinas de práctica y exámenes. Sin cuenta de IA.</p>
   <p>
     <a href="https://github.com/karbono/study-lab/actions/workflows/ci.yml"><img src="https://github.com/karbono/study-lab/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-AGPL--3.0-3b6fe0.svg" alt="AGPL-3.0"></a>
@@ -13,11 +13,13 @@
 
 <p align="center"><img src="docs/screenshots/es-academy-desktop.webp" alt="La academia con un curso en marcha" width="100%"></p>
 
-| Hoy | Un capítulo | Práctica | Modo claro |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/es-today.webp" alt="Lo que toca hoy"> | <img src="docs/screenshots/es-chapter.webp" alt="Un capítulo con su teoría"> | <img src="docs/screenshots/es-practice.webp" alt="Práctica"> | <img src="docs/screenshots/es-chapters-light.webp" alt="Lista de capítulos en modo claro"> |
+| Hoy | Un capítulo |
+| :---: | :---: |
+| <img src="docs/screenshots/es-today.webp" alt="Lo que toca hoy"> | <img src="docs/screenshots/es-chapter.webp" alt="Un capítulo con su práctica al lado"> |
+| **Práctica** | **Repaso** |
+| <img src="docs/screenshots/es-practice.webp" alt="Un ejercicio de Linux"> | <img src="docs/screenshots/es-session.webp" alt="Repaso a pantalla completa"> |
 
-<sub>Capturas del ejemplo inventado que trae la app.</sub>
+<sub>Capturas de los cursos de muestra que trae la app.</sub>
 
 ## Arranque
 
@@ -34,14 +36,23 @@ La última orden enseña tu clave de acceso, creada en el primer arranque. Abre 
 
 ## Tu primer curso
 
-La academia empieza vacía y te guía:
+La academia empieza vacía. En **Crear curso** eliges por dónde empezar:
 
-1. **Reúne tu material.** Pega apuntes, sube hasta 12 archivos (16 MB en total) o deja una carpeta en `inbox/`. Lee PDF con texto, EPUB sin protección, Markdown, HTML, texto y subtítulos VTT o SRT. Si no tienes nada a mano, **Buscar material libre** consulta Internet Archive, Wikibooks, Wikiversity, GitHub y PeerTube, y enseña autor y licencia.
+- **Un curso ya hecho.** Se publica con un clic y trae ejercicios que se preparan y se corrigen solos. [Los que hay](#cursos-ya-hechos).
+- **Una ruta.** Unas 60, de sistemas, redes, seguridad, programación, bases de datos, datos e IA, contenedores, automatización, nube, monitorización, almacenamiento, virtualización y web. Trae los objetivos, busca material libre contigo y propone la máquina para practicar.
+- **Tu material.** Lo que ya tengas.
+
+Vale cualquier tema, sea o no de informática. Con una ruta o con tu material, el camino es el mismo:
+
+1. **Reúne las fuentes.** Pega apuntes, sube hasta 12 archivos (16 MB en total) o deja una carpeta en `inbox/`. Lee PDF con texto, EPUB sin protección, Markdown, HTML, texto y subtítulos VTT o SRT. Después te pregunta si **busca más**: documentación oficial, material libre (Internet Archive, Wikibooks, Wikiversity, GitHub y PeerTube) y foros (Stack Exchange y Hacker News). Enseña autor y licencia, y tú eliges qué entra. Fuera solo sale el tema que escribes.
 2. **Cuenta para qué lo quieres.** Un examen, el trabajo o curiosidad, tu tiempo y lo que ya sabes. «No lo sé» también vale.
-3. **Lee el informe.** Qué cubren tus fuentes, qué se repite, en qué se contradicen y qué falta.
-4. **Revisa, publica y estudia.** Nada entra en un curso hasta que lo apruebas. **+ Añadir material** lo hace crecer después y conserva tu progreso.
+3. **Confirma lo dudoso.** Si un documento no parece del tema, te enseña un trozo y pregunta: va dentro, fuera o para otro curso. Hasta que contestas no se crea nada.
+4. **Lee el informe.** Qué cubren tus fuentes, qué se repite, en qué se contradicen y qué falta.
+5. **Revisa, publica y estudia.** Nada entra en un curso hasta que lo apruebas. **+ Añadir material** lo hace crecer después y conserva tu progreso.
 
-¿Prefieres verlo antes? La app trae un pequeño [curso de Linux](examples/README.md) propio, con ejercicios que se preparan y se comprueban solos.
+## Cursos ya hechos
+
+Escritos para Study Lab, en español y en inglés, con teoría, ejercicios, incidencias y un proyecto final: Linux, redes, Python, SQL y PostgreSQL, Git y contenedores, monitorización, almacenamiento, Kubernetes, automatización, nube y seguridad. [Qué trae cada uno](examples/README.md).
 
 ## Practica en máquinas de verdad
 
@@ -54,34 +65,44 @@ Abre **Practicar → Máquinas** y elige:
 | **Máquinas virtuales en tu Proxmox** | Ejecuta allí [un script](vm/README.md#en-tu-proxmox). Después las creas, enciendes y limpias desde la web, también desde tus propias ISOs | Lo mismo, en tu servidor |
 | **Una que ya tienes** | Su dirección en la web y una orden para pegar en ella | Cualquier Linux con SSH |
 
-| Máquinas | Se corrige solo | Examen práctico |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/es-machines.webp" alt="Elegir el sistema y el software de una máquina nueva"> | <img src="docs/screenshots/es-checked.webp" alt="Un ejercicio comprobado por SSH"> | <img src="docs/screenshots/es-exam.webp" alt="Un examen contra el reloj"> |
+| Máquinas | Se corrige solo |
+| :---: | :---: |
+| <img src="docs/screenshots/es-machines.webp" alt="Elegir el sistema y el software de una máquina nueva"> | <img src="docs/screenshots/es-checked.webp" alt="Un ejercicio comprobado por SSH"> |
+| **Examen práctico** | **Firewalls, switches y bases de datos** |
+| <img src="docs/screenshots/es-exam.webp" alt="Un examen contra el reloj"> | <img src="docs/screenshots/es-equipment.webp" alt="Conectar un firewall"> |
 
-Eliges el sistema (AlmaLinux, Rocky, CentOS, Fedora, Debian o Ubuntu) y el software (Docker, Kubernetes, PostgreSQL, GitLab, Grafana… 36 en la lista, y cualquier otro), y se instala todo sin preguntar. También se puede hacer [desde la terminal](vm/README.md#desde-la-terminal): `./study create web --system debian-13 --software docker`.
+Eliges el sistema (AlmaLinux, Rocky, CentOS, Fedora, Debian o Ubuntu) y el software (Docker, Kubernetes, PostgreSQL, GitLab, Grafana… 57 en la lista, y cualquier otro), y se instala todo sin preguntar. También se puede hacer [desde la terminal](vm/README.md#desde-la-terminal): `./study create web --system debian-13 --software docker`.
 
-Las tres primeras se conectan solas. Desde ese momento cada ejercicio tiene **Preparar** y **Comprobar**, y la página de examen ofrece uno práctico. La app tiene su propia clave SSH, confirma la identidad de cada máquina y no guarda contraseñas. Usa máquinas que sean solo para practicar: los ejercicios necesitan permisos de administrador.
+### Y con lo que no es Linux
+
+En la misma página conectas **firewalls** (FortiGate, Palo Alto, OPNsense, Check Point), **switches y routers** (Cisco, Juniper, Arista, MikroTik, VyOS, Aruba, Huawei…), **bases de datos** (PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, MongoDB, Redis) y **Windows Server**. Kubernetes, AWS, Azure y Google Cloud se consultan desde una máquina Linux conectada. La app te da lo que hay que pegar para crear una cuenta que solo mira: corrige consultando, nunca cambia la configuración de un equipo. Si no llega hasta él, pegas tú la salida y la corrige igual.
+
+### Cómo se corrige
+
+Las tres primeras máquinas se conectan solas. Desde ese momento cada ejercicio tiene **Preparar** y **Comprobar**, y la página de examen ofrece uno práctico. La app tiene su propia clave SSH, y confirma la identidad de cada máquina. Solo guarda contraseñas de los equipos y bases de datos que no admiten clave, en un fichero del servidor que no sale en ninguna página ni copia. Usa máquinas que sean solo para practicar: los ejercicios necesitan permisos de administrador.
 
 ## Tu copia privada
 
-**Copia privada**, al pie de la academia, te guía para crear un repositorio privado en GitHub, GitLab, Codeberg o tu propio servidor. Guarda ahí tus cursos, tu progreso y tus notas, los actualiza cada media hora y los recupera en otro ordenador. Rechaza repositorios públicos y nunca sube tu clave de acceso.
+**Más → Copia privada**, en el menú, te guía para crear un repositorio privado en GitHub, GitLab, Codeberg o tu propio servidor. Guarda ahí tus cursos, tu progreso y tus notas, los actualiza cada media hora y los recupera en otro ordenador. Rechaza repositorios públicos y nunca sube tu clave de acceso.
 
 ## Qué hace
 
 - **Capítulos a partir de tus fuentes**, con teoría, ejemplos, práctica y la referencia de dónde sale cada cosa.
 - **Ejercicios, tarjetas y exámenes de prueba** sacados de tu material. Si no hay bastante para un capítulo, lo dice en vez de inventárselo.
-- **A tu ritmo**: una sesión encadena capítulo, repaso y práctica, sin límite de tiempo salvo que lo quieras.
-- **Pensada para el móvil**: se instala, funciona sin conexión y mantiene el progreso igual en todos tus dispositivos.
+- **La foto del curso es tu progreso**: empieza apagada y cada capítulo que terminas enciende su trozo. Lo que hace tiempo que no repasas pierde color.
+- **A tu ritmo**: una sesión encadena capítulo, repaso y práctica a pantalla completa, sin límite de tiempo salvo que lo quieras. Al cerrarla te dice qué has terminado y te deja una pregunta del siguiente.
+- **Hecha para trabajar en el ordenador**, con la teoría, la práctica y la terminal a la vista. En el móvil, para repasos y cuestionarios: se instala, funciona sin conexión y mantiene el progreso igual en todas partes.
 - **Práctica en máquinas de verdad**: conecta una y la app prepara ahí cada ejercicio y comprueba el resultado por SSH. [Cómo](#practica-en-máquinas-de-verdad).
 - **Máquinas listas para usar**: eliges un sistema y su software, en tu ordenador o en tu Proxmox. [Guía](vm/README.md).
 - **Exámenes prácticos**: contra el reloj, sin pistas y corregidos por la máquina.
 - **Una copia privada y tuya**: cursos, progreso y notas en tu propio repositorio Git. [Cómo](#tu-copia-privada).
+- **Se actualiza desde la propia página**: comprueba la firma, prueba la versión nueva antes de usarla y vuelve a la anterior si algo falla. [Cómo](docs/configuracion.md#actualizar).
 - **IA, opcional**: sin ella, la búsqueda y el tutor trabajan con extractos de tu material. Puedes conectar un modelo local o cualquier API compatible con OpenAI.
 - **Bot de Telegram, opcional**: reto diario y tarjetas de repaso. Mira [bot](core/bot/README.md).
 
 ## Privacidad
 
-Todo se queda en tu equipo. La app no tiene telemetría y es para una persona por instalación. Solo contacta con otros cuando buscas material libre (reciben las palabras que escribes), cuando configuras un proveedor de IA (recibe preguntas y extractos) o cuando activas un conector o el bot.
+Todo se queda en tu equipo. La app no tiene telemetría y es para una persona por instalación. Una vez al día mira en GitHub si hay versión nueva, sin enviar nada ([se puede apagar](docs/configuracion.md#actualizar)). Aparte de eso, solo contacta con otros cuando le pides que busque más material (reciben las palabras que escribes), cuando configuras un proveedor de IA (recibe preguntas y extractos) o cuando activas un conector o el bot.
 
 Usa material que tengas permiso para usar. Un curso hecho con el libro o el vídeo de otra persona es para ti, no para publicarlo.
 

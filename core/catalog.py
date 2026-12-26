@@ -1,5 +1,9 @@
 """Private course registry. Only reviewed packs can be published by the server."""
 from pathlib import Path
+import contextlib
+import errno
+import fcntl
+import filecmp
 import hashlib
 import importlib.util
 import json
@@ -18,7 +22,10 @@ import importer
 import library
 import covers
 import discover
+import gather
 import packages
+import paths
+import scope
 import survey
 import synthesis
 import logging
@@ -26,9 +33,11 @@ import re
 from build import ID, LANG, enrich
 
 BASE = Path(__file__).resolve().parents[1]
-ROOT = Path(os.getenv("STUDY_COURSES_DIR", BASE/"courses")).absolute()
-INBOX = Path(os.getenv("STUDY_INBOX_DIR", BASE/"inbox"))
-SUBS = Path(os.getenv("STUDY_SUBS_DIR", BASE/"subs"))
+# The data stays where it was when a newer version runs from another folder.
+DATA = Path(os.getenv("STUDY_BASE") or BASE)
+ROOT = Path(os.getenv("STUDY_COURSES_DIR", DATA/"courses")).absolute()
+INBOX = Path(os.getenv("STUDY_INBOX_DIR", DATA/"inbox"))
+SUBS = Path(os.getenv("STUDY_SUBS_DIR", DATA/"subs"))
 # "auto": the pages follow the browser of each learner.
 AUTO = os.getenv("STUDY_LANGUAGE")=="auto"
 LANGUAGE = "en" if AUTO else os.getenv("STUDY_LANGUAGE","es")
@@ -38,10 +47,10 @@ jobs = threading.Lock()
 job = None      # the one long import that goes on without the page
 drafts = {}
 MAX_DRAFTS = 4
-FIND = ("find","collect","found","remove")
+FIND = ("find","collect","found","remove","seek","bring")
 KEEP = 7*86400  # reading and approving every chapter on a phone takes more than one sitting
 EXAMPLES = BASE/"examples"
-SAMPLES = ("linux-en","linux-es","devops","devops-update")
+SAMPLES = ("linux-en","linux-es","networks-en","networks-es","devops","devops-update","cloud-en","cloud-es","security-en","security-es")
 store = None    # private folder for unpublished drafts, set by the server
 shelf = None    # private folder for the covers, next to it
 free = None     # private folder for the free material somebody chose to bring
@@ -52,6 +61,9 @@ metadata = {}
 def register(folder):
     ident = folder.name
     if not ID.fullmatch(ident) or folder.is_symlink() or not folder.is_dir():
+        return
+    # A course set aside stays aside, even if another browser still has a copy of the folder.
+    if is_retired(ident):
         return
     files = [folder/"course-meta.json",folder/"pack.json"]
     if any(f.is_symlink() for f in files) or not files[0].is_file():
@@ -117,6 +129,12 @@ def samples():
     return [x for x in SAMPLES if x not in mine and (EXAMPLES/x).is_dir()]
 
 
+def _ready():
+    """Ready-made example courses shipped under examples/ (excluding folders shadowed by inbox/)."""
+    mine = _inbox()
+    return [x["folder"] for x in paths.examples(EXAMPLES) if x["folder"] not in mine]
+
+
 def brought():
     """Folders with free material. The inbox may be read-only, so they live next to the drafts."""
     try:
@@ -134,7 +152,7 @@ def _inbox():
 
 def _root(folder):
     """Where a folder of material lives."""
-    return EXAMPLES if folder in samples() else free if folder in brought() else INBOX
+    return EXAMPLES if folder in samples() or folder in _ready() else free if folder in brought() else INBOX
 
 
 def _file(token):
@@ -148,7 +166,7 @@ def _keep(token,item):
         # Disk first: a decision that could not be saved must not look saved.
         try:
             store.mkdir(mode=0o700,parents=True,exist_ok=True)
-            engine._write(dict(token=token,plan=item.get("plan"),**{k:item[k] for k in ("pack","update","state","base","included","until")},folder=item.get("folder"),credits=item.get("credits")),_file(token))
+            engine._write(dict(token=token,plan=item.get("plan"),**{k:item[k] for k in ("pack","update","state","base","included","until")},owners=item.get("owners"),fresh=item.get("fresh"),folder=item.get("folder"),credits=item.get("credits")),_file(token))
         except OSError as error:
             raise ValueError("Draft not saved") from error
     drafts[token] = item
@@ -188,12 +206,266 @@ def _restore():
     drafts.update((token,item) for _,token,item in sorted(rows,key=lambda x:x[0]))
 
 
+def _aside_root():
+    # Inside the folder of the courses: it is the one kept when the container is made again. A name with a dot is never a course.
+    path = Path(os.getenv("STUDY_ASIDE_DIR") or ROOT/".aside")
+    if path.is_symlink():
+        raise ValueError("aside")
+    return path
+
+
+def _progress_root():
+    return Path(os.getenv("STUDY_PROGRESS_DIR", DATA/"progress"))
+
+
+def retired_rows(sure=False):
+    """Courses the learner set aside. The list is the reason a later copy is ignored."""
+    path = _aside_root()/".retired.json"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return []
+        data = json.loads(path.read_text(encoding="utf-8"))
+        rows = data.get("courses") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError("courses")
+        out = []
+        for row in rows or []:
+            if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not ID.fullmatch(row["id"]):
+                if sure:
+                    raise ValueError("course")
+                continue
+            title = row.get("title") if isinstance(row.get("title"), str) and row["title"].strip() else row["id"]
+            out.append({"id": row["id"], "title": title[:200]})
+        return out
+    except (OSError, ValueError, RecursionError):
+        if sure:
+            raise OSError("The list of courses set aside cannot be read") from None
+        return []
+
+
+def is_retired(ident):
+    try:
+        return any(row["id"] == ident for row in retired_rows(True))
+    except OSError:
+        # The list is broken, but the course that waits is there to see.
+        return (_aside_root()/ident/"course").exists()
+
+
+def _save_retired(rows):
+    folder = _aside_root()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    engine._write({"courses": rows}, folder/".retired.json")
+    os.chmod(folder/".retired.json", 0o600)
+
+
+def _alike(one, two):
+    """The same files with the same content. A link is never followed."""
+    names = lambda root: {str(p.relative_to(root)) for p in root.rglob("*")}
+    return names(one) == names(two) and all(
+        not (one/n).is_symlink() and not (two/n).is_symlink() and (one/n).is_dir() == (two/n).is_dir() and ((one/n).is_dir() or filecmp.cmp(one/n, two/n, shallow=False))
+        for n in names(one))
+
+
+def _discard(src):
+    rest = src.with_name(f".{src.name}.gone")
+    if rest.is_dir():
+        shutil.rmtree(rest)
+    os.rename(src, rest)
+    shutil.rmtree(rest, ignore_errors=True) if rest.is_dir() else rest.unlink(missing_ok=True)
+
+
+def _move(src, dst):
+    if src is None or not src.exists() or src.is_symlink():
+        return
+    if dst.exists():
+        raise FileExistsError(dst)
+    dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        os.rename(src, dst)
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        # Another disk: the copy only takes its name when it is whole.
+        part = dst.with_name(f".{dst.name}.part")
+        if part.is_dir():
+            shutil.rmtree(part)
+        part.unlink(missing_ok=True)
+        if src.is_dir():
+            shutil.copytree(src, part, symlinks=True)
+        else:
+            shutil.copy2(src, part)
+        os.rename(part, dst)
+        # From here on there is one course: the old copy loses its name at once, and what is left of it is only rubbish.
+        try:
+            _discard(src)
+        except OSError:
+            shutil.rmtree(dst) if dst.is_dir() else dst.unlink()
+            raise
+
+
+@contextlib.contextmanager
+def _aside_lock():
+    folder = _aside_root()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    handle = open(folder/".lock", "a")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        handle.close()
+
+
+def _owned(ident):
+    meta = metadata.get(ident) or {}
+    return bool(meta) and not meta.get("native")
+
+
+def _places(ident):
+    """What belongs to a course, as (where it lives, where it waits). The course goes first."""
+    home = _aside_root()/ident
+    return [(ROOT/ident, home/"course"), (_progress_root()/f"{ident}.json", home/"progress.json"),
+            *([(Path(shelf)/ident, home/"cover")] if shelf else [])]
+
+
+def _move_all(pairs):
+    """All of them, or none: what had moved goes back when one fails. True in `undone` means that it all went back."""
+    done = []
+    try:
+        for src, dst in pairs:
+            there = src.exists() and not src.is_symlink()
+            _move(src, dst)
+            if there:
+                done.append((src, dst))
+    except Exception as error:
+        error.undone = True
+        for src, dst in reversed(done):
+            try:
+                _move(dst, src)
+            except OSError:
+                error.undone = False
+                logging.warning("Could not put %s back after a failed move", src.name)
+        raise
+
+
+def heal_aside():
+    """Finish a move that stopped halfway. A folder that comes back is not shown again."""
+    try:
+        rows = retired_rows()
+    except ValueError:
+        return
+    for row in rows:
+        for src, dst in _places(row["id"]):
+            # Each piece on its own: the cut may have come after any of them.
+            try:
+                if src.is_dir() and dst.is_dir() and not src.is_symlink():
+                    # Cut between two disks: the copy only has its name when it is whole, so the one left behind is the same.
+                    if _alike(src, dst):
+                        _discard(src)
+                    else:
+                        kept = _aside_root()/".kept"/f"{row['id']}-{time.time_ns()}"
+                        _move(src, kept)
+                        logging.warning("There were two different copies of %s. The other one is in %s", row["id"], kept)
+                elif src.is_file() and dst.is_file() and not src.is_symlink():
+                    if filecmp.cmp(src, dst, shallow=False):
+                        src.unlink()
+                    else:
+                        _move(src, _aside_root()/".kept"/f"{row['id']}-{time.time_ns()}{src.suffix}")
+                if src.exists() and not dst.exists():
+                    _move(src, dst)
+            except OSError:
+                logging.warning("Could not finish setting %s aside", row["id"])
+
+
+def set_aside(ident):
+    """Move a course the app published, with its progress and notes. The inbox stays."""
+    with _aside_lock():
+        if not _owned(ident):
+            return 404, {"error": "This course is part of the installation"}
+        live = ROOT/ident
+        if not live.is_dir() or live.is_symlink():
+            return 404, {"error": "Unknown course"}
+        if is_retired(ident):
+            return 409, {"error": "Already set aside"}
+        title = str(metadata[ident].get("title") or ident)[:200]
+        home = _aside_root()/ident
+        if (home/"course").exists():
+            return 409, {"error": "Already set aside"}
+        rows = [row for row in retired_rows(True) if row["id"] != ident]
+        rows.append({"id": ident, "title": title})
+        _save_retired(rows)
+        try:
+            home.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _move_all(_places(ident))
+        except Exception as error:
+            # If something could not go back, the mark stays and the next start finishes the move.
+            if getattr(error, "undone", True):
+                _save_retired([row for row in retired_rows() if row["id"] != ident])
+            raise
+        courses.pop(ident, None)
+        metadata.pop(ident, None)
+        return 200, {"id": ident, "title": title, "aside": True}
+
+
+def bring_back(ident):
+    with _aside_lock():
+        row = next((item for item in retired_rows(True) if item["id"] == ident), None)
+        home = _aside_root()/ident
+        course = home/"course"
+        if row is None or not course.is_dir() or course.is_symlink():
+            return 404, {"error": "Nothing to bring back"}
+        live = ROOT/ident
+        if live.exists():
+            return 409, {"error": "Course already exists"}
+        _progress_root().mkdir(mode=0o700, parents=True, exist_ok=True)
+        # A page left open may have saved something meanwhile, or the covers were still coming out. What was archived is the good one,
+        # and the other is kept apart.
+        kept, apart = _aside_root()/".kept", []
+        try:
+            for stray, archived in _places(ident)[1:]:
+                if archived.exists() and not archived.is_symlink() and stray.exists() and not stray.is_symlink():
+                    spare = kept/f"{ident}-{time.time_ns()}{'.json' if stray.is_file() else '-cover'}"
+                    _move(stray, spare)
+                    apart.append((spare, stray))
+            _move_all([(dst, src) for src, dst in _places(ident)])
+            try:
+                left = [item for item in retired_rows(True) if item["id"] != ident]
+                _save_retired(left)
+                try:
+                    register(live)
+                    if ident not in metadata:
+                        raise ValueError("Could not bring it back")
+                except (OSError, ValueError):
+                    _save_retired([*left, row])
+                    raise
+            except (OSError, ValueError):
+                _move_all(_places(ident))
+                raise
+        except Exception:
+            for spare, stray in apart:
+                if not stray.exists():
+                    _move(spare, stray)
+            raise
+        # What had no place to go back to, like a cover without its shelf, is kept too.
+        try:
+            _move(home, kept/f"{ident}-{time.time_ns()}") if any(home.iterdir()) else home.rmdir()
+        except OSError:
+            logging.warning("Something of %s stays in %s", ident, home)
+        return 200, {"id": ident, "title": metadata[ident].get("title") or row["title"]}
+
+
 def init(folder=None,pictures=None,material=None):
     global store,shelf,free
     store,shelf,free = folder,pictures,material
     if LANGUAGE not in LANG:
         raise ValueError("STUDY_LANGUAGE must be en, es or auto")
     ROOT.mkdir(parents=True,exist_ok=True)
+    try:
+        if _aside_root().is_dir():
+            with _aside_lock():
+                heal_aside()
+    except (OSError, ValueError):
+        logging.warning("Could not read courses set aside")
     for course in sorted(ROOT.iterdir(),key=lambda p:(p.name!="rhcsa",p.name)):
         register(course)
     _restore()
@@ -217,6 +489,15 @@ def _refresh(item):
 def _preview(item):
     result = importer.preview(item["pack"])
     result["plan"] = item.get("plan")
+    result.pop("owners",None)
+    if _waiting(item):
+        # Enough of each one to recognise it and decide.
+        rows = {i["file"]:i for i in result["scope"]["items"]}
+        owned = item.get("owners") or {}
+        texts = {c["id"]:c["text"] for c in item["pack"]["chunks"]}
+        first = {n:next((texts[i] for i in owned.get(n,()) if i in texts),"") for n in _waiting(item)}
+        result["doubts"] = [dict(file=n,why=rows[n]["why"],suggest="omit" if rows[n]["verdict"]=="out" else "",
+                                 excerpt=" ".join(first.get(n,"").split())[:260]) for n in _waiting(item) if n in rows]
     if item["state"]:
         state = item["state"]
         if item["pack"].get("inventory"):
@@ -237,8 +518,47 @@ def _trim(pack,units):
                      (c["source"] not in specific and (c["source"] in main or c["source"] not in grouped))]
 
 
+def _waiting(item):
+    return (item["pack"].get("scope") or {}).get("pending") or []
+
+
+def _settle(item,keep,omit):
+    """Apply what the learner said about the doubtful material. Nothing is read again."""
+    pack = dict(item["pack"])
+    told = scope.answer(pack.get("scope") or {},keep,omit)
+    owners = item.get("owners") or {}
+    gone = {i for n in omit for i in owners.get(n,[])}-{i for n in owners if n not in told["omit"] for i in owners[n]}
+    # The draft of an update already mixes both. Start again from the new material alone.
+    state = item.get("fresh") or item["state"]
+    if state:
+        left = synthesis.without(state,gone)
+        gone -= {i for s in left["sections"] for i in s["chunks"]}
+        state = left
+    fresh = state if item["update"] else None
+    pack = scope.strip(pack,gone)
+    pack["scope"] = told
+    out = dict(item,pack=pack,fresh=fresh)
+    if state:
+        if item["update"]:
+            # RHCSA has no synthesis of its own: the material goes to its search and tutor.
+            if pack["id"] not in courses:
+                raise ValueError("The course changed meanwhile. Prepare the update again")
+            old = courses[pack["id"]].get("synthesis")
+            if old and old["revision"] != item["base"]:
+                raise ValueError("The course changed meanwhile. Prepare the update again")
+            state,out["base"] = (synthesis.extend(old,state),old["revision"]) if old else (None,0)
+        out["state"] = synthesis.decide(state,{"scope":told}) if state else None
+        if state:
+            _refresh(out)
+    return out
+
+
 def _publish(item):
     pack,state = item["pack"],item["state"]
+    if _waiting(item):
+        return 409,{"error":"Confirm the material first","pending":_waiting(item)}
+    if not item["update"] and not pack.get("chunks"):
+        return 400,{"error":"No usable content","warnings":pack.get("warnings") or []}
     if state:
         pending = synthesis.blockers(item["units"])
         if pending:
@@ -269,11 +589,11 @@ def _publish(item):
     return None
 
 
-def _pictures(item):
+def _pictures(item,root=None):
     """Covers to choose from, taken from the material once the course exists. It never delays or stops it."""
     name = item.get("folder")
-    root = _root(name)
-    if shelf and isinstance(name,str) and name in (*samples(),*brought(),*_inbox()):
+    root = root or _root(name)
+    if shelf and isinstance(name,str) and name in (*samples(),*_ready(),*brought(),*_inbox()):
         threading.Thread(target=covers.harvest,args=(shelf,item["pack"]["id"],root/name),daemon=True).start()
 
 
@@ -289,33 +609,57 @@ def _draft(body):
     if update:
         meta = metadata[ident]
         body.update(title=meta["title"],lang=meta["lang"],lab=meta["labProvider"])
-    elif ident in metadata:
+        stored = (courses.get(ident,{}).get("synthesis") or {}).get("decisions",{}).get("scope") or {}
+        if not isinstance(stored,dict):
+            stored = {}
+        if not body.get("topic"):
+            body["topic"] = stored.get("topic") or meta["title"]
+        keep = [x for x in (body.get("keep") or []) if isinstance(x,str)]
+        kept = set(keep)
+        omit = [x for x in (stored.get("omit") or []) if isinstance(x,str) and x not in kept]
+        omit += [x for x in (body.get("omit") or []) if isinstance(x,str) and x not in omit]
+        body["omit"] = omit
+        body["keep"] = list(dict.fromkeys([*(x for x in (stored.get("keep") or []) if isinstance(x,str)),*keep]))
+        body["updating"] = True
+    elif ident in metadata or is_retired(ident):
         return 409,{"error":"Course already exists"}
-    included = None
+    included,more = None,[]
     if "package" in body:
         if update:
             raise ValueError("append")
         pack = packages.draft(body["package"],ident)
-        if pack["id"] in metadata:
+        if pack["id"] in metadata or is_retired(pack["id"]):
             return 409,{"error":"Course already exists"}
     else:
         root = _root(body.get("folder"))
-        pack = library.prepare(root,body)
+        more = body.pop("also",None) or []
+        if not isinstance(more,list) or len(more)>20 or not all(isinstance(x,str) for x in more):
+            raise ValueError("Invalid folder")
+        more = [(_root(x),x) for x in dict.fromkeys(more) if x!=body.get("folder")]
+        # What the course already teaches says whether the new material belongs to it.
+        pack = library.prepare(root,body,"\n".join(c["text"] for c in courses[ident]["chunks"]) if update else "",more)
         included = _included(root,body.get("folder"))
     if update and pack["chunks"]:
         known = {c["id"] for c in courses[ident]["chunks"]}
         if all(c["id"] in known for c in pack["chunks"]):
             return 409,{"error":"Already added"}
-    if not pack["chunks"]:
+    scope = pack.get("scope") or {}
+    explained = bool(scope.get("items")) and not any(item.get("included") for item in scope["items"])
+    if not pack["chunks"] and not explained:
         return 400,{"error":"No usable content","warnings":pack["warnings"]}
     folder = body.get("folder") if "package" not in body else None
     state,base = pack.pop("synthesis",None),0
+    owners,alone = pack.pop("owners",{}),state if update else None
+    fresh = (state or {}).get("decisions",{}).get("scope") if state else None
     if update:
         # RHCSA keeps its own curriculum. Extra material feeds its search and tutor.
         old = courses[ident].get("synthesis")
-        state,base = (synthesis.extend(old,state),old["revision"]) if old else (None,0)
-    return dict(pack=pack,update=update,state=state,base=base,included=included,plan=None if update else plan,
-                folder=folder,credits=discover.credits(root/folder) if folder else [])
+        state,base = (synthesis.extend(old,state),old["revision"]) if old and state else (None,0)
+        # extend keeps the previous decisions. The new topic check has to replace them.
+        if state and fresh:
+            state = synthesis.decide(state,{"scope":fresh})
+    return dict(pack=pack,update=update,state=state,base=base,included=included,plan=None if update else plan,owners=owners,fresh=alone if owners else None,
+                folder=folder,credits=discover.clean([x for place,name in [*([(root,folder)] if folder else []),*more] for x in discover.credits(place/name)]))
 
 
 def _included(root,folder):
@@ -427,6 +771,13 @@ def _credits(folder):
 def find(action,body):
     """Free material. None of this waits for an import, and none of it changes a course."""
     try:
+        if action=="seek":
+            # Only the written topic. The learner's files are not part of this call.
+            return 200,gather.seek(body.get("topic") or body.get("text") or "",body.get("lang") or "es",body.get("kinds"))
+        if action=="bring":
+            if free is None:
+                return 503,{"error":"Could not save"}
+            return 200,gather.bring(free,body,(*_inbox(),*samples(),*_ready(),*brought()))
         if action=="found":
             return 200,discover.status()
         if action=="collect":
@@ -473,6 +824,49 @@ def change(action,body):
                 _forget(key)
         if action=="drafts":
             return _listed()
+        if action=="example":
+            folder = body.get("folder")
+            if not isinstance(folder,str):
+                raise ValueError("Invalid example")
+            ready = {x["folder"]:x for x in paths.examples(EXAMPLES,metadata)}
+            info = ready.get(folder)
+            if not info:
+                return 404,{"error":"Unknown example"}
+            cid = body.get("id") or info["id"]
+            if not isinstance(cid,str) or not ID.fullmatch(cid):
+                raise ValueError("Invalid id")
+            if cid in metadata or is_retired(cid):
+                return 409,{"error":"Course already exists"}
+            # Written for this app, so there is nothing to ask about.
+            pack = importer.draft(EXAMPLES,{
+                "folder":folder,
+                "id":cid,
+                "title":info["title"],
+                "lang":info["lang"],
+                "lab":info["lab"],
+                **({"path":info["path"]} if info["path"] else {}),
+            })
+            if not pack["chunks"]:
+                return 400,{"error":"No usable content","warnings":pack["warnings"]}
+            state,owners = pack.pop("synthesis",None),pack.pop("owners",{})
+            item = dict(pack=pack,update=False,state=state,base=0,included=None,plan=None,
+                        folder=folder,credits=discover.credits(EXAMPLES/folder))
+            if item["state"]:
+                _refresh(item)
+            if _waiting(item):
+                item = _settle(dict(item,owners=owners),_waiting(item),[])
+            problem = _publish(item)
+            if problem:
+                return problem
+            _credit(ROOT/pack["id"],item.get("credits"))
+            register(ROOT/pack["id"])
+            _pictures(item,EXAMPLES)
+            return 201,{
+                "id":pack["id"],
+                "title":pack["title"],
+                "chapters":len([u for u in item.get("units") or [] if not u.get("hidden")]) or len(pack.get("lessons") or []),
+                "labs":len(item.get("labs") or []),
+            }
         if action in ("draft","revise"):
             # Saved work is never dropped to make room. The learner finishes or deletes a draft.
             # A draft made again takes the place of the old one, even if nobody is looking when it ends.
@@ -512,6 +906,11 @@ def change(action,body):
             if folder not in importer.inbox(root):
                 raise ValueError("folder")
             return 200,survey.inventory(root/folder)
+        if action in ("aside", "restore"):
+            ident = body.get("id")
+            if not isinstance(ident, str) or not ID.fullmatch(ident):
+                raise ValueError("id")
+            return set_aside(ident) if action == "aside" else bring_back(ident)
         if action=="plan" and "id" in body:
             # The plan of a published course. Its content and progress stay as they are.
             ident = body["id"]
@@ -545,6 +944,12 @@ def change(action,body):
             changed = dict(item,plan=survey.clean(body.get("plan")))
             _keep(key,changed)
             return 200,{"draft":_preview(changed),"token":key}
+        if action=="confirm":
+            changed = _settle(item,body.get("keep"),body.get("omit"))
+            _keep(key,changed)
+            return 200,{"draft":_preview(changed),"token":key}
+        if _waiting(item):
+            return 409,{"error":"Confirm the material first","pending":_waiting(item)}
         if not item["state"]:
             raise ValueError("No merge in this draft")
         if action=="brief":

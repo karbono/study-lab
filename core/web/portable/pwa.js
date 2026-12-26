@@ -28,7 +28,7 @@ window.StudyPWA = (() => {
     if (snapshot.meta?.id !== id || !Array.isArray(snapshot.chunks) || !snapshot.overview) throw Error();
     snapshot.brand = catalog.brand;
     snapshot.lang = catalog.lang;
-    const resources = ["index.html","shell.css","style.css","app.js","machines.js","backup.js","modules.js","icons.js","photos.js","academy.js","flow.js","survey.js","finder.js","appearance.js","pwa.js","icon.svg","favicon.ico"];
+    const resources = ["index.html","shell.css","style.css","living.css","session.css","app.js","places.js","machines.js","backup.js","updates.js","modules.js","icons.js","photos.js","academy.js","flow.js","living.js","session.js","survey.js","finder.js","appearance.js","pwa.js","icon.svg","favicon.ico"];
     // Small photos for every page and the large one of this cover. Without them the page still works, on plain colour.
     const cover = StudyPhotos.cover(snapshot.meta);
     const pictures = [...Object.keys(StudyPhotos.list).map(x => `photos/${x}-s.webp`), StudyPhotos.src(cover, true).slice(base.length), "fonts/archivo.woff2", "fonts/mono.woff2"];
@@ -110,37 +110,44 @@ window.StudyPWA = (() => {
     }
     theme.content = color || course?.appearance?.color || "#143039";
     bar.querySelector("#study-install")?.remove();
-    const menu = document.createElement("details");
-    menu.id = "study-install";
-    menu.style.padding = "0 .85rem";
-    menu.style.maxWidth = "100%";
-    const summary = document.createElement("summary");
-    summary.textContent = catalog.offline ? t("Offline","Sin conexión") : t("Install","Instalar");
-    const body = document.createElement("div");
-    body.className = "stack";
-    body.style.cssText = "max-width:22rem;margin:0 0 .85rem;overflow-wrap:anywhere";
-    const status = document.createElement("small");
-    status.setAttribute("role","status");
-    function button(label, fn) {
+    const root = document.createElement("div");
+    root.id = "study-install";
+    root.className = "foot-install";
+    const status = document.createElement("p");
+    status.className = "foot-note";
+    status.setAttribute("role", "status");
+    function row(iconName, label, fn) {
       const el = document.createElement("button");
-      el.textContent = label;
       el.type = "button";
+      el.className = "foot-row";
+      const mark = document.createElement("span");
+      mark.className = "nav-ic";
+      mark.setAttribute("aria-hidden", "true");
+      const drawn = window.StudyAcademy?.icon?.(iconName);
+      if (drawn) mark.append(drawn);
+      const text = document.createElement("span");
+      text.className = "nav-label";
+      text.textContent = label;
+      el.append(mark, text);
       el.addEventListener("click", async () => {
         el.disabled = true;
         try { await fn(); }
         catch { status.textContent = t("Unavailable. Check your connection and free space.", "No disponible. Comprueba la conexión y el espacio libre."); }
         finally { el.disabled = false; }
       });
-      body.append(el);
+      root.append(el);
       return el;
     }
-    menu.append(summary,body,status);
-    bar.append(menu);
+    const slot = bar.querySelector("#foot-install");
+    (slot || bar).append(root);
     if (!supported) {
+      const blocked = row("download", t("Install", "Instalar"), async () => {});
+      blocked.disabled = true;
       status.textContent = t("Requires HTTPS or localhost.", "Requiere HTTPS o localhost.");
+      root.append(status);
       return;
     }
-    button(t("Install ","Instalar ") + (catalog.brand || "Study Lab"), async () => {
+    row("download", catalog.offline ? t("Offline", "Sin conexión") : t("Install", "Instalar"), async () => {
       if (!install) {
         status.textContent = t("Use Install or Add to Home Screen in your browser menu.", "Usa Instalar o Añadir a pantalla de inicio en el menú del navegador.");
         return;
@@ -148,19 +155,20 @@ window.StudyPWA = (() => {
       const event = install;
       install = null;
       await event.prompt();
-    });
+    }).dataset.tip = t("Install the app", "Instalar la aplicación");
     if (id && !course?.native && portable) {
-      const note = document.createElement("small");
+      const note = document.createElement("p");
+      note.className = "foot-note";
       note.textContent = t("Private devices only. Anyone using this browser could read saved lessons without logging in. No videos or online services.", "Solo dispositivos privados. Quien use este navegador podrá leer las lecciones guardadas sin iniciar sesión. No incluye vídeos ni servicios online.");
-      body.append(note);
-      const download = button(t("Save lessons offline","Guardar lecciones sin conexión"), async () => {
+      root.append(note);
+      const download = row("archive", t("Save lessons offline", "Guardar lecciones sin conexión"), async () => {
         if (!confirm(note.textContent)) return;
-        await save(id,catalog);
+        await save(id, catalog);
         await refresh();
         status.textContent = t("Course saved locally.", "Curso guardado en el dispositivo.");
       });
       download.id = "save-offline";
-      const remove = button(t("Remove offline lessons","Quitar lecciones sin conexión"), async () => {
+      const remove = row("close", t("Remove offline lessons", "Quitar lecciones sin conexión"), async () => {
         await clear(id);
         await refresh();
         status.textContent = t("Lessons removed. Notes and progress are untouched.", "Lecciones eliminadas. Se conservan tus notas y progreso.");
@@ -168,12 +176,13 @@ window.StudyPWA = (() => {
       remove.id = "remove-offline";
       remove.hidden = true;
       async function refresh() {
-        remove.hidden = !await caches.match(key(id),{cacheName:shelf});
-        if (!remove.hidden) download.textContent = t("Update offline lessons","Actualizar lecciones sin conexión");
-        else download.textContent = t("Save lessons offline","Guardar lecciones sin conexión");
+        remove.hidden = !await caches.match(key(id), { cacheName: shelf });
+        const label = remove.hidden ? t("Save lessons offline", "Guardar lecciones sin conexión") : t("Update offline lessons", "Actualizar lecciones sin conexión");
+        download.querySelector(".nav-label").textContent = label;
       }
       refresh().catch(() => {});
     }
+    root.append(status);
   }
   return {mount, clear, catalog, request};
 })();

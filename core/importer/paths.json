@@ -1,0 +1,3369 @@
+{
+  "version": 1,
+  "areas": [
+    {
+      "id": "systems",
+      "icon": "server",
+      "title": {
+        "es": "Sistemas",
+        "en": "Systems"
+      }
+    },
+    {
+      "id": "networking",
+      "icon": "globe",
+      "title": {
+        "es": "Redes",
+        "en": "Networking"
+      }
+    },
+    {
+      "id": "security",
+      "icon": "shield",
+      "title": {
+        "es": "Seguridad",
+        "en": "Security"
+      }
+    },
+    {
+      "id": "programming",
+      "icon": "examples",
+      "title": {
+        "es": "Programación",
+        "en": "Programming"
+      }
+    },
+    {
+      "id": "databases",
+      "icon": "repository",
+      "title": {
+        "es": "Bases de datos",
+        "en": "Databases"
+      }
+    },
+    {
+      "id": "data-ai",
+      "icon": "spark",
+      "title": {
+        "es": "Datos e IA",
+        "en": "Data and AI"
+      }
+    },
+    {
+      "id": "containers",
+      "icon": "container",
+      "title": {
+        "es": "Contenedores",
+        "en": "Containers"
+      }
+    },
+    {
+      "id": "devops",
+      "icon": "wrench",
+      "title": {
+        "es": "DevOps y automatización",
+        "en": "DevOps and automation"
+      }
+    },
+    {
+      "id": "cloud",
+      "icon": "layers",
+      "title": {
+        "es": "Nube",
+        "en": "Cloud"
+      }
+    },
+    {
+      "id": "monitoring",
+      "icon": "activity",
+      "title": {
+        "es": "Monitorización",
+        "en": "Monitoring"
+      }
+    },
+    {
+      "id": "storage",
+      "icon": "disk",
+      "title": {
+        "es": "Almacenamiento",
+        "en": "Storage"
+      }
+    },
+    {
+      "id": "virtualization",
+      "icon": "desktop",
+      "title": {
+        "es": "Virtualización",
+        "en": "Virtualization"
+      }
+    },
+    {
+      "id": "web",
+      "icon": "compass",
+      "title": {
+        "es": "Web y fundamentos",
+        "en": "Web and foundations"
+      }
+    }
+  ],
+  "paths": [
+    {
+      "id": "linux-basics",
+      "area": "systems",
+      "lab": "ssh",
+      "title": {
+        "es": "Fundamentos de Linux",
+        "en": "Linux basics"
+      },
+      "audience": {
+        "es": "Para empezar desde cero con la terminal y moverte con soltura en cualquier servidor Linux.",
+        "en": "For starting from scratch on the command line and moving comfortably on any Linux server."
+      },
+      "objectives": {
+        "es": [
+          "Orientarte en el árbol de directorios con pwd, ls y cd",
+          "Crear, copiar, mover y borrar archivos y carpetas con seguridad",
+          "Leer y filtrar texto con cat, less, grep, head y tail",
+          "Encadenar órdenes mediante tuberías y redirecciones",
+          "Consultar la ayuda integrada con man, info y --help",
+          "Interpretar y cambiar permisos octales y simbólicos con chmod",
+          "Gestionar propietarios y grupos de archivos con chown",
+          "Inspeccionar procesos activos, memoria y espacio en disco",
+          "Editar archivos de configuración desde la terminal con un editor"
+        ],
+        "en": [
+          "Navigate the directory tree with pwd, ls, and cd",
+          "Create, copy, move, and delete files and directories safely",
+          "Read and filter text with cat, less, grep, head, and tail",
+          "Chain commands using pipes and redirection",
+          "Consult built-in documentation with man, info, and --help",
+          "Interpret and change octal and symbolic permissions with chmod",
+          "Manage file owners and groups with chown",
+          "Inspect running processes, memory usage, and disk space",
+          "Edit configuration files from the terminal using a CLI editor"
+        ]
+      },
+      "queries": {
+        "es": [
+          "linux terminal comandos",
+          "permisos archivos bash",
+          "administracion basica linux"
+        ],
+        "en": [
+          "linux command line basics",
+          "linux file permissions",
+          "bash terminal tutorial"
+        ]
+      },
+      "software": [
+        "nettools"
+      ],
+      "platforms": [],
+      "example": {
+        "es": "linux-es",
+        "en": "linux-en"
+      }
+    },
+    {
+      "id": "linux-rhel",
+      "area": "systems",
+      "lab": "ssh",
+      "title": {
+        "es": "Administración Linux empresarial (RHEL)",
+        "en": "Enterprise Linux administration (RHEL)"
+      },
+      "audience": {
+        "es": "Para administrar servidores Red Hat, AlmaLinux o Rocky Linux en producción y preparar certificaciones.",
+        "en": "For running Red Hat, AlmaLinux, or Rocky Linux servers in production and preparing certifications."
+      },
+      "objectives": {
+        "es": [
+          "Gestionar usuarios, grupos, umask y privilegios sudo",
+          "Configurar redes persistentes con nmcli y NetworkManager",
+          "Administrar paquetes, módulos y repositorios con dnf",
+          "Crear particiones, volúmenes lógicos LVM y sistemas XFS",
+          "Montar recursos locales y NFS de forma persistente en fstab",
+          "Ajustar contextos, booleanos y puertos de SELinux",
+          "Aplicar reglas de firewalld por zonas y servicios",
+          "Controlar servicios y objetivos de arranque con systemctl",
+          "Programar tareas recurrentes con cron y temporizadores systemd"
+        ],
+        "en": [
+          "Manage users, groups, umask, and sudo privileges",
+          "Configure persistent networking with nmcli and NetworkManager",
+          "Administer packages, modules, and repositories with dnf",
+          "Create partitions, LVM logical volumes, and XFS filesystems",
+          "Mount local storage and NFS shares persistently via fstab",
+          "Tune SELinux contexts, booleans, and port labels",
+          "Apply firewalld rules by zone and service",
+          "Control services and boot targets with systemctl",
+          "Schedule recurring jobs with cron and systemd timers"
+        ]
+      },
+      "queries": {
+        "es": [
+          "administracion rhel linux",
+          "lvm selinux firewalld",
+          "nmcli rocky almalinux"
+        ],
+        "en": [
+          "rhel system administration",
+          "lvm selinux firewalld",
+          "nmcli enterprise linux"
+        ]
+      },
+      "software": [
+        "nfs",
+        "nettools"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "linux-systemd",
+      "area": "systems",
+      "lab": "ssh",
+      "title": {
+        "es": "systemd, arranque y registros",
+        "en": "systemd, boot process, and logs"
+      },
+      "audience": {
+        "es": "Para diagnosticar fallos de arranque, escribir unidades limpias y analizar registros en sistemas Linux.",
+        "en": "For troubleshooting boot issues, writing clean unit files, and analyzing logs on Linux systems."
+      },
+      "objectives": {
+        "es": [
+          "Trazar las fases de arranque desde UEFI y GRUB2 hasta el target",
+          "Diagnosticar errores de inicio usando rescate y consola de emergencia",
+          "Escribir unidades service propias con reinicio y límites de recursos",
+          "Sustituir tareas cron con pares de unidades timer y service",
+          "Restringir privilegios de un servicio con directivas de endurecimiento",
+          "Medir tiempos de arranque con systemd-analyze blame",
+          "Filtrar eventos de journalctl por unidad, arranque y prioridad",
+          "Configurar persistencia y rotación de logs en journald",
+          "Crear y depurar montajes automáticos bajo demanda"
+        ],
+        "en": [
+          "Trace boot stages from UEFI and GRUB2 through the active target",
+          "Troubleshoot startup failures using rescue and emergency targets",
+          "Write custom service units with restart policies and resource limits",
+          "Replace cron jobs with paired timer and service units",
+          "Restrict service privileges using systemd hardening directives",
+          "Measure boot timing with systemd-analyze blame",
+          "Filter journalctl events by unit, boot ID, and priority",
+          "Configure persistence and rotation limits in journald",
+          "Create and debug on-demand automount units"
+        ]
+      },
+      "queries": {
+        "es": [
+          "systemd unidades service",
+          "journalctl diagnostico arranque",
+          "grub2 linux rescate"
+        ],
+        "en": [
+          "systemd service units",
+          "journalctl boot troubleshooting",
+          "linux systemd timers"
+        ]
+      },
+      "software": [
+        "nettools"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "windows-server",
+      "area": "systems",
+      "lab": "theory",
+      "title": {
+        "es": "Administración de Windows Server",
+        "en": "Windows Server administration"
+      },
+      "audience": {
+        "es": "Para desplegar y mantener roles esenciales en servidores Windows corporativos.",
+        "en": "For deploying and maintaining core roles on corporate Windows servers."
+      },
+      "objectives": {
+        "es": [
+          "Planificar ediciones, instalación Server Core y actualizaciones",
+          "Configurar IP, DNS y nombre de equipo desde sconfig y PowerShell",
+          "Administrar discos, volúmenes NTFS y cuotas de almacenamiento",
+          "Publicar carpetas compartidas combinando permisos SMB y NTFS",
+          "Implementar roles de DNS y DHCP con ámbitos y reservas",
+          "Gestionar el visor de eventos y contadores de rendimiento",
+          "Aplicar reglas de Windows Defender Firewall por perfil",
+          "Configurar administración remota segura con WinRM y OpenSSH",
+          "Planificar copias de estado del sistema y recuperación básica"
+        ],
+        "en": [
+          "Plan editions, Server Core installations, and patch cycles",
+          "Configure IP, DNS, and hostnames using sconfig and PowerShell",
+          "Administer disks, NTFS volumes, and storage quotas",
+          "Publish shared folders combining SMB and NTFS permissions",
+          "Deploy DNS and DHCP roles with scopes and reservations",
+          "Review Event Viewer logs and performance counters",
+          "Apply Windows Defender Firewall rules per network profile",
+          "Enable secure remote management with WinRM and OpenSSH",
+          "Plan system state backups and basic recovery workflows"
+        ]
+      },
+      "queries": {
+        "es": [
+          "windows server administracion",
+          "roles dns dhcp windows",
+          "permisos smb ntfs"
+        ],
+        "en": [
+          "windows server administration",
+          "windows server core roles",
+          "smb ntfs permissions"
+        ]
+      },
+      "software": [],
+      "platforms": [
+        "windows"
+      ]
+    },
+    {
+      "id": "active-directory",
+      "area": "systems",
+      "lab": "theory",
+      "title": {
+        "es": "Active Directory y directivas GPO",
+        "en": "Active Directory and Group Policy"
+      },
+      "audience": {
+        "es": "Para operar dominios, jerarquías de identidades y configuración centralizada en redes Windows.",
+        "en": "For operating domains, identity hierarchies, and centralized configuration on Windows networks."
+      },
+      "objectives": {
+        "es": [
+          "Diseñar bosques, dominios, sitios y unidades organizativas",
+          "Promover controladores de dominio y revisar la replicación",
+          "Gestionar cuentas, grupos anidados y delegación de permisos",
+          "Comprender los roles FSMO y su transferencia segura",
+          "Crear y vincular objetos de directiva de grupo con precedencia clara",
+          "Aplicar filtrado de seguridad y WMI en GPO corporativas",
+          "Diagnosticar qué directivas se aplican con gpresult",
+          "Configurar autenticación Kerberos y sincronización horaria",
+          "Auditar cambios críticos y depurar cuentas inactivas"
+        ],
+        "en": [
+          "Design forests, domains, sites, and organizational units",
+          "Promote domain controllers and inspect replication health",
+          "Manage user accounts, nested groups, and delegated permissions",
+          "Understand FSMO roles and safe role transfer procedures",
+          "Create and link Group Policy Objects with clear precedence",
+          "Apply security and WMI filtering to corporate GPOs",
+          "Diagnose effective policies using gpresult",
+          "Configure Kerberos authentication and time synchronization",
+          "Audit privileged changes and clean up stale accounts"
+        ]
+      },
+      "queries": {
+        "es": [
+          "active directory dominio",
+          "directivas grupo gpo",
+          "kerberos fsmo replicacion"
+        ],
+        "en": [
+          "active directory domain",
+          "group policy gpo",
+          "kerberos fsmo replication"
+        ]
+      },
+      "software": [
+        "samba"
+      ],
+      "platforms": [
+        "windows"
+      ]
+    },
+    {
+      "id": "powershell-admin",
+      "area": "systems",
+      "lab": "theory",
+      "title": {
+        "es": "PowerShell para administración",
+        "en": "PowerShell for administration"
+      },
+      "audience": {
+        "es": "Para automatizar tareas repetitivas en Windows y entornos multiplataforma usando objetos.",
+        "en": "For automating repetitive administration tasks on Windows and cross-platform hosts with objects."
+      },
+      "objectives": {
+        "es": [
+          "Descubrir cmdlets y parámetros con Get-Command y Get-Help",
+          "Encadenar objetos con Where-Object, Select-Object y Sort-Object",
+          "Inspeccionar propiedades y métodos con Get-Member",
+          "Importar y exportar informes en CSV y JSON",
+          "Escribir funciones reutilizables con parámetros validados",
+          "Controlar errores de ejecución mediante try, catch y finally",
+          "Ejecutar órdenes remotas con Invoke-Command y sesiones",
+          "Gestionar módulos e instalar utilidades desde galerías fiables",
+          "Automatizar altas de usuarios y auditorías del sistema"
+        ],
+        "en": [
+          "Discover cmdlets and parameters with Get-Command and Get-Help",
+          "Chain objects using Where-Object, Select-Object, and Sort-Object",
+          "Inspect object properties and methods with Get-Member",
+          "Import and export structured reports in CSV and JSON",
+          "Write reusable functions with validated parameters",
+          "Handle runtime errors cleanly with try, catch, and finally",
+          "Run remote commands using Invoke-Command and sessions",
+          "Manage modules and install trusted tooling",
+          "Automate user provisioning and system inventory checks"
+        ]
+      },
+      "queries": {
+        "es": [
+          "powershell scripts administracion",
+          "cmdlets pipeline objetos",
+          "automatizacion windows powershell"
+        ],
+        "en": [
+          "powershell scripting admin",
+          "powershell pipeline objects",
+          "powershell automation tutorial"
+        ]
+      },
+      "software": [],
+      "platforms": [
+        "windows"
+      ]
+    },
+    {
+      "id": "networking-fundamentals",
+      "area": "networking",
+      "lab": "ssh",
+      "title": {
+        "es": "Fundamentos de redes TCP/IP",
+        "en": "TCP/IP networking fundamentals"
+      },
+      "audience": {
+        "es": "Para entender cómo viajan los paquetes de extremo a extremo y diagnosticar problemas de red.",
+        "en": "For understanding how packets travel end to end and diagnosing everyday network issues."
+      },
+      "objectives": {
+        "es": [
+          "Relacionar las capas OSI con la pila real TCP/IP",
+          "Calcular subredes IPv4, máscaras CIDR y rangos utilizables",
+          "Interpretar direcciones IPv6 globales, link-local y prefijos",
+          "Explicar la resolución ARP y la tabla MAC en una LAN",
+          "Diferenciar TCP y UDP, puertos y establecimiento de conexión",
+          "Analizar el papel del router, puerta de enlace y NAT",
+          "Comprobar conectividad con ping, traceroute, ss y ip",
+          "Capturar y leer tráfico básico con tcpdump o Wireshark",
+          "Diagnosticar fallos de MTU, rutas erróneas y DNS"
+        ],
+        "en": [
+          "Map OSI layers to the practical TCP/IP stack",
+          "Calculate IPv4 subnets, CIDR masks, and usable host ranges",
+          "Interpret global, link-local, and prefix structures in IPv6",
+          "Explain ARP resolution and MAC tables on a LAN",
+          "Compare TCP and UDP, ports, and connection handshakes",
+          "Analyze the role of routers, default gateways, and NAT",
+          "Verify connectivity with ping, traceroute, ss, and ip",
+          "Capture and read basic packet traces with tcpdump or Wireshark",
+          "Diagnose MTU mismatches, broken routes, and DNS failures"
+        ]
+      },
+      "queries": {
+        "es": [
+          "redes tcp ip fundamentos",
+          "subnetting cidr ipv4",
+          "tcpdump diagnostico red"
+        ],
+        "en": [
+          "tcp ip networking basics",
+          "ipv4 cidr subnetting",
+          "tcpdump packet analysis"
+        ]
+      },
+      "software": [
+        "nettools"
+      ],
+      "platforms": [
+        "network"
+      ]
+    },
+    {
+      "id": "routing-switching",
+      "area": "networking",
+      "lab": "docker",
+      "title": {
+        "es": "Enrutamiento y conmutación",
+        "en": "Routing and switching"
+      },
+      "audience": {
+        "es": "Para configurar VLAN, enlaces troncales y protocolos dinámicos en laboratorios de red reales.",
+        "en": "For configuring VLANs, trunk links, and dynamic routing protocols in realistic network labs."
+      },
+      "objectives": {
+        "es": [
+          "Segmentar redes con VLAN y enlaces troncales 802.1Q",
+          "Comprender Spanning Tree para evitar bucles en capa 2",
+          "Agrupar enlaces redundantes con LACP",
+          "Configurar rutas estáticas, métricas y distancia administrativa",
+          "Desplegar OSPF de área única y verificar adyacencias",
+          "Configurar sesiones eBGP básicas y filtrar prefijos",
+          "Implementar redundancia de puerta de enlace con VRRP",
+          "Aislar tablas de enrutamiento mediante VRF",
+          "Verificar la convergencia tras caídas simuladas de enlace"
+        ],
+        "en": [
+          "Segment networks using VLANs and 802.1Q trunk links",
+          "Understand Spanning Tree to prevent Layer 2 loops",
+          "Bundle redundant uplinks with LACP",
+          "Configure static routes, metrics, and administrative distance",
+          "Deploy single-area OSPF and verify neighbor adjacencies",
+          "Configure basic eBGP sessions and prefix filters",
+          "Implement gateway redundancy using VRRP",
+          "Isolate routing tables with VRFs",
+          "Verify convergence after simulated link failures"
+        ]
+      },
+      "queries": {
+        "es": [
+          "vlan ospf bgp redes",
+          "frr containerlab routing",
+          "switching lacp vrrp"
+        ],
+        "en": [
+          "vlan ospf bgp routing",
+          "frr containerlab topology",
+          "network switching vrrp"
+        ]
+      },
+      "software": [
+        "frr",
+        "containerlab",
+        "nettools"
+      ],
+      "platforms": [
+        "frr",
+        "cisco-ios",
+        "arista-eos"
+      ],
+      "example": {
+        "es": "networks-es",
+        "en": "networks-en"
+      }
+    },
+    {
+      "id": "dns-dhcp-services",
+      "area": "networking",
+      "lab": "docker",
+      "title": {
+        "es": "Servicios DNS y DHCP",
+        "en": "DNS and DHCP services"
+      },
+      "audience": {
+        "es": "Para operar resolución de nombres autoritativa y asignación automática de direcciones en tu red.",
+        "en": "For operating authoritative name resolution and automatic address assignment across a network."
+      },
+      "objectives": {
+        "es": [
+          "Diferenciar servidores DNS recursivos, reenviadores y autoritativos",
+          "Crear zonas directas e inversas con registros A, AAAA, CNAME y TXT",
+          "Configurar registros MX, SPF, DKIM y DMARC para correo",
+          "Replicar zonas entre primario y secundario con transferencias seguras",
+          "Aplicar split-horizon DNS para clientes internos y externos",
+          "Depurar consultas con dig, drill y trazas completas",
+          "Configurar rangos, opciones y reservas estáticas en DHCP",
+          "Supervisar concesiones y agotamiento de direcciones",
+          "Comprender DNSSEC y transporte cifrado DoT o DoH"
+        ],
+        "en": [
+          "Distinguish recursive, forwarding, and authoritative DNS servers",
+          "Create forward and reverse zones with A, AAAA, CNAME, and TXT records",
+          "Configure MX, SPF, DKIM, and DMARC records for mail",
+          "Replicate zones between primary and secondary servers securely",
+          "Apply split-horizon DNS for internal and external clients",
+          "Debug queries with dig, drill, and full traces",
+          "Configure pools, options, and static reservations in DHCP",
+          "Monitor lease tables and address pool exhaustion",
+          "Understand DNSSEC and encrypted DNS via DoT or DoH"
+        ]
+      },
+      "queries": {
+        "es": [
+          "bind9 dns zonas registros",
+          "dhcp reservas concesiones",
+          "dig resolucion nombres"
+        ],
+        "en": [
+          "bind9 dns zone configuration",
+          "dhcp scopes reservations",
+          "dns troubleshooting dig"
+        ]
+      },
+      "software": [
+        "bind",
+        "nettools"
+      ],
+      "platforms": [
+        "network"
+      ]
+    },
+    {
+      "id": "vpn-wireguard",
+      "area": "networking",
+      "lab": "docker",
+      "title": {
+        "es": "VPN y túneles con WireGuard",
+        "en": "VPN and tunneling with WireGuard"
+      },
+      "audience": {
+        "es": "Para interconectar sedes y equipos remotos con túneles ligeros, cifrados y fáciles de auditar.",
+        "en": "For connecting sites and remote devices using lightweight, encrypted, auditable tunnels."
+      },
+      "objectives": {
+        "es": [
+          "Comparar topologías acceso remoto, sitio a sitio y malla",
+          "Generar pares de claves públicas y privadas y claves precompartidas",
+          "Configurar interfaces WireGuard y AllowedIPs sin solapamientos",
+          "Activar reenvío IP y reglas NAT para tráfico encaminado",
+          "Diagnosticar túneles caídos con wg show y contadores de handshake",
+          "Ajustar MTU y Keepalive tras firewalls con NAT",
+          "Gestionar DNS privado solo dentro del túnel",
+          "Comparar WireGuard frente a IPsec y OpenVPN en despliegue",
+          "Rotar claves y revocar clientes comprometidos"
+        ],
+        "en": [
+          "Compare remote-access, site-to-site, and mesh topologies",
+          "Generate public and private key pairs plus pre-shared keys",
+          "Configure WireGuard interfaces and non-overlapping AllowedIPs",
+          "Enable IP forwarding and NAT rules for routed tunnel traffic",
+          "Diagnose broken tunnels with wg show and handshake counters",
+          "Tune MTU and PersistentKeepalive behind NAT firewalls",
+          "Route private DNS resolution cleanly through the tunnel",
+          "Compare WireGuard with IPsec and OpenVPN deployments",
+          "Rotate keys and revoke compromised peers"
+        ]
+      },
+      "queries": {
+        "es": [
+          "wireguard vpn configuracion",
+          "allowedips nat mtu vpn",
+          "tuneles sitio a sitio"
+        ],
+        "en": [
+          "wireguard vpn setup",
+          "wireguard allowedips routing",
+          "site to site vpn tunnel"
+        ]
+      },
+      "software": [
+        "wireguard",
+        "nettools"
+      ],
+      "platforms": [
+        "opnsense",
+        "vyos"
+      ]
+    },
+    {
+      "id": "network-firewalls",
+      "area": "networking",
+      "lab": "theory",
+      "title": {
+        "es": "Cortafuegos y segmentación",
+        "en": "Firewalls and segmentation"
+      },
+      "audience": {
+        "es": "Para diseñar zonas, políticas de acceso y filtrado perimetral con criterios de mínimo privilegio.",
+        "en": "For designing zones, access policies, and perimeter filtering with least-privilege discipline."
+      },
+      "objectives": {
+        "es": [
+          "Separar tráfico entre WAN, LAN, DMZ y redes de gestión",
+          "Aplicar políticas de denegación por defecto con excepciones explícitas",
+          "Configurar reglas NAT de origen, destino y redirección de puertos",
+          "Distinguir inspección con estado de filtrado sin estado",
+          "Validar orden de reglas y detectar políticas en sombra",
+          "Registrar tráfico denegado y correlacionar eventos de seguridad",
+          "Combinar filtrado por interfaz con etiquetas o grupos de objetos",
+          "Limitar acceso administrativo a VPN o redes de salto",
+          "Documentar y probar cambios con plan de reversión"
+        ],
+        "en": [
+          "Separate traffic across WAN, LAN, DMZ, and management zones",
+          "Enforce default-deny policies with explicit allow rules",
+          "Configure source NAT, destination NAT, and port forwarding",
+          "Distinguish stateful inspection from stateless packet filtering",
+          "Audit rule ordering and detect shadowed policies",
+          "Log denied flows and correlate security events",
+          "Combine interface filtering with object groups and tags",
+          "Restrict management plane access to VPN or jump networks",
+          "Document and validate changes with a rollback plan"
+        ]
+      },
+      "queries": {
+        "es": [
+          "cortafuegos reglas nat dmz",
+          "segmentacion red firewall",
+          "opnsense fortigate politicas"
+        ],
+        "en": [
+          "firewall zones nat rules",
+          "network segmentation policy",
+          "opnsense fortios firewall"
+        ]
+      },
+      "software": [
+        "nettools"
+      ],
+      "platforms": [
+        "fortios",
+        "opnsense",
+        "panos"
+      ]
+    },
+    {
+      "id": "linux-hardening",
+      "area": "security",
+      "lab": "ssh",
+      "title": {
+        "es": "Endurecimiento de Linux",
+        "en": "Linux hardening"
+      },
+      "audience": {
+        "es": "Para reducir la superficie de ataque de servidores Linux antes de exponerlos a red.",
+        "en": "For reducing the attack surface of Linux servers before exposing them on a network."
+      },
+      "objectives": {
+        "es": [
+          "Deshabilitar servicios y puertos que no tengan uso real",
+          "Asegurar SSH con claves, restricciones de usuario y sin root",
+          "Aplicar actualizaciones de seguridad y revisar paquetes obsoletos",
+          "Reforzar parámetros del kernel mediante sysctl",
+          "Controlar permisos especiales SUID, SGID y sticky bit",
+          "Limitar el acceso a procesos con SELinux o AppArmor",
+          "Auditar intentos de acceso y cambios sensibles con auditd",
+          "Configurar bloqueo automático de fuerza bruta",
+          "Ejecutar listas de comprobación periódicas de cumplimiento"
+        ],
+        "en": [
+          "Disable unused services and close unnecessary listening ports",
+          "Harden SSH with keys, user allowlists, and disabled root login",
+          "Apply security patches and prune obsolete packages",
+          "Tighten kernel networking and memory parameters via sysctl",
+          "Audit special SUID, SGID, and sticky bit permissions",
+          "Confine processes using SELinux or AppArmor profiles",
+          "Track logins and sensitive file changes with auditd",
+          "Configure automated brute-force throttling",
+          "Run periodic baseline compliance checks"
+        ]
+      },
+      "queries": {
+        "es": [
+          "hardening linux ssh sysctl",
+          "auditd seguridad servidor",
+          "selinux apparmor hardening"
+        ],
+        "en": [
+          "linux server hardening",
+          "ssh sysctl security baseline",
+          "linux auditd hardening"
+        ]
+      },
+      "software": [
+        "nettools"
+      ],
+      "platforms": [],
+      "example": {
+        "es": "security-es",
+        "en": "security-en"
+      }
+    },
+    {
+      "id": "web-security",
+      "area": "security",
+      "lab": "docker",
+      "title": {
+        "es": "Seguridad web y OWASP",
+        "en": "Web security and OWASP"
+      },
+      "audience": {
+        "es": "Para detectar y corregir los fallos más habituales en aplicaciones y APIs web.",
+        "en": "For finding and fixing the most common vulnerabilities across web apps and APIs."
+      },
+      "objectives": {
+        "es": [
+          "Prevenir inyección SQL usando consultas parametrizadas",
+          "Mitigar XSS almacenado y reflejado mediante escape y CSP",
+          "Proteger formularios y sesiones frente a CSRF",
+          "Validar controles de autorización en servidor contra IDOR",
+          "Gestionar contraseñas con hash lento y sal aleatoria",
+          "Configurar cabeceras HTTP de seguridad como HSTS y X-Frame-Options",
+          "Bloquear ataques SSRF validando destinos salientes",
+          "Almacenar cookies de sesión con HttpOnly, Secure y SameSite",
+          "Auditar dependencias y secretos expuestos en repositorios"
+        ],
+        "en": [
+          "Prevent SQL injection with parameterized queries",
+          "Mitigate stored and reflected XSS via escaping and CSP",
+          "Protect forms and sessions against CSRF attacks",
+          "Enforce server-side authorization checks to stop IDOR",
+          "Store passwords with slow salted hashing algorithms",
+          "Configure HTTP security headers including HSTS and frame guards",
+          "Block SSRF vulnerabilities by validating outbound targets",
+          "Set HttpOnly, Secure, and SameSite flags on session cookies",
+          "Scan dependencies and prevent secrets leaks in repositories"
+        ]
+      },
+      "queries": {
+        "es": [
+          "owasp top 10 seguridad web",
+          "xss csrf inyeccion sql",
+          "cabeceras seguridad http"
+        ],
+        "en": [
+          "owasp top ten web security",
+          "xss csrf sql injection",
+          "http security headers csp"
+        ]
+      },
+      "software": [
+        "nginx",
+        "python"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "identity-iam",
+      "area": "security",
+      "lab": "docker",
+      "title": {
+        "es": "Identidad, SSO y gestión de secretos",
+        "en": "Identity, SSO, and secrets management"
+      },
+      "audience": {
+        "es": "Para centralizar el inicio de sesión único y retirar contraseñas fijas de tus despliegues.",
+        "en": "For centralizing single sign-on and removing hardcoded secrets from your deployments."
+      },
+      "objectives": {
+        "es": [
+          "Diferenciar autenticación de autorización y RBAC de ABAC",
+          "Explicar flujos OAuth 2.0 y OpenID Connect paso a paso",
+          "Integrar aplicaciones web con un proveedor SSO en Keycloak",
+          "Activar autenticación multifactor con TOTP y claves de paso",
+          "Comprender el rol de SAML en integraciones empresariales",
+          "Gestionar tokens JWT, expiración y firma asimétrica",
+          "Centralizar secretos y certificados dinámicos con Vault",
+          "Definir rotación automática de credenciales de servicio",
+          "Auditar accesos privilegiados y revocar sesiones activas"
+        ],
+        "en": [
+          "Distinguish authentication from authorization and RBAC from ABAC",
+          "Explain OAuth 2.0 and OpenID Connect flows step by step",
+          "Integrate web applications with a Keycloak SSO provider",
+          "Enforce multi-factor authentication with TOTP and passkeys",
+          "Understand SAML assertions in enterprise integrations",
+          "Manage JWT tokens, expiration windows, and asymmetric signing",
+          "Centralize secrets and dynamic credentials with Vault",
+          "Define automated rotation schedules for service credentials",
+          "Audit privileged access and revoke active sessions"
+        ]
+      },
+      "queries": {
+        "es": [
+          "oauth2 openid connect sso",
+          "keycloak autenticacion mfa",
+          "vault gestion secretos"
+        ],
+        "en": [
+          "oauth2 openid connect guide",
+          "keycloak sso setup",
+          "hashicorp vault secrets"
+        ]
+      },
+      "software": [
+        "keycloak",
+        "vault"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "pentesting-basics",
+      "area": "security",
+      "lab": "docker",
+      "title": {
+        "es": "Fundamentos de pentesting ético",
+        "en": "Ethical pentesting fundamentals"
+      },
+      "audience": {
+        "es": "Para aprender metodología de pruebas autorizadas, reconocimiento y elaboración de informes.",
+        "en": "For learning authorized testing methodology, reconnaissance, and clear vulnerability reporting."
+      },
+      "objectives": {
+        "es": [
+          "Definir alcance legal, reglas de actuación y entorno de laboratorio",
+          "Ejecutar reconocimiento pasivo y enumeración activa controlada",
+          "Descubrir puertos y versiones de servicios con escáneres de red",
+          "Interceptar e inspeccionar peticiones HTTP con un proxy",
+          "Buscar fallos conocidos y malas configuraciones habituales",
+          "Evaluar credenciales débiles y permisos excesivos sin causar impacto",
+          "Documentar evidencia reproducible de cada hallazgo",
+          "Clasificar severidad y redactar recomendaciones de remediación",
+          "Volver a comprobar los parches tras la corrección"
+        ],
+        "en": [
+          "Define legal scope, rules of engagement, and lab boundaries",
+          "Run passive reconnaissance and controlled active enumeration",
+          "Discover open ports and service versions with network scanners",
+          "Intercept and inspect HTTP traffic with a testing proxy",
+          "Identify known vulnerabilities and common misconfigurations",
+          "Assess weak credentials and over-privileged paths safely",
+          "Document reproducible evidence for every finding",
+          "Rate severity and write actionable remediation guidance",
+          "Retest patched systems to confirm closure"
+        ]
+      },
+      "queries": {
+        "es": [
+          "pentesting etico metodologia",
+          "enumeracion redes nmap",
+          "informe vulnerabilidades"
+        ],
+        "en": [
+          "ethical hacking methodology",
+          "nmap service enumeration",
+          "penetration test reporting"
+        ]
+      },
+      "software": [
+        "nettools",
+        "python"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "python-basics",
+      "area": "programming",
+      "lab": "docker",
+      "title": {
+        "es": "Python desde cero",
+        "en": "Python from scratch"
+      },
+      "audience": {
+        "es": "Para aprender a programar automatizaciones, scripts útiles y proyectos limpios en Python.",
+        "en": "For learning to write useful automation scripts and clean projects in Python."
+      },
+      "objectives": {
+        "es": [
+          "Manejar variables, tipos básicos y conversión de datos",
+          "Controlar el flujo con condicionales y bucles claros",
+          "Usar listas, tuplas, diccionarios y conjuntos con soltura",
+          "Escribir funciones con argumentos por defecto y valor de retorno",
+          "Organizar código en módulos y entornos virtuales aislados",
+          "Leer y escribir archivos de texto, CSV y JSON con pathlib",
+          "Gestionar errores esperados mediante excepciones específicas",
+          "Definir clases sencillas cuando el problema lo requiere",
+          "Crear pruebas automáticas básicas con unittest o pytest"
+        ],
+        "en": [
+          "Work with variables, core data types, and type conversion",
+          "Control execution flow with clear conditionals and loops",
+          "Use lists, tuples, dictionaries, and sets fluently",
+          "Write functions with default arguments and return values",
+          "Organize code into modules and isolated virtual environments",
+          "Read and write text, CSV, and JSON files using pathlib",
+          "Handle expected errors cleanly with specific exceptions",
+          "Define simple classes when the domain warrants them",
+          "Write basic automated tests with unittest or pytest"
+        ]
+      },
+      "queries": {
+        "es": [
+          "python desde cero tutorial",
+          "python listas diccionarios funciones",
+          "python pathlib json pytest"
+        ],
+        "en": [
+          "python programming basics",
+          "python functions data structures",
+          "python pytest tutorial"
+        ]
+      },
+      "software": [
+        "python"
+      ],
+      "platforms": [],
+      "example": {
+        "es": "python-es",
+        "en": "python-en"
+      }
+    },
+    {
+      "id": "bash-scripting",
+      "area": "programming",
+      "lab": "ssh",
+      "title": {
+        "es": "Scripting en Bash",
+        "en": "Bash scripting"
+      },
+      "audience": {
+        "es": "Para escribir scripts fiables que automaticen tareas del día a día en servidores Unix.",
+        "en": "For writing reliable shell scripts that automate day-to-day work on Unix servers."
+      },
+      "objectives": {
+        "es": [
+          "Aplicar cabeceras seguras con set -euo pipefail y comillas dobles",
+          "Usar variables, argumentos posicionales y códigos de salida",
+          "Escribir condicionales con [[ ]] y bucles for o while",
+          "Procesar flujos de texto con grep, sed y awk",
+          "Trabajar con arreglos indexados y expansión de parámetros",
+          "Estructurar scripts grandes con funciones y variables locales",
+          "Crear archivos temporales y limpiarlos usando trap",
+          "Parsear opciones de línea de comandos con getopts",
+          "Validar scripts antes de ejecutarlos con shellcheck"
+        ],
+        "en": [
+          "Apply safe defaults with set -euo pipefail and double quoting",
+          "Use variables, positional parameters, and exit codes",
+          "Write conditionals with [[ ]] and for or while loops",
+          "Transform text streams using grep, sed, and awk",
+          "Work with indexed arrays and parameter expansion",
+          "Structure larger scripts with functions and local variables",
+          "Create temporary files and clean them up using trap",
+          "Parse command-line options with getopts",
+          "Validate scripts statically using shellcheck"
+        ]
+      },
+      "queries": {
+        "es": [
+          "bash scripting linux tutorial",
+          "awk sed grep ejemplos",
+          "shellcheck buenas practicas"
+        ],
+        "en": [
+          "bash scripting tutorial",
+          "awk sed grep guide",
+          "bash best practices trap"
+        ]
+      },
+      "software": [
+        "nettools"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "javascript-node",
+      "area": "programming",
+      "lab": "docker",
+      "title": {
+        "es": "JavaScript y Node.js",
+        "en": "JavaScript and Node.js"
+      },
+      "audience": {
+        "es": "Para construir lógica web moderna, herramientas CLI y servicios backend con JavaScript.",
+        "en": "For building modern web logic, CLI tools, and backend services with JavaScript."
+      },
+      "objectives": {
+        "es": [
+          "Dominar ámbito, funciones flecha, desestructuración y módulos ES",
+          "Transformar colecciones con map, filter y reduce",
+          "Trabajar con promesas, async/await y manejo de errores",
+          "Comprender el bucle de eventos y operaciones no bloqueantes",
+          "Leer archivos y variables de entorno desde Node.js",
+          "Crear un servidor HTTP sencillo con rutas y respuestas JSON",
+          "Consumir APIs externas con fetch y tiempos de espera",
+          "Gestionar dependencias y scripts en package.json",
+          "Escribir pruebas rápidas con el runner integrado node --test"
+        ],
+        "en": [
+          "Master scope, arrow functions, destructuring, and ES modules",
+          "Transform collections with map, filter, and reduce",
+          "Work with promises, async/await, and structured error handling",
+          "Understand the event loop and non-blocking I/O",
+          "Read files and environment variables in Node.js",
+          "Build a lightweight HTTP server with JSON routes",
+          "Consume external APIs with fetch and timeouts",
+          "Manage dependencies and scripts inside package.json",
+          "Write fast unit tests using the built-in node --test runner"
+        ]
+      },
+      "queries": {
+        "es": [
+          "javascript moderno es6 tutorial",
+          "nodejs async await http",
+          "node test pruebas"
+        ],
+        "en": [
+          "modern javascript tutorial",
+          "nodejs async await server",
+          "node built in test runner"
+        ]
+      },
+      "software": [
+        "node"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "go-systems",
+      "area": "programming",
+      "lab": "docker",
+      "title": {
+        "es": "Go para servicios y CLI",
+        "en": "Go for services and CLIs"
+      },
+      "audience": {
+        "es": "Para desarrollar herramientas rápidas, binarios estáticos y servicios concurrentes en Go.",
+        "en": "For developing fast CLI tools, static binaries, and concurrent services in Go."
+      },
+      "objectives": {
+        "es": [
+          "Configurar módulos con go mod y comprender la estructura de paquetes",
+          "Manejar tipos, structs, slices, mapas y punteros",
+          "Propagar y envolver errores de forma explícita",
+          "Diseñar interfaces pequeñas para desacoplar dependencias",
+          "Coordinar goroutines y canales sin condiciones de carrera",
+          "Propagar cancelaciones y timeouts con context",
+          "Construir servidores HTTP con net/http y codificación JSON",
+          "Escribir pruebas de tabla y benchmarks con go test",
+          "Compilar binarios portables y detectar fugas con -race"
+        ],
+        "en": [
+          "Configure modules with go mod and organize packages cleanly",
+          "Work with types, structs, slices, maps, and pointers",
+          "Return, inspect, and wrap errors explicitly",
+          "Design small interfaces to decouple dependencies",
+          "Coordinate goroutines and channels without data races",
+          "Propagate cancellation and deadlines using context",
+          "Build HTTP services with net/http and JSON encoding",
+          "Write table-driven tests and benchmarks with go test",
+          "Compile portable binaries and verify safety with -race"
+        ]
+      },
+      "queries": {
+        "es": [
+          "golang tutorial español",
+          "goroutines canales context",
+          "go net http api"
+        ],
+        "en": [
+          "golang programming guide",
+          "go goroutines channels context",
+          "go net http testing"
+        ]
+      },
+      "software": [
+        "go"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "java-backend",
+      "area": "programming",
+      "lab": "docker",
+      "title": {
+        "es": "Java para backend",
+        "en": "Java for backend development"
+      },
+      "audience": {
+        "es": "Para crear servicios mantenibles en la JVM con tipado fuerte, pruebas y buen empaquetado.",
+        "en": "For building maintainable JVM services with strong typing, tests, and clean packaging."
+      },
+      "objectives": {
+        "es": [
+          "Modelar datos con clases, registros, enums e interfaces",
+          "Usar colecciones, genéricos y Optional correctamente",
+          "Procesar listas y filtros con la API de Streams",
+          "Gestionar excepciones comprobadas y no comprobadas con criterio",
+          "Compilar y gestionar dependencias con Maven o Gradle",
+          "Exponer endpoints REST con validación de entrada",
+          "Conectar a bases de datos relacionales mediante JDBC",
+          "Aplicar pruebas unitarias con JUnit y aserciones claras",
+          "Diagnosticar uso de memoria y pausas básicas de la JVM"
+        ],
+        "en": [
+          "Model domains with classes, records, enums, and interfaces",
+          "Use collections, generics, and Optional idiomatically",
+          "Transform sequences clearly using the Streams API",
+          "Handle checked and unchecked exceptions intentionally",
+          "Build projects and manage dependencies with Maven or Gradle",
+          "Expose REST endpoints with input validation",
+          "Connect to relational databases safely via JDBC",
+          "Write unit tests with JUnit and clear assertions",
+          "Inspect basic JVM memory usage and garbage collection pauses"
+        ]
+      },
+      "queries": {
+        "es": [
+          "java backend tutorial",
+          "java streams records junit",
+          "maven gradle java"
+        ],
+        "en": [
+          "java backend fundamentals",
+          "java streams records junit",
+          "maven gradle build"
+        ]
+      },
+      "software": [
+        "java"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "c-systems",
+      "area": "programming",
+      "lab": "docker",
+      "title": {
+        "es": "Programación de sistemas en C",
+        "en": "Systems programming in C"
+      },
+      "audience": {
+        "es": "Para entender memoria, punteros y llamadas al sistema cerca del sistema operativo.",
+        "en": "For understanding memory layout, pointers, and system calls close to the operating system."
+      },
+      "objectives": {
+        "es": [
+          "Compilar con gcc, avisos estrictos y Makefiles sencillos",
+          "Manejar punteros, aritmética de direcciones y cadenas seguras",
+          "Reservar y liberar memoria dinámica evitando fugas",
+          "Definir structs, uniones y encabezados de módulo",
+          "Gestionar archivos mediante descriptores POSIX y flujos stdio",
+          "Crear procesos hijos y comunicarlos con tuberías",
+          "Controlar errores a través de errno y códigos de retorno",
+          "Depurar fallos de segmentación con gdb",
+          "Detectar accesos inválidos con AddressSanitizer o Valgrind"
+        ],
+        "en": [
+          "Compile with gcc, strict warnings, and clean Makefiles",
+          "Handle pointers, pointer arithmetic, and bounded strings",
+          "Allocate and free heap memory without leaks",
+          "Define structs, unions, and modular header interfaces",
+          "Work with files via POSIX descriptors and stdio streams",
+          "Spawn child processes and connect them with pipes",
+          "Handle errors via errno and return codes",
+          "Debug segmentation faults using gdb",
+          "Detect invalid memory accesses with AddressSanitizer or Valgrind"
+        ]
+      },
+      "queries": {
+        "es": [
+          "programacion sistemas gcc",
+          "punteros memoria gdb",
+          "valgrind llamadas sistema"
+        ],
+        "en": [
+          "systems programming gcc",
+          "pointers memory management gdb",
+          "valgrind addresssanitizer tutorial"
+        ]
+      },
+      "software": [
+        "c"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "rust-systems",
+      "area": "programming",
+      "lab": "theory",
+      "title": {
+        "es": "Rust práctico",
+        "en": "Practical Rust"
+      },
+      "audience": {
+        "es": "Para escribir software seguro en memoria y de alto rendimiento sin recolector de basura.",
+        "en": "For writing memory-safe, high-performance software without a garbage collector."
+      },
+      "objectives": {
+        "es": [
+          "Gestionar proyectos, dependencias y compilaciones con Cargo",
+          "Interiorizar propiedad, préstamo y reglas de referencias",
+          "Modelar estados con enums y coincidencia de patrones",
+          "Encadenar errores usando Option, Result y el operador ?",
+          "Abstraer comportamiento compartido con traits y genéricos",
+          "Evitar copias innecesarias mediante slices e iteradores",
+          "Entender tiempos de vida en funciones y estructuras",
+          "Escribir pruebas unitarias y de documentación integradas",
+          "Interpretar diagnósticos del compilador y clippy"
+        ],
+        "en": [
+          "Manage projects, dependencies, and builds with Cargo",
+          "Internalize ownership, borrowing, and reference rules",
+          "Model domain states with enums and pattern matching",
+          "Propagate errors using Option, Result, and the ? operator",
+          "Share behavior cleanly through traits and generics",
+          "Avoid unnecessary allocations with slices and iterators",
+          "Understand lifetimes in function signatures and structs",
+          "Write integrated unit and documentation tests",
+          "Act on compiler diagnostics and clippy lints"
+        ]
+      },
+      "queries": {
+        "es": [
+          "rust ownership borrowing",
+          "cargo traits result option",
+          "rust tutorial español"
+        ],
+        "en": [
+          "rust ownership borrowing",
+          "rust cargo traits enums",
+          "rust programming tutorial"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "git-workflow",
+      "area": "programming",
+      "lab": "docker",
+      "title": {
+        "es": "Git y flujos colaborativos",
+        "en": "Git and collaborative workflows"
+      },
+      "audience": {
+        "es": "Para versionar código con historial limpio, resolver conflictos sin miedo y colaborar en equipo.",
+        "en": "For versioning code with clean history, resolving conflicts calmly, and collaborating well."
+      },
+      "objectives": {
+        "es": [
+          "Entender directorio de trabajo, área de preparación y commits",
+          "Crear ramas ligeras, integrarlas y elegir entre merge y rebase",
+          "Resolver conflictos de fusión leyendo marcadores y contexto",
+          "Inspeccionar cambios con git diff, log, blame y bisect",
+          "Recuperar trabajo perdido mediante reflog y restore",
+          "Guardar cambios temporales con stash y trabajar con worktrees",
+          "Publicar etiquetas semánticas y revisar diffs antes de subir",
+          "Configurar repositorios remotos, pull requests y revisiones",
+          "Proteger ramas principales y evitar subir secretos al historial"
+        ],
+        "en": [
+          "Understand the working tree, staging area, and commits",
+          "Create lightweight branches and choose between merge and rebase",
+          "Resolve merge conflicts carefully by reading context",
+          "Inspect history with git diff, log, blame, and bisect",
+          "Recover lost work using reflog and restore",
+          "Shelve work with stash and manage parallel worktrees",
+          "Publish semantic tags and audit diffs before pushing",
+          "Configure remotes, pull requests, and peer reviews",
+          "Protect main branches and keep secrets out of history"
+        ]
+      },
+      "queries": {
+        "es": [
+          "git ramas merge rebase",
+          "git resolver conflictos reflog",
+          "gitea flujo colaborativo"
+        ],
+        "en": [
+          "git branching merge rebase",
+          "git reflog conflict resolution",
+          "git collaborative workflow"
+        ]
+      },
+      "software": [
+        "gitea"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "sql-postgresql",
+      "area": "databases",
+      "lab": "docker",
+      "title": {
+        "es": "SQL y PostgreSQL",
+        "en": "SQL and PostgreSQL"
+      },
+      "audience": {
+        "es": "Para consultar, modelar y optimizar bases de datos relacionales con PostgreSQL.",
+        "en": "For querying, modeling, and tuning relational databases with PostgreSQL."
+      },
+      "objectives": {
+        "es": [
+          "Filtrar, ordenar y agrupar datos con WHERE, GROUP BY y HAVING",
+          "Combinar tablas mediante INNER, LEFT y FULL JOIN sin duplicados",
+          "Escribir subconsultas, CTEs y funciones de ventana",
+          "Diseñar tablas normalizadas con claves primarias, foráneas y restricciones",
+          "Gestionar transacciones y niveles de aislamiento ACID",
+          "Acelerar consultas eligiendo índices B-tree y GIN adecuados",
+          "Analizar planes de ejecución usando EXPLAIN ANALYZE",
+          "Administrar roles, esquemas y permisos mínimos en PostgreSQL",
+          "Ejecutar copias lógicas con pg_dump y verificar restauraciones"
+        ],
+        "en": [
+          "Filter, sort, and aggregate rows with WHERE, GROUP BY, and HAVING",
+          "Join tables using INNER, LEFT, and FULL JOIN cleanly",
+          "Write subqueries, CTEs, and window functions",
+          "Design normalized schemas with keys and constraints",
+          "Manage transactions and ACID isolation levels",
+          "Speed up queries by choosing appropriate B-tree and GIN indexes",
+          "Inspect query plans with EXPLAIN ANALYZE",
+          "Administer roles, schemas, and least-privilege grants",
+          "Run logical backups with pg_dump and test restores"
+        ]
+      },
+      "queries": {
+        "es": [
+          "postgresql sql tutorial",
+          "joins cte window functions",
+          "explain analyze indices"
+        ],
+        "en": [
+          "postgresql sql tutorial",
+          "sql joins window functions",
+          "postgresql explain analyze"
+        ]
+      },
+      "software": [
+        "postgresql"
+      ],
+      "platforms": [
+        "postgresql"
+      ],
+      "example": {
+        "es": "sql-es",
+        "en": "sql-en"
+      }
+    },
+    {
+      "id": "mariadb-mysql",
+      "area": "databases",
+      "lab": "docker",
+      "title": {
+        "es": "Administración de MariaDB y MySQL",
+        "en": "MariaDB and MySQL administration"
+      },
+      "audience": {
+        "es": "Para desplegar, asegurar y respaldar bases de datos MySQL y MariaDB en servidores propios.",
+        "en": "For deploying, securing, and backing up MySQL and MariaDB servers."
+      },
+      "objectives": {
+        "es": [
+          "Instalar y endurecer una instancia inicial sin cuentas anónimas",
+          "Crear bases, usuarios restringidos por origen y privilegios mínimos",
+          "Elegir codificación utf8mb4 y reglas de intercalación correctas",
+          "Comprender InnoDB, bloqueo por filas y registros redo",
+          "Ajustar memoria principal como innodb_buffer_pool_size",
+          "Analizar el registro de consultas lentas e indexar columnas clave",
+          "Configurar replicación primaria a réplica con registro binario",
+          "Realizar copias consistentes con mariadb-dump y restaurarlas",
+          "Planificar actualizaciones menores y comprobación de tablas"
+        ],
+        "en": [
+          "Install and harden a fresh instance without anonymous accounts",
+          "Create databases, host-scoped users, and least-privilege grants",
+          "Choose proper utf8mb4 character sets and collations",
+          "Understand InnoDB row locking and redo logging",
+          "Tune core memory settings such as innodb_buffer_pool_size",
+          "Inspect the slow query log and index hot columns",
+          "Configure primary-to-replica binary log replication",
+          "Take consistent backups with mariadb-dump and restore them",
+          "Plan minor upgrades and table integrity checks"
+        ]
+      },
+      "queries": {
+        "es": [
+          "mariadb mysql administracion",
+          "innodb replicacion lenta",
+          "mysqldump copia seguridad"
+        ],
+        "en": [
+          "mariadb mysql administration",
+          "innodb tuning replication",
+          "mariadb dump backup restore"
+        ]
+      },
+      "software": [
+        "mariadb"
+      ],
+      "platforms": [
+        "mysql"
+      ]
+    },
+    {
+      "id": "sql-server",
+      "area": "databases",
+      "lab": "docker",
+      "title": {
+        "es": "SQL Server y T-SQL",
+        "en": "SQL Server and T-SQL"
+      },
+      "audience": {
+        "es": "Para administrar instancias SQL Server y escribir procedimientos fiables con T-SQL.",
+        "en": "For administering SQL Server instances and writing reliable procedures in T-SQL."
+      },
+      "objectives": {
+        "es": [
+          "Orientarse en bases de sistema, archivos de datos y log de transacciones",
+          "Escribir consultas T-SQL, vistas y procedimientos almacenados",
+          "Controlar errores transaccionales con TRY CATCH y XACT_ABORT",
+          "Gestionar logins, usuarios, esquemas y roles de base de datos",
+          "Distinguir índices agrupados y no agrupados",
+          "Revisar planes de ejecución y estadísticas actualizadas",
+          "Configurar modelos de recuperación completo y simple",
+          "Ejecutar copias completas, diferenciales y de log",
+          "Comprobar la integridad periódica con DBCC CHECKDB"
+        ],
+        "en": [
+          "Navigate system databases, data files, and transaction logs",
+          "Write T-SQL queries, views, and stored procedures",
+          "Handle transaction errors using TRY CATCH and XACT_ABORT",
+          "Manage logins, users, schemas, and database roles",
+          "Distinguish clustered from non-clustered indexes",
+          "Inspect execution plans and updated statistics",
+          "Choose between full and simple recovery models",
+          "Run full, differential, and transaction log backups",
+          "Verify database integrity regularly with DBCC CHECKDB"
+        ]
+      },
+      "queries": {
+        "es": [
+          "sql server t-sql tutorial",
+          "indices agrupados copias sql",
+          "administracion mssql linux"
+        ],
+        "en": [
+          "sql server t-sql guide",
+          "sql server backup recovery",
+          "mssql administration linux"
+        ]
+      },
+      "software": [
+        "mssql"
+      ],
+      "platforms": [
+        "mssql"
+      ]
+    },
+    {
+      "id": "nosql-redis-mongo",
+      "area": "databases",
+      "lab": "docker",
+      "title": {
+        "es": "NoSQL con Redis y MongoDB",
+        "en": "NoSQL with Redis and MongoDB"
+      },
+      "audience": {
+        "es": "Para elegir y operar almacenes clave-valor y documentales junto a tus sistemas relacionales.",
+        "en": "For choosing and operating key-value and document stores alongside relational systems."
+      },
+      "objectives": {
+        "es": [
+          "Decidir cuándo encaja un almacén documental o clave-valor",
+          "Modelar documentos en MongoDB equilibrando incrustación y referencias",
+          "Consultar y agregar datos con el pipeline de agregación",
+          "Crear índices compuestos y TTL para caducar documentos",
+          "Usar estructuras de Redis: cadenas, hashes, listas y conjuntos",
+          "Implementar caché con TTL y políticas de desalojo de memoria",
+          "Comprender persistencia RDB frente a AOF en Redis",
+          "Asegurar ambas instancias con autenticación y acceso privado",
+          "Supervisar latencia, memoria y conexiones activas"
+        ],
+        "en": [
+          "Decide when a document or key-value store fits the workload",
+          "Model MongoDB documents balancing embedding and references",
+          "Query and transform data using aggregation pipelines",
+          "Create compound and TTL indexes to expire documents",
+          "Use Redis structures: strings, hashes, lists, and sets",
+          "Implement caching with TTLs and eviction policies",
+          "Compare RDB snapshot persistence with AOF logging in Redis",
+          "Secure both stores with authentication and private networking",
+          "Monitor latency, memory footprint, and active connections"
+        ]
+      },
+      "queries": {
+        "es": [
+          "mongodb modelado agregacion",
+          "redis cache ttl persistencia",
+          "nosql clave valor documental"
+        ],
+        "en": [
+          "mongodb modeling aggregation",
+          "redis caching persistence",
+          "nosql redis mongodb guide"
+        ]
+      },
+      "software": [
+        "redis",
+        "mongodb"
+      ],
+      "platforms": [
+        "redis",
+        "mongodb"
+      ]
+    },
+    {
+      "id": "data-engineering",
+      "area": "data-ai",
+      "lab": "docker",
+      "title": {
+        "es": "Ingeniería de datos y ETL",
+        "en": "Data engineering and ETL"
+      },
+      "audience": {
+        "es": "Para diseñar canalizaciones fiables que extraigan, transformen y validen datos de extremo a extremo.",
+        "en": "For building reliable pipelines that extract, transform, and validate data end to end."
+      },
+      "objectives": {
+        "es": [
+          "Comparar arquitecturas ETL, ELT, lotes y flujo continuo",
+          "Ingerir datos desde APIs, CSV y bases de datos externas",
+          "Elegir formatos columnares como Parquet y compresión adecuada",
+          "Diseñar transformaciones idempotentes que soporten reintentos",
+          "Modelar capas en bruto, limpia y agregada",
+          "Aplicar pruebas de calidad, nulos, duplicados y esquemas",
+          "Orquestar dependencias y ventanas de ejecución con reintentos",
+          "Gestionar particiones incrementales y cargas históricas",
+          "Monitorizar frescura de datos y costes de almacenamiento"
+        ],
+        "en": [
+          "Compare ETL, ELT, batch, and streaming architectures",
+          "Ingest data from APIs, CSV exports, and external databases",
+          "Select columnar formats such as Parquet and suitable compression",
+          "Design idempotent transformations safe for retries",
+          "Structure raw, cleaned, and curated data layers",
+          "Enforce quality checks for nulls, duplicates, and schemas",
+          "Orchestrate dependencies and schedule windows with retries",
+          "Manage incremental partitions and historical backfills",
+          "Monitor data freshness and storage growth"
+        ]
+      },
+      "queries": {
+        "es": [
+          "ingenieria datos etl elt",
+          "parquet calidad datos pipeline",
+          "python postgresql etl"
+        ],
+        "en": [
+          "data engineering etl elt",
+          "parquet incremental pipelines",
+          "data quality validation python"
+        ]
+      },
+      "software": [
+        "python",
+        "postgresql",
+        "rabbitmq"
+      ],
+      "platforms": [
+        "postgresql"
+      ]
+    },
+    {
+      "id": "data-analysis-python",
+      "area": "data-ai",
+      "lab": "docker",
+      "title": {
+        "es": "Análisis de datos con Python",
+        "en": "Data analysis with Python"
+      },
+      "audience": {
+        "es": "Para limpiar conjuntos reales, resumir métricas y comunicar hallazgos con rigor.",
+        "en": "For cleaning real datasets, summarizing metrics, and communicating findings clearly."
+      },
+      "objectives": {
+        "es": [
+          "Cargar CSV, JSON y SQL en tablas de análisis reproducibles",
+          "Detectar valores ausentes, duplicados y tipos inconsistentes",
+          "Filtrar, transformar y combinar tablas con operaciones vectorizadas",
+          "Calcular estadísticas descriptivas, percentiles y distribuciones",
+          "Agrupar por dimensiones y construir tablas dinámicas",
+          "Trabajar con fechas, zonas horarias y series temporales",
+          "Crear gráficos legibles eligiendo el tipo adecuado para cada dato",
+          "Documentar hipótesis y sesgos para no sobreinterpretar correlaciones",
+          "Exportar informes y cuadernos reproducibles"
+        ],
+        "en": [
+          "Load CSV, JSON, and SQL sources into reproducible tables",
+          "Identify missing values, duplicates, and inconsistent types",
+          "Filter, transform, and join tables using vectorized operations",
+          "Compute descriptive statistics, percentiles, and distributions",
+          "Group by dimensions and construct pivot tables",
+          "Handle dates, time zones, and time-series resampling",
+          "Plot readable charts matched to the question asked",
+          "Document assumptions and biases to avoid spurious correlations",
+          "Export reproducible reports and notebooks"
+        ]
+      },
+      "queries": {
+        "es": [
+          "analisis datos python pandas",
+          "limpieza datos visualizacion",
+          "estadistica descriptiva python"
+        ],
+        "en": [
+          "python data analysis pandas",
+          "data cleaning visualization",
+          "exploratory data analysis python"
+        ]
+      },
+      "software": [
+        "python"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "machine-learning",
+      "area": "data-ai",
+      "lab": "docker",
+      "title": {
+        "es": "Aprendizaje automático aplicado",
+        "en": "Applied machine learning"
+      },
+      "audience": {
+        "es": "Para entrenar, evaluar y validar modelos clásicos sin caer en sobreajuste ni fugas de datos.",
+        "en": "For training, evaluating, and validating classical models without overfitting or data leakage."
+      },
+      "objectives": {
+        "es": [
+          "Formular problemas como regresión, clasificación o agrupamiento",
+          "Separar conjuntos de entrenamiento, validación y prueba sin fugas",
+          "Preprocesar variables numéricas y categóricas en pipelines",
+          "Entrenar modelos base sencillos antes de aumentar complejidad",
+          "Evaluar precisión, recall, F1, ROC-AUC y errores absolutos",
+          "Aplicar validación cruzada y ajuste sistemático de hiperparámetros",
+          "Detectar subajuste y sobreajuste mediante curvas de aprendizaje",
+          "Interpretar importancia de variables y errores por segmento",
+          "Serializar modelos y comprobar deriva básica de datos"
+        ],
+        "en": [
+          "Frame tasks as regression, classification, or clustering",
+          "Split train, validation, and test sets without leakage",
+          "Preprocess numerical and categorical features inside pipelines",
+          "Train simple baseline models before increasing complexity",
+          "Evaluate precision, recall, F1, ROC-AUC, and absolute errors",
+          "Run cross-validation and structured hyperparameter tuning",
+          "Diagnose underfitting and overfitting with learning curves",
+          "Interpret feature importance and per-segment errors",
+          "Serialize models and track basic input data drift"
+        ]
+      },
+      "queries": {
+        "es": [
+          "machine learning scikit learn",
+          "validacion cruzada metricas",
+          "sobreajuste pipelines python"
+        ],
+        "en": [
+          "scikit learn machine learning",
+          "cross validation metrics guide",
+          "ml pipelines overfitting"
+        ]
+      },
+      "software": [
+        "python"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "llm-local-ai",
+      "area": "data-ai",
+      "lab": "docker",
+      "title": {
+        "es": "IA local, prompts y RAG",
+        "en": "Local AI, prompting, and RAG"
+      },
+      "audience": {
+        "es": "Para integrar modelos de lenguaje con tus propios documentos manteniendo control sobre privacidad y coste.",
+        "en": "For integrating language models with your own documents while controlling privacy and cost."
+      },
+      "objectives": {
+        "es": [
+          "Comprender tokens, ventana de contexto, temperatura y cuantización",
+          "Redactar instrucciones claras con salida estructurada en JSON",
+          "Ejecutar modelos locales evaluando memoria VRAM y latencia",
+          "Dividir documentos en fragmentos coherentes preservando metadatos",
+          "Generar embeddings y combinar búsqueda vectorial con texto",
+          "Construir un flujo RAG básico que cite fuentes verificables",
+          "Evaluar respuestas frente a alucinaciones con baterías de prueba",
+          "Mitigar inyección de prompts y proteger datos sensibles",
+          "Registrar tokens, tiempos y fallos para controlar el uso"
+        ],
+        "en": [
+          "Understand tokens, context windows, temperature, and quantization",
+          "Write clear prompts that produce validated JSON output",
+          "Run local models while sizing VRAM and latency budgets",
+          "Chunk documents coherently while preserving metadata",
+          "Generate embeddings and combine vector and keyword search",
+          "Build a basic RAG flow that cites verifiable sources",
+          "Evaluate groundedness and hallucinations with test sets",
+          "Mitigate prompt injection and safeguard sensitive data",
+          "Log token usage, latency, and failures for observability"
+        ]
+      },
+      "queries": {
+        "es": [
+          "rag embeddings llm local",
+          "prompt engineering json",
+          "evaluacion alucinaciones ia"
+        ],
+        "en": [
+          "rag embeddings local llm",
+          "structured prompt engineering",
+          "llm evaluation hallucinations"
+        ]
+      },
+      "software": [
+        "python",
+        "postgresql"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "docker-compose",
+      "area": "containers",
+      "lab": "docker",
+      "title": {
+        "es": "Docker y Docker Compose",
+        "en": "Docker and Docker Compose"
+      },
+      "audience": {
+        "es": "Para empaquetar aplicaciones reproducibles y levantar pilas multiservicio con confianza.",
+        "en": "For packaging reproducible applications and operating multi-service stacks confidently."
+      },
+      "objectives": {
+        "es": [
+          "Diferenciar imágenes, capas, contenedores y registros",
+          "Ejecutar contenedores gestionando puertos, variables y reinicios",
+          "Escribir Dockerfiles limpios y compilaciones multietapa",
+          "Reducir tamaño e impacto de seguridad con usuarios no root",
+          "Persistir datos mediante volúmenes nombrados y bind mounts",
+          "Conectar servicios en redes definidas por usuario",
+          "Orquestar varias piezas con compose.yaml y healthchecks",
+          "Inspeccionar registros, estadísticas y shells de depuración",
+          "Limpiar imágenes huérfanas y actualizar pilas sin perder datos"
+        ],
+        "en": [
+          "Distinguish images, layers, containers, and registries",
+          "Run containers managing ports, env vars, and restart policies",
+          "Write clean Dockerfiles with multi-stage builds",
+          "Shrink image size and risk by running as non-root users",
+          "Persist state using named volumes and bind mounts",
+          "Connect services across user-defined bridge networks",
+          "Orchestrate multi-service stacks with compose.yaml and healthchecks",
+          "Inspect logs, resource stats, and debugging shells",
+          "Prune dangling layers and upgrade stacks without losing data"
+        ]
+      },
+      "queries": {
+        "es": [
+          "docker compose dockerfile",
+          "volumenes redes contenedores",
+          "docker multietapa produccion"
+        ],
+        "en": [
+          "docker compose tutorial",
+          "dockerfile multi stage build",
+          "docker volumes networking"
+        ]
+      },
+      "software": [
+        "docker",
+        "registry"
+      ],
+      "platforms": [],
+      "example": {
+        "es": "containers-es",
+        "en": "containers-en"
+      }
+    },
+    {
+      "id": "podman-rootless",
+      "area": "containers",
+      "lab": "ssh",
+      "title": {
+        "es": "Podman sin root y Quadlet",
+        "en": "Rootless Podman and Quadlet"
+      },
+      "audience": {
+        "es": "Para operar contenedores sin demonio central ni privilegios de root integrados con systemd.",
+        "en": "For running daemonless, rootless containers integrated directly with systemd."
+      },
+      "objectives": {
+        "es": [
+          "Comparar la arquitectura sin demonio de Podman frente a Docker",
+          "Configurar subuid y subgid para contenedores sin privilegios",
+          "Gestionar etiquetas SELinux en volúmenes montados",
+          "Agrupar contenedores compartiendo red en pods locales",
+          "Publicar y consumir archivos Quadlet bajo systemd",
+          "Activar actualizaciones automáticas controladas y reversión",
+          "Construir imágenes OCI con Containerfile y Buildah",
+          "Migrar definiciones Compose revisando compatibilidad de sockets",
+          "Depurar puertos bajos y permisos mapeados en el anfitrión"
+        ],
+        "en": [
+          "Compare Podman daemonless architecture with Docker",
+          "Configure subuid and subgid mappings for rootless containers",
+          "Apply SELinux volume labels cleanly on mounts",
+          "Group containers sharing a network namespace into pods",
+          "Write and manage Quadlet unit files under systemd",
+          "Enable controlled auto-updates with rollback safety",
+          "Build OCI images using Containerfiles and Buildah",
+          "Migrate Compose stacks while checking socket compatibility",
+          "Troubleshoot unprivileged ports and mapped host permissions"
+        ]
+      },
+      "queries": {
+        "es": [
+          "podman rootless quadlet",
+          "podman systemd contenedores",
+          "buildah containerfile oci"
+        ],
+        "en": [
+          "podman rootless quadlet",
+          "podman systemd integration",
+          "buildah oci containerfile"
+        ]
+      },
+      "software": [
+        "podman"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "kubernetes-admin",
+      "area": "containers",
+      "lab": "kubernetes",
+      "title": {
+        "es": "Administración de Kubernetes",
+        "en": "Kubernetes administration"
+      },
+      "audience": {
+        "es": "Para desplegar, escalar y diagnosticar cargas de trabajo en clústeres Kubernetes.",
+        "en": "For deploying, scaling, and troubleshooting workloads on Kubernetes clusters."
+      },
+      "objectives": {
+        "es": [
+          "Explicar la arquitectura de plano de control y nodos trabajadores",
+          "Gestionar Pods, Deployments y ReplicaSets con kubectl",
+          "Exponer servicios internos y externos mediante Services e Ingress",
+          "Separar configuración y datos sensibles con ConfigMaps y Secrets",
+          "Montar almacenamiento persistente usando PV, PVC y StorageClass",
+          "Definir sondas liveness, readiness y límites de recursos",
+          "Aislar namespaces y tráfico con RBAC y NetworkPolicies",
+          "Diagnosticar fallos habituales como CrashLoopBackOff y Pending",
+          "Planificar drenado de nodos, copias etcd y actualizaciones"
+        ],
+        "en": [
+          "Explain control-plane and worker-node architecture",
+          "Manage Pods, Deployments, and ReplicaSets with kubectl",
+          "Expose internal and external traffic via Services and Ingress",
+          "Separate config and credentials with ConfigMaps and Secrets",
+          "Attach persistent storage using PV, PVC, and StorageClass",
+          "Configure liveness, readiness probes, and resource limits",
+          "Isolate namespaces and traffic with RBAC and NetworkPolicies",
+          "Troubleshoot common states like CrashLoopBackOff and Pending",
+          "Plan node draining, etcd backups, and cluster upgrades"
+        ]
+      },
+      "queries": {
+        "es": [
+          "kubernetes kubectl administracion",
+          "deployments ingress rbac",
+          "cka almacenamiento networkpolicy"
+        ],
+        "en": [
+          "kubernetes administration kubectl",
+          "kubernetes ingress rbac storage",
+          "kubernetes troubleshooting pods"
+        ]
+      },
+      "software": [
+        "kubernetes"
+      ],
+      "platforms": [
+        "kubernetes"
+      ],
+      "example": {
+        "es": "kubernetes-es",
+        "en": "kubernetes-en"
+      }
+    },
+    {
+      "id": "openshift-platform",
+      "area": "containers",
+      "lab": "openshift",
+      "title": {
+        "es": "OpenShift para operaciones",
+        "en": "OpenShift for operations"
+      },
+      "audience": {
+        "es": "Para trabajar con proyectos, rutas, seguridad SCC y operadores en clústeres OpenShift.",
+        "en": "For managing projects, routes, SCC policies, and operators on OpenShift clusters."
+      },
+      "objectives": {
+        "es": [
+          "Orientarse con la CLI oc frente a kubectl en proyectos y contextos",
+          "Exponer aplicaciones con Routes y terminación TLS",
+          "Gestionar permisos de contenedores mediante SCC",
+          "Desplegar y supervisar operadores desde OperatorHub",
+          "Construir imágenes en clúster con BuildConfigs e ImageStreams",
+          "Configurar cuotas de recursos y límites por proyecto",
+          "Administrar usuarios, grupos y roles en OpenShift",
+          "Inspeccionar eventos, registros y salud de ClusterOperators",
+          "Validar copias de seguridad y recuperación de aplicaciones"
+        ],
+        "en": [
+          "Navigate projects and contexts using the oc CLI alongside kubectl",
+          "Expose applications through Routes with TLS termination",
+          "Manage container permissions via Security Context Constraints",
+          "Deploy and monitor operators from OperatorHub",
+          "Build images in-cluster with BuildConfigs and ImageStreams",
+          "Enforce resource quotas and limit ranges per project",
+          "Administer users, groups, and RBAC bindings in OpenShift",
+          "Inspect events, logs, and ClusterOperator health",
+          "Verify backup and restore readiness for workloads"
+        ]
+      },
+      "queries": {
+        "es": [
+          "openshift oc routes scc",
+          "openshift operadores cluster",
+          "openshift administracion proyectos"
+        ],
+        "en": [
+          "openshift oc routes scc",
+          "openshift operators administration",
+          "openshift buildconfig imagestream"
+        ]
+      },
+      "software": [
+        "kubernetes"
+      ],
+      "platforms": [
+        "kubernetes"
+      ]
+    },
+    {
+      "id": "ansible-automation",
+      "area": "devops",
+      "lab": "ssh",
+      "title": {
+        "es": "Automatización con Ansible",
+        "en": "Automation with Ansible"
+      },
+      "audience": {
+        "es": "Para configurar servidores de forma repetible e idempotente sin instalar agentes remotos.",
+        "en": "For configuring servers repeatably and idempotently without installing remote agents."
+      },
+      "objectives": {
+        "es": [
+          "Definir inventarios estáticos, grupos y precedencia de variables",
+          "Ejecutar órdenes ad hoc rápidas para comprobaciones masivas",
+          "Escribir playbooks idempotentes usando módulos nativos",
+          "Reutilizar configuración mediante roles y colecciones",
+          "Generar archivos dinámicos con plantillas Jinja2",
+          "Reaccionar a cambios reales con handlers y notify",
+          "Proteger contraseñas y claves con Ansible Vault",
+          "Validar cambios antes de aplicarlos con --check y --diff",
+          "Controlar errores de ejecución y bloques rescue"
+        ],
+        "en": [
+          "Build static inventories, host groups, and variable precedence",
+          "Run quick ad-hoc checks across fleets of hosts",
+          "Write idempotent playbooks using native modules",
+          "Reuse configuration cleanly through roles and collections",
+          "Render dynamic configuration files with Jinja2 templates",
+          "Trigger service actions only on change using handlers",
+          "Encrypt passwords and keys with Ansible Vault",
+          "Preview runs safely using --check and --diff",
+          "Handle failures explicitly with block and rescue"
+        ]
+      },
+      "queries": {
+        "es": [
+          "ansible playbooks inventarios",
+          "ansible roles jinja2 vault",
+          "automatizacion linux ansible"
+        ],
+        "en": [
+          "ansible playbooks inventory",
+          "ansible roles jinja2 vault",
+          "ansible idempotent automation"
+        ]
+      },
+      "software": [
+        "ansible"
+      ],
+      "platforms": [],
+      "example": {
+        "es": "automation-es",
+        "en": "automation-en"
+      }
+    },
+    {
+      "id": "iac-opentofu",
+      "area": "devops",
+      "lab": "docker",
+      "title": {
+        "es": "Infraestructura como código con OpenTofu",
+        "en": "Infrastructure as code with OpenTofu"
+      },
+      "audience": {
+        "es": "Para declarar redes, máquinas y servicios como código versionable y revisar cambios antes de aplicarlos.",
+        "en": "For declaring networks, servers, and services as versioned code with reviewed plans."
+      },
+      "objectives": {
+        "es": [
+          "Escribir proveedores, recursos y orígenes de datos en HCL",
+          "Separar parámetros reutilizables con variables y salidas",
+          "Revisar planes de ejecución antes de crear o destruir recursos",
+          "Almacenar el estado de forma remota con bloqueo concurrente",
+          "Encapsular patrones repetidos en módulos versionados",
+          "Controlar entornos separados sin mezclar estados",
+          "Importar infraestructura existente bajo gestión declarativa",
+          "Detectar deriva entre el estado real y el repositorio",
+          "Validar formato, sintaxis y seguridad en integración continua"
+        ],
+        "en": [
+          "Declare providers, resources, and data sources in HCL",
+          "Parameterize configurations with variables and outputs",
+          "Review execution plans before creating or destroying resources",
+          "Store state remotely with concurrent locking",
+          "Encapsulate repeatable patterns inside versioned modules",
+          "Isolate environments cleanly without mixing state",
+          "Import existing infrastructure under declarative control",
+          "Detect drift between live infrastructure and repository code",
+          "Validate formatting, syntax, and policies inside CI"
+        ]
+      },
+      "queries": {
+        "es": [
+          "opentofu terraform hcl estado",
+          "infraestructura como codigo modulos",
+          "iac plan apply remoto"
+        ],
+        "en": [
+          "opentofu terraform hcl guide",
+          "iac modules remote state",
+          "opentofu plan apply workflow"
+        ]
+      },
+      "software": [
+        "opentofu"
+      ],
+      "platforms": [],
+      "example": {
+        "es": "automation-es",
+        "en": "automation-en"
+      }
+    },
+    {
+      "id": "cicd-pipelines",
+      "area": "devops",
+      "lab": "docker",
+      "title": {
+        "es": "Integración y entrega continua (CI/CD)",
+        "en": "Continuous integration and delivery"
+      },
+      "audience": {
+        "es": "Para automatizar pruebas, construcción de artefactos y despliegues repetibles en cada cambio.",
+        "en": "For automating tests, artifact builds, and repeatable deployments on every change."
+      },
+      "objectives": {
+        "es": [
+          "Diseñar etapas de lint, prueba, compilación y despliegue",
+          "Ejecutar runners aislados y cachés de dependencias reproducibles",
+          "Gestionar secretos y permisos de despliegue de forma segura",
+          "Publicar artefactos e imágenes versionadas en un registro",
+          "Ejecutar análisis de vulnerabilidades antes de promover cambios",
+          "Configurar entornos de staging y aprobaciones manuales",
+          "Implementar estrategias de despliegue blue-green o rolling",
+          "Automatizar reversiones limpias cuando falla una comprobación",
+          "Reducir tiempos de pipeline evitando pasos redundantes"
+        ],
+        "en": [
+          "Design lint, test, build, and deployment pipeline stages",
+          "Run isolated runners with reproducible dependency caches",
+          "Manage pipeline secrets and deploy credentials safely",
+          "Publish versioned artifacts and images to a registry",
+          "Gate promotions with automated vulnerability scans",
+          "Configure staging environments and manual approvals",
+          "Apply rolling or blue-green deployment strategies",
+          "Automate clean rollbacks when health checks fail",
+          "Shorten pipeline runs by trimming redundant steps"
+        ]
+      },
+      "queries": {
+        "es": [
+          "cicd pipeline pruebas despliegue",
+          "jenkins gitlab runners",
+          "artefactos rollback ci cd"
+        ],
+        "en": [
+          "ci cd pipeline design",
+          "jenkins gitlab runner setup",
+          "automated rollback deployment"
+        ]
+      },
+      "software": [
+        "jenkins",
+        "gitea",
+        "registry"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "aws-architect",
+      "area": "cloud",
+      "lab": "theory",
+      "title": {
+        "es": "Arquitectura en AWS",
+        "en": "AWS architecture"
+      },
+      "audience": {
+        "es": "Para diseñar redes, cómputo y almacenamiento tolerantes a fallos en Amazon Web Services.",
+        "en": "For designing resilient networking, compute, and storage on Amazon Web Services."
+      },
+      "objectives": {
+        "es": [
+          "Definir identidades, roles y políticas de mínimo privilegio en IAM",
+          "Diseñar VPC con subredes públicas y privadas, NAT y tablas de rutas",
+          "Comparar grupos de seguridad con listas ACL de red",
+          "Desplegar instancias EC2, plantillas y autoescalado con balanceador",
+          "Gestionar buckets de S3, su cifrado y sus reglas de ciclo de vida",
+          "Configurar bases gestionadas RDS en varias zonas de disponibilidad",
+          "Gestionar DNS en Route 53 y entrega estática con CloudFront",
+          "Monitorizar métricas, alarmas y auditoría con CloudWatch y CloudTrail",
+          "Estimar y controlar costes con presupuestos y etiquetas"
+        ],
+        "en": [
+          "Author least-privilege IAM roles, users, and policies",
+          "Design VPCs with public and private subnets, NAT, and route tables",
+          "Compare security groups with network ACLs",
+          "Deploy EC2 instances, launch templates, and load-balanced autoscaling",
+          "Manage S3 buckets, encryption, and lifecycle rules",
+          "Configure multi-AZ managed RDS databases",
+          "Operate DNS with Route 53 and edge delivery via CloudFront",
+          "Track metrics, alarms, and audits with CloudWatch and CloudTrail",
+          "Control cloud spend with tagging and budget alerts"
+        ]
+      },
+      "queries": {
+        "es": [
+          "aws vpc iam ec2 s3",
+          "arquitectura aws rds",
+          "aws cloudwatch costes"
+        ],
+        "en": [
+          "aws vpc iam architecture",
+          "aws ec2 s3 rds guide",
+          "aws solutions architect basics"
+        ]
+      },
+      "software": [],
+      "platforms": [
+        "aws"
+      ],
+      "example": {
+        "es": "cloud-es",
+        "en": "cloud-en"
+      }
+    },
+    {
+      "id": "azure-admin",
+      "area": "cloud",
+      "lab": "theory",
+      "title": {
+        "es": "Administración de Microsoft Azure",
+        "en": "Microsoft Azure administration"
+      },
+      "audience": {
+        "es": "Para operar suscripciones, identidades, redes y cómputo en entornos Microsoft Azure.",
+        "en": "For operating subscriptions, identities, networks, and compute across Microsoft Azure."
+      },
+      "objectives": {
+        "es": [
+          "Organizar grupos de recursos, suscripciones y etiquetas de coste",
+          "Gestionar usuarios, grupos y roles RBAC en Entra ID",
+          "Diseñar redes virtuales VNet, subredes y peering",
+          "Aplicar reglas de tráfico con Network Security Groups",
+          "Desplegar máquinas virtuales y discos gestionados",
+          "Configurar cuentas de almacenamiento Blob y acceso privado",
+          "Repartir tráfico en capa 4 con Azure Load Balancer y terminar TLS con Application Gateway",
+          "Centralizar alertas, registros y copias con Azure Monitor",
+          "Automatizar plantillas declarativas con Bicep o ARM"
+        ],
+        "en": [
+          "Organize subscriptions, resource groups, and cost tags",
+          "Manage users, groups, and RBAC roles in Entra ID",
+          "Design VNets, subnets, and network peering",
+          "Enforce traffic rules using Network Security Groups",
+          "Deploy virtual machines and managed disks",
+          "Configure Blob storage accounts with private access",
+          "Distribute layer 4 traffic with Azure Load Balancer and terminate TLS with Application Gateway",
+          "Centralize alerts, logs, and backups with Azure Monitor",
+          "Automate repeatable deployments using Bicep or ARM"
+        ]
+      },
+      "queries": {
+        "es": [
+          "azure administracion vnet rbac",
+          "azure entra id storage",
+          "azure bicep monitor"
+        ],
+        "en": [
+          "azure administrator vnet rbac",
+          "azure entra id storage",
+          "azure bicep automation"
+        ]
+      },
+      "software": [],
+      "platforms": [
+        "azure"
+      ]
+    },
+    {
+      "id": "gcp-cloud",
+      "area": "cloud",
+      "lab": "theory",
+      "title": {
+        "es": "Google Cloud Platform",
+        "en": "Google Cloud Platform"
+      },
+      "audience": {
+        "es": "Para desplegar infraestructura y servicios gestionados sobre proyectos de Google Cloud.",
+        "en": "For deploying infrastructure and managed services across Google Cloud projects."
+      },
+      "objectives": {
+        "es": [
+          "Estructurar carpetas, proyectos y permisos IAM heredados",
+          "Configurar redes VPC globales, subredes y reglas de firewall",
+          "Operar máquinas Compute Engine y grupos gestionados de instancias",
+          "Gestionar buckets y clases de almacenamiento en Cloud Storage",
+          "Ejecutar servicios sin servidor con Cloud Run",
+          "Administrar bases gestionadas en Cloud SQL con acceso privado",
+          "Automatizar operaciones frecuentes usando la CLI gcloud",
+          "Consultar registros y métricas en Cloud Logging y Monitoring",
+          "Vigilar presupuestos y cuentas de servicio con privilegio mínimo"
+        ],
+        "en": [
+          "Structure folders, projects, and inherited IAM bindings",
+          "Configure global VPC networks, subnets, and firewall rules",
+          "Operate Compute Engine VMs and managed instance groups",
+          "Manage Cloud Storage buckets and storage classes",
+          "Run serverless containers using Cloud Run",
+          "Administer Cloud SQL databases over private networking",
+          "Automate routine tasks using the gcloud CLI",
+          "Query logs and metrics in Cloud Logging and Monitoring",
+          "Monitor budgets and least-privilege service accounts"
+        ]
+      },
+      "queries": {
+        "es": [
+          "google cloud vpc iam",
+          "gcp cloud run gcloud",
+          "cloud sql storage gcp"
+        ],
+        "en": [
+          "google cloud vpc iam",
+          "gcp cloud run compute engine",
+          "gcloud cli administration"
+        ]
+      },
+      "software": [],
+      "platforms": [
+        "gcloud"
+      ]
+    },
+    {
+      "id": "openstack-private-cloud",
+      "area": "cloud",
+      "lab": "theory",
+      "title": {
+        "es": "Nube privada con OpenStack",
+        "en": "Private cloud with OpenStack"
+      },
+      "audience": {
+        "es": "Para comprender la arquitectura de nube propia y gestionar proyectos, redes y volúmenes virtuales.",
+        "en": "For understanding private cloud architecture and operating projects, networks, and volumes."
+      },
+      "objectives": {
+        "es": [
+          "Ubicar el papel de Keystone, Nova, Neutron, Cinder y Glance",
+          "Gestionar proyectos, usuarios y cuotas mediante CLI openstack",
+          "Publicar imágenes base limpias preparadas con cloud-init",
+          "Definir redes privadas, subredes, routers e IP flotantes",
+          "Configurar grupos de seguridad y pares de claves SSH",
+          "Adjuntar y respaldar volúmenes de bloques en Cinder",
+          "Lanzar instancias reproduciendo redes y arranque automatizado",
+          "Comprender despliegue de servicios de control y nodos de cómputo",
+          "Diagnosticar fallos de programación o conectividad virtual"
+        ],
+        "en": [
+          "Map the roles of Keystone, Nova, Neutron, Cinder, and Glance",
+          "Manage projects, users, and quotas via the openstack CLI",
+          "Publish clean base images prepared for cloud-init",
+          "Define tenant networks, subnets, routers, and floating IPs",
+          "Configure security groups and SSH key pairs",
+          "Attach and snapshot block volumes in Cinder",
+          "Launch instances with automated network and cloud-init setup",
+          "Understand control-plane and compute-node placement",
+          "Troubleshoot scheduling errors and tenant networking issues"
+        ]
+      },
+      "queries": {
+        "es": [
+          "openstack nova neutron cinder",
+          "keystone glance nube privada",
+          "openstack cli proyectos"
+        ],
+        "en": [
+          "openstack nova neutron cinder",
+          "openstack private cloud guide",
+          "openstack cli administration"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "monitoring-prometheus",
+      "area": "monitoring",
+      "lab": "docker",
+      "title": {
+        "es": "Monitorización con Prometheus y Grafana",
+        "en": "Monitoring with Prometheus and Grafana"
+      },
+      "audience": {
+        "es": "Para medir salud real de servidores y servicios, visualizar tendencias y alertar con señal clara.",
+        "en": "For measuring server and service health, visualizing trends, and alerting with low noise."
+      },
+      "objectives": {
+        "es": [
+          "Distinguir contadores, indicadores, histogramas y resúmenes",
+          "Recoger métricas del sistema con node_exporter y raspado HTTP",
+          "Configurar objetivos estáticos y descubrimiento básico en Prometheus",
+          "Escribir consultas PromQL con rate, sum y percentiles",
+          "Diseñar reglas de alerta basadas en síntomas y umbrales sostenidos",
+          "Enrutar y silenciar notificaciones sin saturar al equipo",
+          "Construir paneles claros en Grafana sin sobrecargar gráficas",
+          "Vigilar discos, saturación de CPU, memoria y caducidad TLS",
+          "Dimensionar retención y copia de configuración como código"
+        ],
+        "en": [
+          "Distinguish counters, gauges, histograms, and summaries",
+          "Collect host metrics with node_exporter and HTTP scraping",
+          "Configure static targets and basic discovery in Prometheus",
+          "Write PromQL queries using rate, sum, and quantiles",
+          "Author symptom-based alert rules with sensible hold durations",
+          "Route and silence alerts without causing alert fatigue",
+          "Build clear Grafana dashboards free of visual clutter",
+          "Track disk fill, CPU saturation, memory, and TLS expiry",
+          "Size retention limits and manage dashboards as code"
+        ]
+      },
+      "queries": {
+        "es": [
+          "prometheus grafana promql",
+          "alertas node exporter monitorizacion",
+          "metricas servidores dashboards"
+        ],
+        "en": [
+          "prometheus grafana promql",
+          "node exporter alert rules",
+          "infrastructure metrics monitoring"
+        ]
+      },
+      "software": [
+        "prometheus",
+        "grafana"
+      ],
+      "platforms": [],
+      "example": {
+        "es": "monitoring-es",
+        "en": "monitoring-en"
+      }
+    },
+    {
+      "id": "logging-observability",
+      "area": "monitoring",
+      "lab": "docker",
+      "title": {
+        "es": "Registros y observabilidad",
+        "en": "Logging and observability"
+      },
+      "audience": {
+        "es": "Para centralizar registros estructurados y correlacionar latencias entre varios servicios.",
+        "en": "For centralizing structured logs and correlating latency across distributed services."
+      },
+      "objectives": {
+        "es": [
+          "Emitir registros estructurados en JSON con campos consistentes",
+          "Centralizar logs de servidores y contenedores sin perder orden",
+          "Etiquetar correctamente evitando explosión de cardinalidad",
+          "Filtrar errores, códigos HTTP y tiempos lentos en búsquedas",
+          "Unir registros, métricas y trazas mediante identificadores de petición",
+          "Instrumentar spans básicos con OpenTelemetry",
+          "Definir indicadores SLI y objetivos SLO medibles",
+          "Planificar retención, compresión y enmascarado de datos personales",
+          "Practicar diagnósticos de causa raíz en incidentes simulados"
+        ],
+        "en": [
+          "Emit structured JSON logs with consistent field names",
+          "Centralize host and container logs without losing order",
+          "Choose labels carefully to avoid cardinality explosions",
+          "Filter errors, HTTP statuses, and slow paths efficiently",
+          "Correlate logs, metrics, and traces using request IDs",
+          "Instrument basic spans with OpenTelemetry",
+          "Define measurable SLIs and SLOs for key journeys",
+          "Plan retention, compression, and personal-data redaction",
+          "Practice root-cause investigation during simulated incidents"
+        ]
+      },
+      "queries": {
+        "es": [
+          "observabilidad logs opentelemetry",
+          "registros json centralizados",
+          "sli slo trazas metricas"
+        ],
+        "en": [
+          "opentelemetry logs traces metrics",
+          "structured logging centralization",
+          "sli slo observability guide"
+        ]
+      },
+      "software": [
+        "grafana",
+        "prometheus"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "linux-storage",
+      "area": "storage",
+      "lab": "ssh",
+      "title": {
+        "es": "Almacenamiento en Linux",
+        "en": "Linux storage"
+      },
+      "audience": {
+        "es": "Para gestionar particiones, LVM, RAID, ZFS y comparticiones de red sin poner en riesgo los datos.",
+        "en": "For managing partitions, LVM, RAID, ZFS, and network shares without risking data."
+      },
+      "objectives": {
+        "es": [
+          "Identificar discos, tablas GPT, UUID y dispositivos de bloques",
+          "Crear y ampliar volúmenes físicos, grupos y volúmenes lógicos LVM",
+          "Elegir entre ext4, XFS y Btrfs según carga y tamaño",
+          "Evaluar niveles RAID por software con mdadm y sustituciones",
+          "Comprender pools, instantáneas y scrubs básicos en ZFS",
+          "Exportar y montar recursos NFS con opciones seguras",
+          "Configurar carpetas compartidas Samba con usuarios dedicados",
+          "Comprobar salud SMART y latencias de disco con iostat",
+          "Ejecutar reparaciones y verificaciones sin corromper datos"
+        ],
+        "en": [
+          "Identify disks, GPT tables, UUIDs, and block devices",
+          "Create and grow LVM physical volumes, groups, and logical volumes",
+          "Choose between ext4, XFS, and Btrfs by workload",
+          "Evaluate software RAID levels with mdadm and disk replacement",
+          "Understand ZFS pools, snapshots, and routine scrubs",
+          "Export and mount NFS shares with safe options",
+          "Configure Samba file shares with dedicated user accounts",
+          "Check SMART health and disk latency using iostat",
+          "Run filesystem checks safely without risking data"
+        ]
+      },
+      "queries": {
+        "es": [
+          "linux lvm ext4 xfs raid",
+          "zfs snapshots nfs samba",
+          "almacenamiento discos smart"
+        ],
+        "en": [
+          "linux lvm xfs ext4 storage",
+          "mdadm raid zfs snapshots",
+          "nfs samba linux guide"
+        ]
+      },
+      "software": [
+        "nfs",
+        "samba"
+      ],
+      "platforms": [],
+      "example": {
+        "es": "storage-es",
+        "en": "storage-en"
+      }
+    },
+    {
+      "id": "backup-disaster-recovery",
+      "area": "storage",
+      "lab": "ssh",
+      "title": {
+        "es": "Copias de seguridad y recuperación",
+        "en": "Backups and disaster recovery"
+      },
+      "audience": {
+        "es": "Para diseñar respaldos que realmente se restauren y reducir el tiempo de parada ante fallos.",
+        "en": "For designing backups that actually restore cleanly and minimizing downtime after failures."
+      },
+      "objectives": {
+        "es": [
+          "Aplicar la regla 3-2-1 con copias fuera de sede e inmutables",
+          "Definir objetivos realistas de RPO y RTO por servicio",
+          "Separar copias completas, incrementales y deduplicadas",
+          "Cifrar archivos de respaldo gestionando claves fuera del almacén",
+          "Respaldar bases de datos de forma consistente en caliente",
+          "Automatizar tareas con verificación de integridad y alertas",
+          "Ejecutar simulacros periódicos de restauración en entorno aislado",
+          "Documentar guías de recuperación ordenadas por dependencia",
+          "Detectar fallos silenciosos antes de necesitar la copia"
+        ],
+        "en": [
+          "Apply the 3-2-1 rule with off-site and immutable copies",
+          "Define realistic RPO and RTO targets per service",
+          "Compare full, incremental, and deduplicated backups",
+          "Encrypt backup archives while storing keys separately",
+          "Back up live databases in a consistent state",
+          "Automate backup runs with integrity checks and alerts",
+          "Run scheduled restore drills in an isolated environment",
+          "Write ordered recovery runbooks matching service dependencies",
+          "Catch silent backup failures long before an incident"
+        ]
+      },
+      "queries": {
+        "es": [
+          "copias seguridad regla 3-2-1",
+          "rpo rto recuperacion desastres",
+          "restauracion cifrada restic borg"
+        ],
+        "en": [
+          "3-2-1 backup strategy",
+          "rpo rto disaster recovery",
+          "restic borg encrypted backup"
+        ]
+      },
+      "software": [
+        "nfs"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "proxmox-kvm",
+      "area": "virtualization",
+      "lab": "proxmox",
+      "title": {
+        "es": "Virtualización con Proxmox VE y KVM",
+        "en": "Virtualization with Proxmox VE and KVM"
+      },
+      "audience": {
+        "es": "Para gestionar hipervisores, contenedores LXC, redes virtuales y respaldos en un servidor propio.",
+        "en": "For operating hypervisors, LXC containers, virtual bridges, and backups on owned hardware."
+      },
+      "objectives": {
+        "es": [
+          "Comparar máquinas virtuales KVM y contenedores LXC según caso",
+          "Crear puentes de red Linux, VLAN y enlaces agregados",
+          "Desplegar plantillas de VM preparadas con cloud-init",
+          "Gestionar almacenes local-lvm, ZFS y directorios compartidos",
+          "Asignar CPU, memoria y controladores VirtIO con criterio",
+          "Tomar instantáneas seguras y clonar entornos de prueba",
+          "Configurar copias programadas hacia almacenamiento externo",
+          "Restringir acceso a la API con roles, tokens y MFA",
+          "Planificar actualizaciones del nodo y comprobación de clúster"
+        ],
+        "en": [
+          "Choose between KVM virtual machines and LXC containers",
+          "Configure Linux bridges, VLAN tagging, and bonded links",
+          "Deploy reusable VM templates with cloud-init",
+          "Manage local-lvm, ZFS, and shared storage pools",
+          "Size vCPUs, memory, and VirtIO controllers thoughtfully",
+          "Take safe snapshots and clone isolated lab environments",
+          "Schedule automated backups to external storage",
+          "Restrict API access using roles, tokens, and MFA",
+          "Plan host upgrades and basic cluster quorum checks"
+        ]
+      },
+      "queries": {
+        "es": [
+          "proxmox ve kvm lxc",
+          "proxmox bridges vlan cloud-init",
+          "proxmox backup storage"
+        ],
+        "en": [
+          "proxmox ve kvm lxc guide",
+          "proxmox networking vlan bridge",
+          "proxmox backup restore"
+        ]
+      },
+      "software": [
+        "nettools"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "web-servers-proxies",
+      "area": "web",
+      "lab": "docker",
+      "title": {
+        "es": "Servidores web y proxies inversos",
+        "en": "Web servers and reverse proxies"
+      },
+      "audience": {
+        "es": "Para publicar aplicaciones internas con TLS, balanceo de carga y cabeceras bien afinadas.",
+        "en": "For publishing internal applications with TLS, load balancing, and tuned headers."
+      },
+      "objectives": {
+        "es": [
+          "Servir sitios estáticos y bloques virtuales ordenados en Nginx",
+          "Configurar proxies inversos preservando IP real y WebSockets",
+          "Habilitar HTTPS con certificados TLS y renovación automática",
+          "Distribuir tráfico entre varios backends con HAProxy",
+          "Ajustar tiempos de espera, compresión y límites de petición",
+          "Aplicar caché de recursos estáticos y control de tasas",
+          "Proteger paneles privados con listas de IP o autenticación",
+          "Leer registros de acceso y error para depurar 502 y 504",
+          "Validar cambios de sintaxis y recargar sin cortar conexiones"
+        ],
+        "en": [
+          "Serve static sites and clean virtual hosts with Nginx",
+          "Configure reverse proxies preserving client IP and WebSockets",
+          "Enable HTTPS with TLS certificates and automated renewal",
+          "Balance traffic across multiple backends with HAProxy",
+          "Tune timeouts, compression, and request body limits",
+          "Apply static caching and sensible rate limiting",
+          "Protect private dashboards with IP allowlists or auth",
+          "Read access and error logs to resolve 502 and 504 errors",
+          "Test config syntax and reload gracefully without downtime"
+        ]
+      },
+      "queries": {
+        "es": [
+          "nginx proxy inverso tls",
+          "haproxy balanceo carga",
+          "depurar errores 502 504"
+        ],
+        "en": [
+          "nginx reverse proxy tls",
+          "haproxy load balancing guide",
+          "troubleshooting 502 504 proxy"
+        ]
+      },
+      "software": [
+        "nginx",
+        "haproxy"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "http-apis-rest",
+      "area": "web",
+      "lab": "docker",
+      "title": {
+        "es": "Protocolo HTTP y APIs REST",
+        "en": "HTTP protocol and REST APIs"
+      },
+      "audience": {
+        "es": "Para diseñar, probar y depurar APIs web claras y fáciles de mantener.",
+        "en": "For designing, testing, and debugging clear, maintainable web APIs."
+      },
+      "objectives": {
+        "es": [
+          "Dominar métodos HTTP, idempotencia y códigos de estado",
+          "Leer e inspeccionar cabeceras de caché, CORS y negociación",
+          "Modelar recursos, paginación y filtros coherentes en JSON",
+          "Validar esquemas de entrada y devolver errores consistentes",
+          "Autenticar peticiones con tokens bearer o claves de API",
+          "Controlar versiones sin romper clientes existentes",
+          "Aplicar límites de frecuencia y respuestas 429 claras",
+          "Probar endpoints desde terminal con curl y scripts",
+          "Documentar contratos verificables con OpenAPI"
+        ],
+        "en": [
+          "Master HTTP methods, idempotency, and status codes",
+          "Inspect caching, CORS, and content-negotiation headers",
+          "Model resources, pagination, and consistent JSON filters",
+          "Validate input payloads and return structured error bodies",
+          "Authenticate requests using bearer tokens or API keys",
+          "Version endpoints carefully without breaking clients",
+          "Enforce rate limits with clear 429 responses",
+          "Test endpoints from the terminal with curl and scripts",
+          "Document verifiable contracts using OpenAPI"
+        ]
+      },
+      "queries": {
+        "es": [
+          "http metodos codigos rest",
+          "diseño apis rest openapi",
+          "curl cors autenticacion api"
+        ],
+        "en": [
+          "http methods status codes",
+          "rest api design openapi",
+          "curl cors api testing"
+        ]
+      },
+      "software": [
+        "python",
+        "nginx"
+      ],
+      "platforms": []
+    },
+    {
+      "id": "computer-foundations",
+      "area": "web",
+      "lab": "theory",
+      "title": {
+        "es": "Fundamentos de informática",
+        "en": "Computer foundations"
+      },
+      "audience": {
+        "es": "Para asentar las bases de hardware, sistemas operativos y representación de datos antes de especializarte.",
+        "en": "For building solid foundations in hardware, operating systems, and data representation."
+      },
+      "objectives": {
+        "es": [
+          "Convertir entre binario, hexadecimal y decimal con agilidad",
+          "Explicar el papel de CPU, registros, memoria caché y RAM",
+          "Distinguir almacenamiento NVMe, SSD, HDD y jerarquía de velocidad",
+          "Describir qué hace el sistema operativo entre kernel y espacio de usuario",
+          "Diferenciar procesos, hilos y cambios de contexto",
+          "Comprender codificación ASCII, UTF-8 y tamaños de archivo",
+          "Seguir el arranque de un equipo desde firmware hasta interfaz",
+          "Razonar sobre complejidad básica de algoritmos cotidianos",
+          "Conectar hardware local, red y servicios remotos en un mapa mental"
+        ],
+        "en": [
+          "Convert between binary, hexadecimal, and decimal comfortably",
+          "Explain the roles of CPU, registers, caches, and RAM",
+          "Compare NVMe, SSD, HDD, and the storage speed hierarchy",
+          "Describe what an OS does across kernel and user space",
+          "Distinguish processes, threads, and context switches",
+          "Understand ASCII, UTF-8 encoding, and file sizes",
+          "Trace startup from firmware through to the user session",
+          "Reason about basic algorithmic growth on everyday tasks",
+          "Connect local hardware, networking, and remote services mentally"
+        ]
+      },
+      "queries": {
+        "es": [
+          "arquitectura computadores cpu ram",
+          "binario hexadecimal utf8",
+          "sistema operativo procesos hilos"
+        ],
+        "en": [
+          "computer architecture cpu ram",
+          "binary hexadecimal utf8 basics",
+          "operating systems processes threads"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "ceph-storage",
+      "area": "storage",
+      "lab": "theory",
+      "title": {
+        "es": "Almacenamiento distribuido con Ceph",
+        "en": "Distributed storage with Ceph"
+      },
+      "audience": {
+        "es": "Para diseñar y operar clústeres tolerantes a fallos de bloques, archivos y objetos sin punto único de fallo.",
+        "en": "For designing and operating fault-tolerant block, file, and object clusters with no single point of failure."
+      },
+      "objectives": {
+        "es": [
+          "Distinguir el papel de MON, MGR, OSD y MDS dentro de un clúster Ceph",
+          "Explicar cómo RADOS y el algoritmo CRUSH reparten datos sin tabla central",
+          "Planificar dominios de fallo por disco, servidor y bastidor",
+          "Comparar pools replicados frente a codificación de borrado según carga",
+          "Dimensionar grupos de ubicación (PG) y observar su redistribución",
+          "Publicar volúmenes de bloques RBD y gestionar instantáneas y clones",
+          "Entender CephFS y RGW para acceso compartido y objetos S3",
+          "Interpretar alertas de ceph status, degradación y recuperación",
+          "Planificar ampliaciones y sustitución segura de discos dañados"
+        ],
+        "en": [
+          "Distinguish the roles of MON, MGR, OSD, and MDS inside a Ceph cluster",
+          "Explain how RADOS and the CRUSH algorithm place data without a central lookup table",
+          "Plan failure domains across drives, hosts, and racks",
+          "Compare replicated pools with erasure coding by workload",
+          "Size placement groups (PGs) and follow rebalancing behavior",
+          "Provision RBD block images and manage snapshots and clones",
+          "Understand CephFS and RGW for shared filesystems and S3 objects",
+          "Interpret ceph status warnings, degradation, and recovery states",
+          "Plan safe capacity expansion and failed-drive replacement"
+        ]
+      },
+      "queries": {
+        "es": [
+          "ceph rados crush osd",
+          "ceph almacenamiento distribuido rbd",
+          "cephfs rgw replicacion"
+        ],
+        "en": [
+          "ceph rados crush architecture",
+          "ceph rbd erasure coding",
+          "ceph cluster operations guide"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "s3-object-storage",
+      "area": "storage",
+      "lab": "theory",
+      "title": {
+        "es": "Almacenamiento de objetos S3",
+        "en": "S3 object storage"
+      },
+      "audience": {
+        "es": "Para organizar copias, artefactos y datos estáticos sobre APIs compatibles con S3 con control de acceso y ciclo de vida.",
+        "en": "For organizing backups, artifacts, and static data on S3-compatible APIs with access control and lifecycle rules."
+      },
+      "objectives": {
+        "es": [
+          "Diferenciar almacenamiento de objetos frente a bloques y sistemas de archivos",
+          "Diseñar nombres de buckets, prefijos y metadatos fáciles de auditar",
+          "Aplicar políticas de bucket y credenciales de mínimo privilegio",
+          "Activar versionado y entender cómo funcionan los marcadores de borrado",
+          "Configurar reglas de ciclo de vida para caducar o mover datos fríos",
+          "Proteger copias frente a borrados usando bloqueo de objetos e inmutabilidad",
+          "Subir archivos grandes mediante cargas multiparte y verificar integridad",
+          "Gestionar cifrado en tránsito y en reposo con claves controladas",
+          "Comparar replicación entre regiones o clústeres para continuidad"
+        ],
+        "en": [
+          "Contrast object storage with block volumes and POSIX filesystems",
+          "Design clean bucket names, key prefixes, and auditable metadata",
+          "Apply bucket policies and least-privilege access credentials",
+          "Enable versioning and understand how delete markers behave",
+          "Configure lifecycle rules to expire or tier cold objects",
+          "Protect backups from deletion using object lock and immutability",
+          "Upload large objects via multipart transfers and checksum validation",
+          "Manage encryption in transit and at rest with controlled keys",
+          "Compare cross-region and cross-cluster replication for resilience"
+        ]
+      },
+      "queries": {
+        "es": [
+          "almacenamiento objetos s3 buckets",
+          "s3 politicas ciclo vida",
+          "s3 versionado bloqueo objetos"
+        ],
+        "en": [
+          "s3 object storage fundamentals",
+          "s3 bucket policy lifecycle",
+          "s3 versioning object lock"
+        ]
+      },
+      "software": [],
+      "platforms": [
+        "aws"
+      ]
+    },
+    {
+      "id": "vmware-vsphere",
+      "area": "virtualization",
+      "lab": "theory",
+      "title": {
+        "es": "VMware vSphere",
+        "en": "VMware vSphere"
+      },
+      "audience": {
+        "es": "Para comprender la arquitectura ESXi y vCenter y administrar máquinas, redes y almacenes en entornos corporativos.",
+        "en": "For understanding ESXi and vCenter architecture and managing VMs, virtual networking, and datastores in enterprise labs."
+      },
+      "objectives": {
+        "es": [
+          "Situar ESXi, vCenter Server, centros de datos y clústeres",
+          "Configurar conmutadores virtuales estándar y distribuidos con VLAN",
+          "Separar redes de gestión, tráfico VM, vMotion y almacenamiento",
+          "Administrar datastores VMFS, NFS y aprovisionamiento fino o grueso",
+          "Crear plantillas de máquinas virtuales con personalización inicial",
+          "Usar instantáneas con criterio evitando cadenas largas en producción",
+          "Explicar cómo actúan HA y DRS ante fallos de nodo o desequilibrio",
+          "Aplicar roles, permisos granulares y auditoría en vCenter",
+          "Planificar parches y copias coherentes fuera del propio clúster"
+        ],
+        "en": [
+          "Map ESXi hosts, vCenter Server, datacenters, and clusters",
+          "Configure standard and distributed virtual switches with VLANs",
+          "Separate management, VM traffic, vMotion, and storage networks",
+          "Manage VMFS and NFS datastores with thin or thick provisioning",
+          "Build reusable VM templates with guest customization",
+          "Use snapshots cautiously while avoiding long chains in production",
+          "Explain how HA and DRS handle host failures and load balancing",
+          "Apply least-privilege roles and audit trails in vCenter",
+          "Plan host patching cycles and independent VM backups"
+        ]
+      },
+      "queries": {
+        "es": [
+          "vmware vsphere esxi vcenter",
+          "vsphere vswitch vmotion datastore",
+          "vmware ha drs administracion"
+        ],
+        "en": [
+          "vmware vsphere esxi vcenter",
+          "vsphere networking datastore guide",
+          "vmware ha drs fundamentals"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "opensearch-search",
+      "area": "databases",
+      "lab": "theory",
+      "title": {
+        "es": "Búsqueda con OpenSearch",
+        "en": "Search with OpenSearch"
+      },
+      "audience": {
+        "es": "Para indexar documentos y registros a gran escala, diseñar consultas precisas y vigilar la salud del clúster.",
+        "en": "For indexing documents and logs at scale, crafting accurate queries, and monitoring cluster health."
+      },
+      "objectives": {
+        "es": [
+          "Comprender índices, documentos, shards primarios y réplicas",
+          "Definir mappings explícitos eligiendo entre text y keyword",
+          "Ajustar analizadores, tokenizadores y filtros según idioma",
+          "Escribir consultas bool combinando must, filter y should",
+          "Construir agregaciones por términos, rangos e histogramas de fecha",
+          "Gestionar rotación y retención con políticas de ciclo de vida de índices",
+          "Evitar shards excesivos y problemas de explosión de campos",
+          "Interpretar estados green, yellow y red en la salud del clúster",
+          "Asegurar acceso con TLS, roles por índice y copias periódicas"
+        ],
+        "en": [
+          "Understand indexes, documents, primary shards, and replicas",
+          "Define explicit mappings choosing between text and keyword fields",
+          "Configure analyzers, tokenizers, and language filters",
+          "Write bool queries combining must, filter, and should clauses",
+          "Build aggregations for terms, ranges, and date histograms",
+          "Manage rollover and retention using index state policies",
+          "Avoid oversharding and unbounded field mapping growth",
+          "Diagnose green, yellow, and red cluster health states",
+          "Protect access with TLS, index-level roles, and snapshots"
+        ]
+      },
+      "queries": {
+        "es": [
+          "opensearch indices mappings consultas",
+          "opensearch agregaciones shards",
+          "opensearch registros politicas retencion"
+        ],
+        "en": [
+          "opensearch indexing mapping guide",
+          "opensearch query dsl aggregations",
+          "opensearch cluster shard health"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "kafka-messaging",
+      "area": "data-ai",
+      "lab": "theory",
+      "title": {
+        "es": "Mensajería con Kafka",
+        "en": "Event streaming with Kafka"
+      },
+      "audience": {
+        "es": "Para desacoplar servicios y procesar flujos continuos de eventos con garantías claras de orden y retención.",
+        "en": "For decoupling services and processing continuous event streams with clear ordering and retention guarantees."
+      },
+      "objectives": {
+        "es": [
+          "Explicar tópicos, particiones, offsets y retención inmutable",
+          "Distinguir brokers, controladores KRaft y replicación ISR",
+          "Elegir claves de partición para conservar orden sin crear cuellos",
+          "Ajustar acks, reintentos e idempotencia en productores",
+          "Diseñar grupos de consumidores y entender sus reequilibrios",
+          "Decidir cuándo confirmar offsets antes o después de procesar",
+          "Vigilar retraso de consumidores y replicación insuficiente",
+          "Planificar evolución compatible de esquemas y mensajes venenosos",
+          "Asegurar conexiones con TLS, autenticación y ACL por tópico"
+        ],
+        "en": [
+          "Explain topics, partitions, offsets, and append-only retention",
+          "Distinguish brokers, KRaft controllers, and in-sync replicas",
+          "Select partition keys to keep ordering without hot partitions",
+          "Tune producer acks, retries, and idempotent delivery",
+          "Design consumer groups and manage rebalance behavior",
+          "Choose explicit offset commit timing for processing semantics",
+          "Monitor consumer lag and under-replicated partitions",
+          "Plan compatible schema evolution and dead-letter handling",
+          "Secure brokers using TLS, authentication, and topic ACLs"
+        ]
+      },
+      "queries": {
+        "es": [
+          "apache kafka topicos particiones",
+          "kafka grupos consumidores offsets",
+          "kafka kraft replicacion lag"
+        ],
+        "en": [
+          "apache kafka fundamentals guide",
+          "kafka partitions consumer groups",
+          "kafka kraft replication security"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "siem-soc",
+      "area": "security",
+      "lab": "theory",
+      "title": {
+        "es": "SIEM y operaciones SOC",
+        "en": "SIEM and SOC operations"
+      },
+      "audience": {
+        "es": "Para centralizar eventos de seguridad, priorizar alertas con criterio y coordinar respuestas defensivas ordenadas.",
+        "en": "For centralizing security telemetry, triaging alerts calmly, and coordinating disciplined defensive response."
+      },
+      "objectives": {
+        "es": [
+          "Definir qué fuentes de registros aportan mayor señal en un SIEM",
+          "Normalizar campos clave como origen, destino, usuario y acción",
+          "Distinguir alerta, evento, indicador de compromiso y caso",
+          "Construir reglas de correlación que reduzcan falsos positivos",
+          "Mapear detecciones a tácticas y técnicas de comportamiento",
+          "Priorizar incidencias combinando criticidad del activo e impacto",
+          "Ejecutar guías de triaje, contención inicial y conservación de evidencia",
+          "Medir tiempos de detección y respuesta sin distorsionar métricas",
+          "Redactar informes postincidente con acciones preventivas concretas"
+        ],
+        "en": [
+          "Select the highest-signal log sources for SIEM ingestion",
+          "Normalize core fields such as source, destination, user, and action",
+          "Distinguish events, alerts, indicators of compromise, and cases",
+          "Write correlation rules that cut down false positives",
+          "Map detections to attacker tactics and behavioral techniques",
+          "Prioritize incidents combining asset criticality and impact",
+          "Follow triage, initial containment, and evidence-preservation playbooks",
+          "Track detection and response timings without vanity metrics",
+          "Write post-incident reviews with concrete preventive actions"
+        ]
+      },
+      "queries": {
+        "es": [
+          "siem soc operaciones seguridad",
+          "correlacion alertas triaje incidentes",
+          "respuesta incidentes registros"
+        ],
+        "en": [
+          "siem soc operations fundamentals",
+          "alert triage correlation rules",
+          "incident response playbook guide"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "itil-service-management",
+      "area": "systems",
+      "lab": "theory",
+      "title": {
+        "es": "ITIL y gestión de servicios TI",
+        "en": "ITIL and IT service management"
+      },
+      "audience": {
+        "es": "Para ordenar soporte, cambios, problemas y acuerdos de nivel de servicio en equipos técnicos reales.",
+        "en": "For structuring support, change enablement, problem management, and service levels across real IT teams."
+      },
+      "objectives": {
+        "es": [
+          "Diferenciar utilidad, garantía y creación conjunta de valor",
+          "Separar gestión de incidentes frente a gestión de problemas",
+          "Clasificar cambios estándar, normales y de emergencia con riesgo claro",
+          "Definir solicitudes de servicio con flujos sencillos y repetibles",
+          "Acordar SLA, OLA y objetivos realistas con las áreas usuarias",
+          "Mantener un registro de configuración útil sin burocratizarlo",
+          "Publicar bases de conocimiento y errores conocidos accionables",
+          "Aplicar mejora continua apoyada en datos y revisiones periódicas",
+          "Equilibrar velocidad de entrega con estabilidad operativa"
+        ],
+        "en": [
+          "Distinguish utility, warranty, and co-creation of value",
+          "Separate incident restoration from underlying problem management",
+          "Classify standard, normal, and emergency changes by risk",
+          "Design repeatable workflows for common service requests",
+          "Negotiate realistic SLAs, OLAs, and expectations with stakeholders",
+          "Maintain a practical configuration inventory without bloat",
+          "Publish actionable knowledge articles and known-error records",
+          "Drive continual improvement backed by measurements and reviews",
+          "Balance delivery speed with day-to-day operational stability"
+        ]
+      },
+      "queries": {
+        "es": [
+          "itil 4 gestion servicios ti",
+          "incidentes problemas cambios itil",
+          "sla gestion configuracion"
+        ],
+        "en": [
+          "itil 4 service management basics",
+          "incident problem change enablement",
+          "it service level agreements"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "csharp-dotnet",
+      "area": "programming",
+      "lab": "theory",
+      "title": {
+        "es": "C# y .NET",
+        "en": "C# and .NET"
+      },
+      "audience": {
+        "es": "Para desarrollar aplicaciones tipadas, herramientas CLI y APIs web mantenibles sobre la plataforma .NET.",
+        "en": "For building strongly typed applications, CLI tools, and maintainable web APIs on the .NET platform."
+      },
+      "objectives": {
+        "es": [
+          "Crear y compilar soluciones y proyectos con la CLI dotnet",
+          "Modelar datos con clases, records, interfaces y tipos anulables",
+          "Consultar y transformar colecciones usando LINQ con claridad",
+          "Escribir código asíncrono fiable con async, await y Task",
+          "Propagar cancelación mediante CancellationToken",
+          "Gestionar configuración, registro e inyección de dependencias",
+          "Construir APIs HTTP mínimas con validación de entrada",
+          "Escribir pruebas automatizadas con xUnit o NUnit",
+          "Publicar artefactos autocontenidos y revisar dependencias NuGet"
+        ],
+        "en": [
+          "Create and build solutions and projects with the dotnet CLI",
+          "Model domains with classes, records, interfaces, and nullable types",
+          "Query and transform collections clearly using LINQ",
+          "Write reliable asynchronous code with async, await, and Task",
+          "Propagate cooperative cancellation with CancellationToken",
+          "Configure settings, logging, and dependency injection",
+          "Build minimal HTTP APIs with structured input validation",
+          "Write automated unit tests with xUnit or NUnit",
+          "Publish trimmed or self-contained builds and audit NuGet packages"
+        ]
+      },
+      "queries": {
+        "es": [
+          "csharp dotnet tutorial basico",
+          "linq async await dotnet",
+          "minimal api xunit dotnet"
+        ],
+        "en": [
+          "csharp dotnet fundamentals",
+          "dotnet linq async await guide",
+          "aspnet minimal api xunit"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "php-backend",
+      "area": "programming",
+      "lab": "theory",
+      "title": {
+        "es": "PHP para web y backend",
+        "en": "PHP for web and backend"
+      },
+      "audience": {
+        "es": "Para escribir aplicaciones web seguras, mantener código PHP moderno y estructurar proyectos con Composer.",
+        "en": "For writing secure web backends, maintaining modern PHP codebases, and structuring projects with Composer."
+      },
+      "objectives": {
+        "es": [
+          "Usar tipado estricto, tipos unión, enums y propiedades promocionadas",
+          "Organizar espacios de nombres y autoloading PSR-4 con Composer",
+          "Manejar formularios, cabeceras y sesiones HTTP con seguridad",
+          "Acceder a bases de datos mediante PDO y consultas preparadas",
+          "Escapar salidas HTML y validar entradas para frenar XSS e inyecciones",
+          "Gestionar errores y excepciones sin filtrar trazas en producción",
+          "Entender la ejecución tras PHP-FPM y un proxy inverso",
+          "Escribir pruebas automáticas con PHPUnit",
+          "Revisar ajustes de php.ini, OPcache y extensiones instaladas"
+        ],
+        "en": [
+          "Use strict typing, union types, enums, and promoted properties",
+          "Organize namespaces and PSR-4 autoloading with Composer",
+          "Handle HTTP forms, headers, and sessions securely",
+          "Query databases safely via PDO and prepared statements",
+          "Escape HTML output and validate inputs against XSS and injection",
+          "Handle errors and exceptions without leaking stack traces",
+          "Understand request execution behind PHP-FPM and reverse proxies",
+          "Write automated tests using PHPUnit",
+          "Review php.ini hardening, OPcache, and enabled extensions"
+        ]
+      },
+      "queries": {
+        "es": [
+          "php moderno composer psr4",
+          "php pdo seguridad web",
+          "php fpm opcache phpunit"
+        ],
+        "en": [
+          "modern php composer psr4",
+          "php pdo prepared statements",
+          "php fpm opcache phpunit"
+        ]
+      },
+      "software": [],
+      "platforms": []
+    },
+    {
+      "id": "linux-performance-debugging",
+      "area": "systems",
+      "lab": "ssh",
+      "title": {
+        "es": "Depuración y rendimiento en Linux",
+        "en": "Linux debugging and performance"
+      },
+      "audience": {
+        "es": "Para localizar cuellos de botella de CPU, memoria, disco y red con método antes de tocar parámetros a ciegas.",
+        "en": "For locating CPU, memory, disk, and network bottlenecks methodically before tuning parameters blindly."
+      },
+      "objectives": {
+        "es": [
+          "Aplicar un método ordenado de utilización, saturación y errores",
+          "Diferenciar carga de sistema, espera de E/S y uso real de CPU",
+          "Analizar memoria disponible, caché de páginas, presión y swap",
+          "Detectar discos saturados y latencias altas con iostat y vmstat",
+          "Inspeccionar procesos bloqueados, ficheros abiertos y sockets con lsof y ss",
+          "Rastrear llamadas al sistema fallidas o lentas usando strace",
+          "Diagnosticar pérdidas, latencia y retransmisiones con tcpdump",
+          "Capturar perfiles ligeros para identificar funciones calientes",
+          "Documentar hipótesis, cambio aplicado y medición antes y después"
+        ],
+        "en": [
+          "Apply a disciplined utilization, saturation, and errors checklist",
+          "Separate load average, I/O wait, and true CPU contention",
+          "Analyze available memory, page cache, pressure, and swap activity",
+          "Spot saturated disks and high latency using iostat and vmstat",
+          "Inspect blocked processes, open files, and sockets with lsof and ss",
+          "Trace failing or slow syscalls carefully using strace",
+          "Diagnose packet loss, latency, and retransmits with tcpdump",
+          "Collect lightweight profiles to pinpoint hot code paths",
+          "Document hypotheses, changes, and before-and-after measurements"
+        ]
+      },
+      "queries": {
+        "es": [
+          "rendimiento linux iostat vmstat",
+          "depuracion linux strace lsof",
+          "cuellos botella cpu memoria disco"
+        ],
+        "en": [
+          "linux performance analysis iostat",
+          "linux debugging strace lsof",
+          "cpu memory disk troubleshooting"
+        ]
+      },
+      "software": [
+        "nettools"
+      ],
+      "platforms": []
+    }
+  ]
+}

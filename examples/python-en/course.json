@@ -1,0 +1,327 @@
+{
+ "title": "Python from scratch",
+ "lang": "en",
+ "sources": {
+  "notes": {
+   "title": "Python notes",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "Values and variables",
+  "Text and numbers",
+  "Decisions",
+  "Loops",
+  "Lists",
+  "Dictionaries",
+  "Functions",
+  "Text files",
+  "A complete program"
+ ],
+ "labs": [
+  {
+   "id": "eco",
+   "unit": "Values and variables",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "Echo the name",
+   "statement": "Write eco.py. Read a name from standard input, strip the spaces at the edges, and write the name and, on the next line, how many characters it has. With Ana the output is Ana and then 3. Do not print a question.",
+   "tasks": [
+    "Save the program as ~/study-lab/eco.py.",
+    "Use readline and strip. print adds the newline."
+   ],
+   "hints": [
+    "len counts characters, not words."
+   ],
+   "checks": [
+    {
+     "id": "salida",
+     "type": "program",
+     "label": "The program prints the name and its length",
+     "hint": "Check when you strip surrounding spaces.",
+     "lang": "python",
+     "path": "eco.py",
+     "stdout": "Ana\n3\n",
+     "stdin": "Ana\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/eco.py <<'PY'\nimport sys\nname = sys.stdin.readline().strip()\nprint(name)\nprint(len(name))\nPY\n"
+  },
+  {
+   "id": "rect",
+   "unit": "Text and numbers",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "Area and perimeter",
+   "statement": "rect.py reads two integers, height and width. The first output line is the area. The second is the perimeter, the sum of the four sides. With 3 and 4 it prints 12 and then 14. Convert with int before you multiply.",
+   "tasks": [
+    "Save the program as ~/study-lab/rect.py.",
+    "Do not use division with a fraction: the output is integers."
+   ],
+   "hints": [
+    "The perimeter is 2 * (height + width)."
+   ],
+   "checks": [
+    {
+     "id": "salida",
+     "type": "program",
+     "label": "The program calculates area and perimeter",
+     "hint": "Check the result order and line breaks.",
+     "lang": "python",
+     "path": "rect.py",
+     "stdout": "12\n14\n",
+     "stdin": "3\n4\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/rect.py <<'PY'\nimport sys\nheight = int(sys.stdin.readline())\nwidth = int(sys.stdin.readline())\nprint(height * width)\nprint(2 * (height + width))\nPY\n"
+  },
+  {
+   "id": "umbral",
+   "unit": "Decisions",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "Above ten",
+   "statement": "umbral.py reads an integer. If it is greater than 10 it writes above. In every other case it writes below. 10 belongs to below. The check runs the program twice, with 12 and with 10.",
+   "tasks": [
+    "Save the program as ~/study-lab/umbral.py.",
+    "The boundary is strict: 10 is not above."
+   ],
+   "hints": [
+    "A single line of output on each run."
+   ],
+   "checks": [
+    {
+     "id": "alto",
+     "type": "program",
+     "label": "12 is above",
+     "hint": "The condition is > 10.",
+     "lang": "python",
+     "path": "umbral.py",
+     "stdout": "above\n",
+     "stdin": "12\n"
+    },
+    {
+     "id": "frontera",
+     "type": "program",
+     "label": "The boundary value is classified as below",
+     "hint": "Try the exact boundary as well as neighboring values.",
+     "lang": "python",
+     "path": "umbral.py",
+     "stdout": "below\n",
+     "stdin": "10\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/umbral.py <<'PY'\nimport sys\nvalue = int(sys.stdin.readline())\nif value > 10:\n    print(\"above\")\nelse:\n    print(\"below\")\nPY\n"
+  },
+  {
+   "id": "suma",
+   "unit": "Loops",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "Add what follows",
+   "statement": "The first line of suma.py says how many integers follow. Add those that follow and print only the total. With 3, 10, 20, and 5 the total is 35. The accumulator is born outside the loop.",
+   "tasks": [
+    "Save the program as ~/study-lab/suma.py.",
+    "range(n) takes n turns, not n+1."
+   ],
+   "hints": [
+    "Do not print the total on every turn."
+   ],
+   "checks": [
+    {
+     "id": "total",
+     "type": "program",
+     "label": "The sum is 35",
+     "hint": "Accumulate outside the for.",
+     "lang": "python",
+     "path": "suma.py",
+     "stdout": "35\n",
+     "stdin": "3\n10\n20\n5\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/suma.py <<'PY'\nimport sys\nn = int(sys.stdin.readline())\ntotal = 0\nfor _ in range(n):\n    total += int(sys.stdin.readline())\nprint(total)\nPY\n"
+  },
+  {
+   "id": "unicos",
+   "unit": "Lists",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 25,
+   "title": "Repeated words",
+   "statement": "The starting program converts every line to an integer and crashes on words and on empty lines. unicos.py must keep one of each word, skip empty lines, and write them sorted. With pera, an empty line, manzana, and pera again, the output is manzana and then pera.",
+   "tasks": [
+    "Replace ~/study-lab/unicos.py. Do not wrap the int in silence: change the idea.",
+    "Sort at the end, once you have read everything."
+   ],
+   "hints": [
+    "An empty line is not a word."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "unicos.py",
+     "text": "import sys\nfor line in sys.stdin:\n    print(int(line))\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "lista",
+     "type": "program",
+     "label": "Words are sorted and duplicates are removed",
+     "hint": "Check how you handle blank lines before sorting.",
+     "lang": "python",
+     "path": "unicos.py",
+     "stdout": "manzana\npera\n",
+     "stdin": "pera\n\nmanzana\npera\n"
+    }
+   ],
+   "solution": "cat > ~/study-lab/unicos.py <<'PY'\nimport sys\nseen = []\nfor line in sys.stdin:\n    word = line.strip()\n    if word and word not in seen:\n        seen.append(word)\nfor word in sorted(seen):\n    print(word)\nPY\n"
+  },
+  {
+   "id": "cuentas",
+   "unit": "Dictionaries",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "Count words",
+   "statement": "cuentas.py reads the whole text, counts each word, and writes the counts in alphabetical order of the word. With sol mar sol the output is mar 1 and then sol 2. split separates on spaces. Do not change capitals: the check is lowercase.",
+   "tasks": [
+    "Save the program as ~/study-lab/cuentas.py.",
+    "Print the word, one space, and the number. No braces."
+   ],
+   "hints": [
+    "get(key, 0) avoids the KeyError the first time."
+   ],
+   "checks": [
+    {
+     "id": "cuentas",
+     "type": "program",
+     "label": "The program counts and sorts the words",
+     "hint": "Check whether you sort by word or by frequency.",
+     "lang": "python",
+     "path": "cuentas.py",
+     "stdout": "mar 1\nsol 2\n",
+     "stdin": "sol mar sol\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/cuentas.py <<'PY'\nimport sys\ncounts = {}\nfor word in sys.stdin.read().split():\n    counts[word] = counts.get(word, 0) + 1\nfor word in sorted(counts):\n    print(word, counts[word])\nPY\n"
+  },
+  {
+   "id": "media",
+   "unit": "Functions",
+   "kind": "exercise",
+   "level": 3,
+   "minutes": 20,
+   "title": "Integer mean",
+   "statement": "media.py reads integers separated by spaces or lines, computes their integer mean with a function, and writes only that number. The integer mean is sum // len. With 2, 4, and 6 it prints 4. Also try 2, 4, and 5 yourself: that must give 3. The automatic check only sees the 4.",
+   "tasks": [
+    "Save the program as ~/study-lab/media.py.",
+    "The function returns. The print is outside, once."
+   ],
+   "hints": [
+    "A single slash prints a decimal."
+   ],
+   "checks": [
+    {
+     "id": "media",
+     "type": "program",
+     "label": "The mean of 2, 4, and 6 is 4",
+     "hint": "Integer division, not round.",
+     "lang": "python",
+     "path": "media.py",
+     "stdout": "4\n",
+     "stdin": "2\n4\n6\n"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab\ncat > ~/study-lab/media.py <<'PY'\nimport sys\n\ndef mean(numbers):\n    return sum(numbers) // len(numbers)\n\nnumbers = [int(piece) for piece in sys.stdin.read().split()]\nprint(mean(numbers))\nPY\n"
+  },
+  {
+   "id": "informe",
+   "unit": "Text files",
+   "kind": "incident",
+   "level": 3,
+   "minutes": 30,
+   "title": "March report",
+   "statement": "informe.py receives the path in the first argument. It adds the integers from lines with exactly two fields whose first field is ok and whose second is an integer. Everything else is skipped. The practice file adds 3, 4, and 1, so the output is 8. Try the path as given and, if it does not exist, inside ~/study-lab.",
+   "tasks": [
+    "Replace ~/study-lab/informe.py. The data file is already at notas/marzo.txt.",
+    "Do not convert a short line: look at it first."
+   ],
+   "hints": [
+    "try only around int, not around open."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "informe.py",
+     "text": "import sys\nprint(int(open(sys.argv[1]).read().split()[1]))\n"
+    },
+    {
+     "type": "file",
+     "path": "notas/marzo.txt",
+     "text": "ok 3\nmala\nok 4\n\nok 1\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "total",
+     "type": "program",
+     "label": "The ok lines add up to 8",
+     "hint": "Two fields, the first ok, the second an integer.",
+     "lang": "python",
+     "path": "informe.py",
+     "stdout": "8\n",
+     "args": [
+      "notas/marzo.txt"
+     ]
+    }
+   ],
+   "solution": "cat > ~/study-lab/informe.py <<'PY'\nimport os\nimport sys\n\ndef locate(name):\n    if os.path.isfile(name):\n        return name\n    return os.path.join(os.path.expanduser(\"~\"), \"study-lab\", name)\n\ntotal = 0\nwith open(locate(sys.argv[1]), encoding=\"utf-8\") as handle:\n    for line in handle:\n        parts = line.split()\n        if len(parts) == 2 and parts[0] == \"ok\":\n            try:\n                total += int(parts[1])\n            except ValueError:\n                continue\nprint(total)\nPY\n"
+  },
+  {
+   "id": "bitacora",
+   "unit": "A complete program",
+   "kind": "project",
+   "level": 3,
+   "minutes": 40,
+   "title": "An alta log",
+   "statement": "bitacora.py reads a log of three fields: name, kind, and amount. It only counts lines whose kind is alta and whose amount is an integer. It groups by name. It writes only sums greater than zero, sorted by name, one line per name. In the practice file ana sums to 5 and nora sums to 4. luis is baja and does not appear.",
+   "tasks": [
+    "Save the program as ~/study-lab/bitacora.py.",
+    "The path arrives in the first argument. Look for it under ~/study-lab as well.",
+    "A short line or a different kind is skipped. It is not a fault in the file.",
+    "Use bitacora/dia.txt as the first argument and print each name and total separated by one space."
+   ],
+   "hints": [
+    "Print once the dictionary is already closed."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "bitacora/dia.txt",
+     "text": "ana alta 2\nluis baja 1\nana alta 3\nxx alta\nnora alta 0\nnora alta 4\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "sumas",
+     "type": "program",
+     "label": "The log shows positive totals by name",
+     "hint": "Filter by event type before summing and check output order.",
+     "lang": "python",
+     "path": "bitacora.py",
+     "stdout": "ana 5\nnora 4\n",
+     "args": [
+      "bitacora/dia.txt"
+     ]
+    }
+   ],
+   "solution": "cat > ~/study-lab/bitacora.py <<'PY'\nimport os\nimport sys\n\ndef locate(name):\n    if os.path.isfile(name):\n        return name\n    return os.path.join(os.path.expanduser(\"~\"), \"study-lab\", name)\n\ntotals = {}\nwith open(locate(sys.argv[1]), encoding=\"utf-8\") as handle:\n    for line in handle:\n        parts = line.split()\n        if len(parts) != 3:\n            continue\n        name, kind, amount = parts\n        if kind != \"alta\":\n            continue\n        try:\n            number = int(amount)\n        except ValueError:\n            continue\n        totals[name] = totals.get(name, 0) + number\nfor name in sorted(totals):\n    if totals[name] > 0:\n        print(name, totals[name])\nPY\n"
+  }
+ ]
+}

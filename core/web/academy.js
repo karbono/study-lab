@@ -3,7 +3,7 @@
 window.StudyAcademy = (() => {
   const NS = "http://www.w3.org/2000/svg";
   let ctx = { lang: () => "en", leave: async () => {}, brand: () => "Study Lab", catalog: () => ({ courses: [] }) };
-  let rows = null, day = "";
+  let rows = null, day = "", aside = [];
   const t = (en, es) => ctx.lang() === "es" ? es : en;
   const modified = e => e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
   function el(tag, cls, ...children) {
@@ -65,11 +65,14 @@ window.StudyAcademy = (() => {
 
   // ---- data ----
   const style = c => ({ icon: "SL", color: "#3b6fe0", short: c.title, ...c.appearance, ...read("cover:" + c.id) });
+  // The name somebody gave the course on this device, or its whole title. Never a cut one.
+  const named = c => { const mine = read("cover:" + c.id)?.short; return mine && mine !== c.appearance?.short ? mine : c.title; };
   const url = (c, extra = {}) => (c.native ? "/index.html?" : "/portable/index.html?") + new URLSearchParams({ course: c.id, ...extra });
   // The last figures seen on this device. They keep the academy useful without connection.
-  const glance = c => ({ done: 0, total: 0, due: 0, weak: 0, labs: [0, 0], next: null, exam: null, last: null, days: {}, ...c });
+  const glance = c => ({ done: 0, total: 0, due: 0, weak: 0, labs: [0, 0], next: null, exam: null, last: null, days: {}, pieces: [], prompts: [], opener: null, ...c });
   async function load(catalog) {
     day = iso();
+    if (Array.isArray(catalog.aside)) aside = catalog.aside.filter(c => c && typeof c.id === "string" && typeof c.title === "string");
     if (catalog.offline) {
       const seen = read("study-glance") || {};
       return rows = catalog.courses.map(c => glance({ ...seen[c.id], ...c }));
@@ -198,32 +201,58 @@ window.StudyAcademy = (() => {
   // size: full (a course or the academy), mid (a chapter) or slim (everything else).
   // A separator never starts a line.
   const whole = text => String(text).replace(/ ([·/–—-]) /g, "\u00a0$1 ");
-  function stage({ size = "slim", picture, title, sub = "", more = [], back }) {
+  let stageLivingHandle = null;
+  function stage({ size = "slim", picture, living: livingOpts, livingOverlay = false, title, sub = "", more = [], back, vtClass = "" }) {
     step = null;  // Only the front page of the academy turns.
-    const node = document.getElementById("stage"), old = [...node.querySelectorAll(":scope > img")].at(-1);
-    node.className = "f stage " + size;
-    const photo = StudyPhotos.img(picture, { big: size !== "slim", lang: size === "full" ? ctx.lang() : "" });
-    // The same photo stays in place, so moving between pages does not blink.
-    if (!old || new URL(old.src).pathname !== new URL(photo.src).pathname || old.style.objectPosition !== photo.style.objectPosition) {
-      if (old && !StudyFlow.calm()) {
-        // The new photo fades in over the old one, once it is there.
-        old.after(photo);
-        photo.style.opacity = 0;
-        const show = () => {
-          photo.style.opacity = "";
-          const clear = () => { for (let x = photo.previousElementSibling; x?.tagName === "IMG"; x = photo.previousElementSibling) x.remove(); };
-          photo.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: "ease-out" }).finished.then(clear, clear);
-        };
-        photo.decode().then(show, show);
-      } else { old?.remove(); node.prepend(photo); }
-    }
+    const node = document.getElementById("stage");
     const head = document.getElementById("page-title");
+    const line = document.getElementById("page-sub");
+    const extra = document.getElementById("stage-more");
+    document.body.classList.toggle("hide-desktop-top", !!(livingOpts && window.living && !back));
+
+    if (livingOpts && window.living) {
+      for (const img of node.querySelectorAll(":scope > img")) img.remove();
+      node.className = "stage stage-living" + (livingOverlay ? " is-overlay" : "") + (vtClass ? " " + vtClass : "");
+      let livingHost = node.querySelector(":scope > .stage-living-host");
+      if (!livingHost) {
+        livingHost = el("div", "stage-living-host living-vt-course");
+        if (livingOverlay) node.prepend(livingHost); else node.append(livingHost);
+      } else {
+        livingHost.classList.add("living-vt-course");
+        if (livingOverlay && node.firstChild !== livingHost) node.prepend(livingHost);
+      }
+      if (stageLivingHandle && livingHost.firstChild) {
+        stageLivingHandle.update({ ...livingOpts, size: "band" });
+      } else {
+        stageLivingHandle?.destroy?.();
+        stageLivingHandle = window.living(livingHost, { ...livingOpts, size: "band" });
+      }
+    } else {
+      stageLivingHandle?.destroy?.();
+      stageLivingHandle = null;
+      node.querySelector(":scope > .stage-living-host")?.remove();
+      const old = [...node.querySelectorAll(":scope > img")].at(-1);
+      node.className = "f stage " + size + (vtClass ? " " + vtClass : "");
+      const photo = StudyPhotos.img(picture, { big: size !== "slim", lang: size === "full" ? ctx.lang() : "" });
+      // The same photo stays in place, so moving between pages does not blink.
+      if (!old || new URL(old.src).pathname !== new URL(photo.src).pathname || old.style.objectPosition !== photo.style.objectPosition) {
+        if (old && !StudyFlow.calm()) {
+          // The new photo fades in over the old one, once it is there.
+          old.after(photo);
+          photo.style.opacity = 0;
+          const show = () => {
+            photo.style.opacity = "";
+            const clear = () => { for (let x = photo.previousElementSibling; x?.tagName === "IMG"; x = photo.previousElementSibling) x.remove(); };
+            photo.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: "ease-out" }).finished.then(clear, clear);
+          };
+          photo.decode().then(show, show);
+        } else { old?.remove(); node.prepend(photo); }
+      }
+    }
     head.textContent = whole(title);
     head.className = title.length > 44 ? "long vast" : title.length > 16 ? "long" : "";
-    const line = document.getElementById("page-sub");
     line.replaceChildren(...[sub].flat().filter(Boolean));
     line.hidden = !line.childNodes.length;
-    const extra = document.getElementById("stage-more");
     extra.replaceChildren(...more.filter(Boolean));
     way = back;
     paintHome();
@@ -275,9 +304,165 @@ window.StudyAcademy = (() => {
     if (quiz) return upper(quiz) + t(" so it stays.", " para no olvidarlo.");
     return c.total ? t("Nothing pending. Come back whenever you like.", "Nada pendiente. Vuelve cuando quieras.") : t("This course has no chapters yet.", "Este curso no tiene capítulos todavía.");
   }
-  let step = null, swiping = false;
+  let step = null, keysBound = false, coverHandle = null, coverState = { revealed: false, answered: 0, hits: 0, status: "", busy: false, progressCache: new Map(), openerDone: false };
+  const minis = [];
+  const freshCard = () => Object.assign(coverState, { revealed: false, answered: 0, hits: 0, status: "", openerDone: false });
+  const cardInterval = level => [0, 1, 3, 7, 16, 35][level] * 86400000;
+  function saveGlanceCache() {
+    if (!rows) return;
+    try {
+      localStorage.setItem("study-glance", JSON.stringify(Object.fromEntries(rows.map(({ title, appearance, ...c }) => [c.id, c]))));
+    } catch {}
+  }
+  function piecesOf(c) {
+    const list = Array.isArray(c.pieces) ? c.pieces : [];
+    return list.map(p => ({
+      ...p,
+      onOpen: (slice, e, sliceEl) => {
+        if (c.native) return open(c, { view: "chapters" });
+        const targetId = p.id || slice.id;
+        if (sliceEl && window.StudyLiving) {
+          document.querySelectorAll(".living-vt-course").forEach(x => x.classList.remove("living-vt-course"));
+          sliceEl.classList.add("living-vt-slice");
+        }
+        open(c, c.total && p.id && !/^\[/.test(String(p.id)) ? { view: "path", item: targetId } : { view: "lessons" });
+      },
+      href: c.native ? url(c, { view: "chapters" }) : url(c, c.total && p.id && !/^\[/.test(String(p.id)) ? { view: "path", item: p.id } : { view: "lessons" }),
+    }));
+  }
+  function looksCode(text) {
+    const s = String(text || "").trim();
+    return s.includes("\n") || /^[$#]|^(sudo |systemctl |ip |ls |cd |grep |kubectl |docker |podman |firewall-cmd |dnf |apt |git |nmcli |find |chmod |chown |tar |ssh |curl |SELECT |INSERT |UPDATE )/i.test(s);
+  }
+  async function fetchCourseProgress(cid) {
+    // Work that has not been sent yet is only here: the copy of the server would erase it.
+    const unsent = !!read("study-v1:" + cid + "-sync")?.dirty;
+    const cached = coverState.progressCache.get(cid), base = read("study-v1:" + cid + "-sync")?.base;
+    // The course itself may have saved since this copy was taken.
+    if (cached && !unsent && (base ?? cached.hash) === cached.hash) return cached;
+    let st = null, hash = null, known = false;
+    if (!unsent && !ctx.catalog().offline) {
+      try {
+        const r = await fetch("/api/progress?course=" + encodeURIComponent(cid), { cache: "no-store" });
+        if (r.ok) {
+          const j = await r.json();
+          st = j.state && typeof j.state === "object" ? j.state : null;
+          hash = j.hash ?? null;
+          known = true;
+        }
+      } catch {}
+    }
+    if (!st) st = read("study-v1:" + cid);
+    // Nothing here and no answer: an empty record would look like lost progress later.
+    if (!st && !known) throw new Error("Unknown progress");
+    if (!st || typeof st !== "object") st = { version: 1, kind: "portable", stats: {}, read: {}, notes: "", extra: [], minutes: 25, score: "", scenarios: {}, reviews: [], units: {}, labs: {}, hidden: [], sessions: [], time: {}, timer: { running: false, start: null, acc: 0 } };
+    st.stats = st.stats && typeof st.stats === "object" ? st.stats : {};
+    st.reviews = Array.isArray(st.reviews) ? st.reviews : [];
+    st.time = st.time && typeof st.time === "object" ? st.time : {};
+    // Without knowing what the server has, nothing is sent: the course does it when it opens.
+    const entry = { state: st, hash, known };
+    if (known) coverState.progressCache.set(cid, entry); else coverState.progressCache.delete(cid);
+    return entry;
+  }
+  function applyGradeMutation(st, item, ok) {
+    const now = Date.now();
+    st.reviews = Array.isArray(st.reviews) ? st.reviews : [];
+    let rev = st.reviews.at(-1);
+    if (!rev || now - rev.end > 1800000) {
+      rev = { start: now, end: now, count: 0, correct: 0 };
+      st.reviews.push(rev);
+      st.reviews = st.reviews.slice(-90);
+    }
+    rev.end = now;
+    rev.count++;
+    if (ok) rev.correct++;
+    st.stats = st.stats && typeof st.stats === "object" ? st.stats : {};
+    const level = ok ? Math.min(5, (st.stats[item.key]?.level || 0) + 1) : 0;
+    st.stats[item.key] = { level, due: now + cardInterval(level) };
+    st.time = st.time && typeof st.time === "object" ? st.time : {};
+    st.time[iso()] ??= 0;
+    return level;
+  }
+  async function persistCoverGrade(c, item, ok) {
+    const entry = await fetchCourseProgress(c.id);
+    let level = applyGradeMutation(entry.state, item, ok);
+    try { localStorage.setItem("study-v1:" + c.id, JSON.stringify(entry.state)); } catch {}
+    let savedRemote = false, moved = false;
+    if (entry.known && !ctx.catalog().offline && !c.native) {
+      const send = async (st, base) => fetch("/api/progress?course=" + encodeURIComponent(c.id), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: st, base }),
+      });
+      try {
+        let r = await send(entry.state, entry.hash);
+        let j = await r.json().catch(() => null);
+        if (r.status === 409 && j && j.state && typeof j.state === "object") {
+          entry.state = j.state;
+          entry.hash = j.hash ?? null;
+          moved = true;
+          level = applyGradeMutation(entry.state, item, ok);
+          try { localStorage.setItem("study-v1:" + c.id, JSON.stringify(entry.state)); } catch {}
+          r = await send(entry.state, entry.hash);
+          j = await r.json().catch(() => null);
+        }
+        if (r.ok && j) {
+          entry.hash = j.hash ?? entry.hash;
+          savedRemote = true;
+          try { localStorage.setItem("study-v1:" + c.id + "-sync", JSON.stringify({ base: entry.hash, dirty: false })); } catch {}
+        }
+      } catch {}
+    }
+    if (!savedRemote) {
+      try {
+        const old = read("study-v1:" + c.id + "-sync") || {};
+        localStorage.setItem("study-v1:" + c.id + "-sync", JSON.stringify({ ...old, ...(moved ? { base: entry.hash } : {}), dirty: true }));
+      } catch {}
+    }
+    return { level, savedRemote };
+  }
+  function activePrompt(c) {
+    if (Array.isArray(c.prompts) && c.prompts.length) return { item: c.prompts[0], isDue: true };
+    if (c.opener && !coverState.openerDone) return { item: c.opener, isDue: false };
+    return null;
+  }
+  function heroSentence(c) {
+    if (!c.total) return t("Ready to add chapters.", "Listo para añadir capítulos.");
+    const litWord = c.done === 1 ? t("chapter lit", "capítulo encendido") : t("chapters lit", "capítulos encendidos");
+    const fadingCount = Array.isArray(c.pieces) ? c.pieces.filter(p => p.state === "fading" || (p.done >= 0.99 && p.fading > 0.02)).length : 0;
+    const dueCount = c.due || 0;
+    if (finished(c)) {
+      if (dueCount) return t(`${c.done} of ${c.total} ${litWord} · ${dueCount} ${dueCount === 1 ? "card asks" : "cards ask"} for review`, `${c.done} de ${c.total} ${litWord} · ${dueCount} ${dueCount === 1 ? "pide repaso" : "piden repaso"}`);
+      return t(`${c.done} of ${c.total} ${litWord} · the whole course in colour`, `${c.done} de ${c.total} ${litWord} · todo el curso a color`);
+    }
+    if (!started(c)) {
+      return c.next
+        ? t(`${c.total} chapters waiting · start with “${c.next.title}”`, `${c.total} capítulos por encender · empieza por «${c.next.title}»`)
+        : t(`${c.total} chapters waiting to light up`, `${c.total} capítulos por encender`);
+    }
+    if (fadingCount > 0) {
+      return t(`${c.done} of ${c.total} ${litWord} · ${fadingCount} ${fadingCount === 1 ? "is fading" : "are fading"}`, `${c.done} de ${c.total} ${litWord} · ${fadingCount === 1 ? "1 se está apagando" : fadingCount + " se están apagando"}`);
+    }
+    if (dueCount > 0) {
+      return t(`${c.done} of ${c.total} ${litWord} · ${dueCount} ${dueCount === 1 ? "review today" : "reviews today"}`, `${c.done} de ${c.total} ${litWord} · ${dueCount === 1 ? "1 repaso hoy" : dueCount + " repasos hoy"}`);
+    }
+    return c.next
+      ? t(`${c.done} of ${c.total} ${litWord} · next “${c.next.title}”`, `${c.done} de ${c.total} ${litWord} · sigue «${c.next.title}»`)
+      : t(`${c.done} of ${c.total} ${litWord}`, `${c.done} de ${c.total} ${litWord}`);
+  }
+  function bringAside(row) {
+    return button("btn quiet", async () => {
+      try {
+        const r = await fetch("/api/import/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw Error(j.error || "HTTP " + r.status);
+        location.assign("/portable/index.html?course=" + encodeURIComponent(row.id) + "&view=settings");
+      } catch (e) { alert(e.message || t("It could not be brought back.", "No se ha podido recuperar.")); }
+    }, t("Bring back ", "Recuperar ") + row.title);
+  }
   function view(list = rows) {
     const all = sorted(list), first = all[0], w = week(list);
+    document.body.classList.toggle("academy-live", !!first);
     if (!first) {
       studyPaint("#3b6fe0");
       stage({ size: "full", picture: { id: "library" }, title: t("Your academy is ready", "Tu academia está lista"),
@@ -290,71 +475,343 @@ window.StudyAcademy = (() => {
         ["reference", t("Read the report", "Lee el informe"), t("What your sources cover, what repeats, what they contradict and what is missing.", "Qué cubren tus fuentes, qué se repite, en qué se contradicen y qué falta.")],
         ["check", t("Review, publish and study", "Revisa, publica y estudia"), t("Nothing enters the course until you approve it. You can add more material later without losing your progress.", "Nada entra en el curso hasta que lo apruebas. Luego puedes añadir más material sin perder el progreso.")]];
       return [el("section", "sec", el("h2", "", t("How a course is made", "Así se crea un curso")),
-        el("ol", "pan pas guide", steps.map(([ic, title, text], i) => el("li", "", el("span", "n ic-box", icon(ic)), el("span", "", el("b", "", (i + 1) + ". " + title), el("small", "muted", text)))))),
-      el("section", "pan", el("h2", "", t("Would you rather see it first?", "¿Prefieres verlo antes?")),
-        el("p", "", t("The app brings a small Linux course of its own. Leave the folder «Example · linux-en» selected and go through the whole path in a few minutes. Its exercises are prepared and corrected on a practice machine if you connect one.", "La app trae un pequeño curso de Linux propio. Deja elegida la carpeta «Ejemplo · linux-es» y recorre el proceso entero en unos minutos. Sus ejercicios se preparan y corrigen en una máquina de prácticas si conectas una.")),
-        plain("btn quiet", make, t("Try the example", "Probar con el ejemplo"))),
-      el("section", "pan", el("h2", "", t("Did you already have a Study Lab?", "¿Ya tenías un Study Lab?")),
-        el("p", "", t("Bring your courses, your progress and your notes from your private copy.", "Trae tus cursos, tu progreso y tus notas desde tu copia privada.")),
-        plain("btn quiet", "/portable/index.html?view=backup", t("Recover my copy", "Recuperar mi copia")))];
+        el("ol", "pan pas guide guide-grid", steps.map(([ic, title, text], i) => el("li", "", el("span", "n ic-box", icon(ic)), el("span", "", el("b", "", (i + 1) + ". " + title), el("small", "muted", text)))))),
+      el("div", "g2-equal",
+        el("section", "pan", el("h2", "", t("Would you rather see it first?", "¿Prefieres verlo antes?")),
+          el("p", "", t("The app brings a small Linux course of its own. Leave the folder «Example · linux-en» selected and go through the whole path in a few minutes. Its exercises are prepared and corrected on a practice machine if you connect one.", "La app trae un pequeño curso de Linux propio. Deja elegida la carpeta «Ejemplo · linux-es» y recorre el proceso entero en unos minutos. Sus ejercicios se preparan y corrigen en una máquina de prácticas si conectas una.")),
+          plain("btn quiet", make, t("Try the example", "Probar con el ejemplo"))),
+        el("section", "pan", el("h2", "", t("Did you already have a Study Lab?", "¿Ya tenías un Study Lab?")),
+          el("p", "", t("Bring your courses, your progress and your notes from your private copy.", "Trae tus cursos, tu progreso y tus notas desde tu copia privada.")),
+          plain("btn quiet", "/portable/index.html?view=backup", t("Recover my copy", "Recuperar mi copia")))),
+        aside.length ? el("section", "pan", el("h2", "", t("Set aside", "Apartados")),
+          el("p", "", t("Nothing was deleted. Bring a course back when you want it on the front page again.", "No se ha borrado nada. Recupera un curso cuando quieras verlo otra vez en la portada.")),
+          el("div", "row", aside.map(bringAside))) : null].filter(Boolean);
     }
-    // The course in front. The others are one swipe, one dot or one card away.
-    const front = all.slice(0, 7), others = el("div", "course-grid" + (all.length > 7 ? " many" : ""));
-    let at = Math.max(0, front.findIndex(c => c.id === shown));
-    const paint = (side = 0) => {
-      const c = front[at];
+
+    // The cover has no way back, whatever page was here before.
+    way = null;
+    document.body.classList.remove("hide-desktop-top");
+    paintHome();
+    let at = Math.max(0, all.findIndex(c => c.id === shown));
+    if (coverState.course !== all[at].id) freshCard();
+    const shell = el("div", "ac-cover");
+    const heroHost = el("div", "ac-photo-bg living-vt-course");
+    const scrimTop = el("div", "ac-scrim-top");
+    const scrimBot = el("div", "ac-scrim-bot");
+    scrimTop.setAttribute("aria-hidden", "true");
+    scrimBot.setAttribute("aria-hidden", "true");
+
+    const overlay = el("div", "ac-overlay");
+    const leadHost = el("header", "ac-lead");
+    const sliceReadout = el("div", "ac-slice-readout");
+    sliceReadout.setAttribute("aria-live", "polite");
+    const studyHost = el("aside", "ac-card");
+    const othersHost = all.length > 1 ? el("nav", "ac-others") : null;
+    if (othersHost) othersHost.setAttribute("aria-label", t("Other courses", "Otros cursos"));
+    const quietHost = el("div", "ac-quiet");
+
+    overlay.append(...[leadHost, studyHost, othersHost, quietHost].filter(Boolean));
+    shell.append(heroHost, scrimTop, scrimBot, overlay);
+
+    const updateReadout = (slice, _idx, info) => {
+      if (!slice || !info) return;
+      const parts = [info.posLabel, slice.title, info.stateText, info.detailText].filter(Boolean);
+      sliceReadout.replaceChildren(
+        el("span", `ac-slice-dot is-${info.vis.kind}${info.vis.invite ? " is-invite" : ""}`),
+        el("span", "ac-slice-text", parts.join(" · "))
+      );
+    };
+
+    const renderQuiet = () => {
+      const activeDays = w.bars.filter(x => x.on).length;
+      const weekStr = t(`This week · ${time(w.minutes)} (${activeDays}/7 days)`, `Esta semana · ${time(w.minutes)} (${activeDays}/7 días)`);
+      quietHost.replaceChildren(
+        el("span", "ac-quiet-week", weekStr),
+        el("span", "ac-quiet-sep", "·"),
+        plain("ac-quiet-create", "/portable/index.html?view=create", icon("create"), t("Create course", "Crear curso")),
+        ...aside.map(bringAside)
+      );
+    };
+
+    const renderOthers = () => {
+      if (!othersHost) return;
+      const cur = all[at];
+      const rest = all.filter(x => x !== cur);
+      minis.splice(0).forEach(x => x?.destroy?.());
+      othersHost.replaceChildren(...rest.map(x => {
+        const idx = all.indexOf(x);
+        const miniHost = el("div", "ac-other-photo");
+        if (window.living) {
+          minis.push(window.living(miniHost, {
+            photo: StudyPhotos.cover(x),
+            color: style(x).color,
+            title: x.title,
+            pieces: piecesOf(x),
+            current: x.next?.item,
+            size: "mini",
+            interactive: false,
+            caption: false,
+            lang: ctx.lang(),
+          }));
+        }
+        const metaText = finished(x)
+          ? (x.due ? many(x.due, t("review", "repaso"), t("reviews", "repasos")) : t("All lit", "A color"))
+          : !started(x) ? t("Not started", "Sin empezar")
+          : `${x.done}/${x.total}` + (x.due ? " · " + many(x.due, t("review", "repaso"), t("reviews", "repasos")) : "");
+        const tab = button("ac-other", () => {
+          at = idx;
+          freshCard();
+          paintAll("sweep");
+          document.getElementById("go-on")?.focus({ preventScroll: true });
+        },
+          miniHost,
+          el("span", "ac-other-scrim"),
+          el("span", "ac-other-body",
+            el("span", "ac-other-title", x.title),
+            el("span", "ac-other-meta", metaText)));
+        studyPaint(style(x).color, tab);
+        tab.dataset.course = x.id;
+        tab.setAttribute("aria-label", `${x.title} · ${metaText}`);
+        return tab;
+      }));
+    };
+
+    const renderLead = c => {
+      const go = anchor("btn ac-go", c, { start: 1 }, icon("play"), started(c) ? t("Continue", "Seguir") : t("Start", "Empezar"));
+      go.id = "go-on";
+      const syllabus = anchor("ac-lead-link", c, c.native ? { view: "chapters" } : { view: "path" }, icon("chapters"), t("Topics", "Temas"));
+      const goal = target(c);
+      const longTitle = c.title.length > 20;
+      const h1 = el("h1", "ac-display" + (longTitle ? " is-long" : ""), whole(c.title));
+      const line = el("p", "ac-sentence", heroSentence(c) + (goal ? " · " + goal : ""));
+      leadHost.replaceChildren(
+        h1,
+        line,
+        el("div", "ac-lead-row", go, syllabus),
+        sliceReadout
+      );
+    };
+
+    const renderHero = (c, mode = "initial", revealIds = []) => {
+      const pieces = piecesOf(c);
+      const heroOpts = {
+        photo: StudyPhotos.cover(c),
+        color: style(c).color,
+        title: c.title,
+        pieces,
+        current: c.next?.item,
+        size: "hero",
+        caption: false,
+        parallaxHost: shell,
+        onActive: updateReadout,
+        lang: ctx.lang(),
+        reveal: revealIds,
+      };
+      if (mode === "initial" || !coverHandle) {
+        coverHandle?.destroy?.();
+        coverHandle = window.living ? window.living(heroHost, heroOpts) : null;
+      } else if (mode === "sweep" && typeof coverHandle.sweepTo === "function") {
+        coverHandle.sweepTo(heroOpts);
+      } else {
+        coverHandle.update(heroOpts);
+      }
+    };
+
+    const handleGrade = async (c, item, isDue, ok) => {
+      if (coverState.busy) return;
+      coverState.busy = true;
+      renderStudy(c);
+      try {
+        const res = await persistCoverGrade(c, item, ok);
+        coverState.answered++;
+        if (ok) coverState.hits++;
+        const days = [0, 1, 3, 7, 16, 35][res.level] || 0;
+        coverState.status = ok
+          ? (res.savedRemote ? t(`Saved · back in ${days === 1 ? "1 day" : days + " days"}`, `Guardado · vuelve en ${days === 1 ? "1 día" : days + " días"}`) : t(`Saved here · back in ${days === 1 ? "1 day" : days + " days"}`, `Guardado aquí · vuelve en ${days === 1 ? "1 día" : days + " días"}`))
+          : t("Saved · comes back today", "Guardado · vuelve hoy");
+        const revealIds = [];
+        if (isDue) {
+          c.prompts = (c.prompts || []).filter(p => p.key !== item.key);
+          if (ok) {
+            c.due = Math.max(0, (c.due || 0) - 1);
+            if (item.unitId && Array.isArray(c.pieces)) {
+              const targetPiece = c.pieces.find(p => p.id === item.unitId);
+              if (targetPiece) {
+                targetPiece.due = Math.max(0, (targetPiece.due || 0) - 1);
+                if (targetPiece.due === 0 && targetPiece.done >= 0.99) {
+                  targetPiece.fading = 0;
+                  targetPiece.state = "done";
+                  revealIds.push(targetPiece.id);
+                } else if (targetPiece.done >= 0.99 && targetPiece.fading > 0) {
+                  targetPiece.fading = Math.max(0.22, Math.round((targetPiece.fading * 0.65) * 100) / 100);
+                  revealIds.push(targetPiece.id);
+                }
+              }
+            }
+          } else {
+            c.prompts = [...(c.prompts || []), { ...item, level: 0 }];
+          }
+        } else {
+          coverState.openerDone = true;
+          // Answered once: going to another course and back must not ask it again.
+          c.opener = null;
+          if (ok && item.unitId) revealIds.push(item.unitId);
+        }
+        c.last = day;
+        c.days = c.days || {};
+        c.days[day] = c.days[day] || 0;
+        saveGlanceCache();
+        // Another course is on screen by now: this one is saved, and that is all.
+        if (all[at] !== c) { coverState.answered = coverState.hits = 0; coverState.status = ""; return renderOthers(); }
+        coverState.revealed = false;
+        renderLead(c);
+        renderHero(c, "update", revealIds);
+        renderOthers();
+      } catch {
+        coverState.status = t("Could not save it. Try again.", "No se pudo guardar. Vuelve a intentarlo.");
+      } finally {
+        coverState.busy = false;
+        renderStudy(all[at]);
+      }
+    };
+
+    const renderStudy = c => {
+      studyHost.setAttribute("aria-label", t("Study right now", "Estudiar ahora"));
+      const cur = activePrompt(c);
+      if (!cur) {
+        const nextChapter = c.next;
+        if (c.due && (!c.native || !coverState.answered)) {
+          // The rest of the cards live in the review page of the course.
+          studyHost.replaceChildren(
+            el("div", "ac-card-kicker", t(`${c.due} to review today`, `${c.due} ${c.due === 1 ? "repaso" : "repasos"} hoy`)),
+            el("p", "ac-card-done", t("From memory, a few minutes. What you remember stays lit.", "De memoria, unos minutos. Lo que recuerdas sigue encendido.")),
+            anchor("btn ac-study-next", c, { view: "recall" }, icon("recall"), t("Review now", "Repasar ahora")));
+          return;
+        }
+        const doneLine = coverState.answered
+          ? t(`${coverState.hits} of ${coverState.answered} remembered.`, `${coverState.hits} de ${coverState.answered} recordadas.`)
+          : finished(c)
+            ? t("Every chapter is lit and up to date.", "Todo el curso está encendido y al día.")
+            : t("No reviews pending right now.", "Sin repasos pendientes ahora.");
+        const nextBtn = nextChapter
+          ? anchor("btn ac-study-next", c, c.native ? { view: "chapters" } : (nextChapter.item ? { view: "path", item: nextChapter.item } : { view: nextChapter.view || "path" }),
+              icon("play"), t("Continue with ", "Seguir con ") + "«" + nextChapter.title + "»")
+          : anchor("btn ac-study-next", c, c.native ? { view: "chapters" } : { view: "path" }, icon("chapters"), t("Open course", "Abrir curso"));
+        studyHost.replaceChildren(...[
+          el("div", "ac-card-kicker is-ok", t("Up to date", "Al día")),
+          el("p", "ac-card-done", doneLine),
+          coverState.status ? el("p", "ac-card-status", coverState.status) : null,
+          nextBtn,
+        ].filter(Boolean));
+        return;
+      }
+
+      const { item, isDue } = cur;
+      const kickerText = isDue
+        ? t(`Live review · ${c.due} left`, `Repaso en vivo · ${c.due} ${c.due === 1 ? "pendiente" : "pendientes"}`)
+        : t("Quick check", "Pregunta rápida");
+      const chapterLink = item.unitTitle
+        ? anchor("ac-card-unit", c, c.native ? { view: "chapters" } : (item.unitId ? { view: "path", item: item.unitId } : { view: "path" }), item.unitTitle)
+        : null;
+      const revealBtn = button("btn ac-reveal", () => {
+        coverState.revealed = true;
+        renderStudy(c);
+      }, t("Show answer", "Ver respuesta"));
+      revealBtn.id = "ac-reveal";
+      revealBtn.disabled = coverState.busy;
+
+      const ansBlock = coverState.revealed
+        ? el("div", "ac-ans" + (looksCode(item.answer) ? " is-code" : ""), item.answer)
+        : null;
+
+      let controls;
+      if (!coverState.revealed) {
+        controls = el("div", "ac-card-actions",
+          revealBtn,
+          el("div", "ac-key-hints",
+            el("span", "", el("kbd", "", t("Space", "Espacio")), " ", t("show", "ver")),
+            item.kind === "card" ? el("span", "", el("kbd", "", "1"), " ", t("missed", "no")) : null,
+            item.kind === "card" ? el("span", "", el("kbd", "", "2"), " ", t("knew it", "sí")) : null));
+      } else if (item.kind === "card" && !c.native) {
+        const miss = button("ac-grade ac-grade-no", () => handleGrade(c, item, isDue, false), t("Missed it", "No me salía"), el("kbd", "", "1"));
+        const hit = button("ac-grade ac-grade-yes", () => handleGrade(c, item, isDue, true), t("Knew it", "Lo sabía"), el("kbd", "", "2"));
+        miss.id = "ac-grade-no";
+        hit.id = "ac-grade-yes";
+        miss.disabled = hit.disabled = coverState.busy;
+        controls = el("div", "ac-card-actions", el("div", "ac-grades", miss, hit));
+      } else {
+        const goNext = anchor("btn ac-study-next", c, c.native ? { view: "chapters" } : (item.unitId ? { view: "path", item: item.unitId } : { view: "path" }),
+          icon("play"), item.unitTitle ? t("Open «", "Abrir «") + item.unitTitle + "»" : t("Open course", "Abrir curso"));
+        controls = el("div", "ac-card-actions", goNext);
+      }
+
+      const statusNode = coverState.status ? el("p", "ac-card-status", coverState.status) : null;
+      if (statusNode) statusNode.setAttribute("role", "status");
+
+      studyHost.replaceChildren(...[
+        el("div", "ac-card-top",
+          el("span", "ac-card-kicker" + (isDue ? " is-due" : ""), kickerText),
+          chapterLink),
+        el("p", "ac-q", item.question),
+        ansBlock,
+        controls,
+        statusNode,
+      ].filter(Boolean));
+    };
+
+    const paintAll = (mode = "initial") => {
+      const c = all[at];
       shown = c.id;
       studyPaint(style(c).color);
-      const go = anchor("btn", c, { start: 1 }, icon("play"), started(c) ? t("Continue", "Seguir") : t("Start", "Empezar"));
-      go.id = "go-on";
-      const dots = front.length > 1 ? el("div", "dots", front.map((x, i) => {
-        const b = button(i === at ? "on" : "", () => turn(i), el("i"));
-        b.setAttribute("aria-label", x.title);
-        b.setAttribute("aria-pressed", String(i === at));
-        return b;
-      })) : null;
-      if (dots) { dots.setAttribute("role", "group"); dots.setAttribute("aria-label", t("Course", "Curso")); }
-      stage({ size: "full", picture: StudyPhotos.cover(c), title: c.title, sub: [sentence(c), target(c) ? el("span", "when", target(c)) : null], more: [go, StudyFlow.pace(() => paint()), dots] });
-      step = front.length > 1 ? n => turn(at + n) : null;
-      others.replaceChildren(...all.filter(x => x !== c).map(x => card(x)));
-      if (side) StudyFlow.slide(document.querySelector("#stage > .w"), side);
+      renderLead(c);
+      renderHero(c, mode);
+      renderStudy(c);
+      renderOthers();
+      renderQuiet();
+      coverState.course = c.id;
+      step = all.length > 1 ? n => {
+        const next = (at + n + all.length) % all.length;
+        if (next === at) return;
+        at = next;
+        freshCard();
+        paintAll("sweep");
+      } : null;
     };
-    const turn = i => {
-      const next = (i + front.length) % front.length, side = i > at ? 1 : -1, held = document.activeElement?.closest?.(".dots");
-      if (next === at) return;
-      at = next;
-      paint(side);
-      if (held) document.querySelector(".dots .on")?.focus({ preventScroll: true });
-    };
-    if (!swiping) { swiping = true; StudyFlow.swipe(document.getElementById("stage"), { left: () => step?.(1), right: () => step?.(-1) }); }
-    paint();
-    const names = t("Mo Tu We Th Fr Sa Su", "L M X J V S D").split(" "), top = Math.max(30, ...w.bars.map(x => x.minutes));
-    // Only the courses in progress count towards the weekly goal.
-    const goal = list.filter(c => started(c) && !finished(c)).reduce((n, c) => n + (c.plan?.minutes ? c.plan.minutes * c.plan.days : 0), 0);
-    const chart = el("div", "sem", w.bars.map((x, i) => {
-      const d = el("div", (x.on ? "on" : "") + (x.date === day ? " now" : ""), el("i"), names[i]);
-      d.firstChild.style.height = (x.on ? Math.max(12, Math.round(62 * x.minutes / top)) : 6) + "px";
-      d.title = x.date + (x.minutes ? " · " + time(x.minutes) : "");
-      return d;
-    }));
-    chart.setAttribute("role", "img");
-    chart.setAttribute("aria-label", t("Days studied this week: ", "Días de estudio esta semana: ") + w.bars.filter(x => x.on).length);
-    const due = sorted(list.filter(c => c.due)).slice(0, 5);
-    const side = el("section", "sec", el("h2", "", t("Your week", "Tu semana")),
-      el("div", "pan week", el("div", "hd", el("strong", "big", time(w.minutes)), goal ? el("span", "muted small", t("goal: ", "meta: ") + time(goal)) : null), chart),
-      due.length ? el("div", "pan", el("h2", "", t("Before you forget", "Para no olvidar")), el("div", "pas", due.map(c => anchor("agenda", c, { view: "recall" },
-        StudyPhotos.img(StudyPhotos.cover(c), { cls: "n" }),
-        el("span", "", el("b", "", many(c.due, t("card", "tarjeta"), t("cards", "tarjetas")) + t(" from ", " de ") + c.title), c.last ? el("small", "muted", t("Studied ", "Estudiado ") + when(c.last)) : null),
-        el("span", "t", minutesFor(c.due) + " min"))))) : null);
-    return [el("div", all.length > 1 ? "dos" : "dos one", all.length > 1 ? el("section", "sec", el("h2", "", t("Your other courses", "Tus otros cursos")), others) : null, side),
-    el("section", "sec", createCard())];
+
+    if (all.length > 1) StudyFlow.swipe(overlay, { left: () => step?.(1), right: () => step?.(-1) });
+    if (!keysBound) {
+      keysBound = true;
+      document.addEventListener("keydown", e => {
+        if (e.defaultPrevented || document.body.dataset.page !== "academy" || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.target.closest?.("input, textarea, select, dialog")) return;
+        const c = rows && sorted(rows).find(x => x.id === shown);
+        if (!c) return;
+        const cur = activePrompt(c);
+        if (cur && e.key === " " && !coverState.revealed && !e.target.closest?.("button, a, summary")) {
+          e.preventDefault();
+          document.getElementById("ac-reveal")?.click();
+          return;
+        }
+        if (cur && coverState.revealed && cur.item.kind === "card" && !c.native) {
+          if (e.key === "1") { e.preventDefault(); document.getElementById("ac-grade-no")?.click(); return; }
+          if (e.key === "2") { e.preventDefault(); document.getElementById("ac-grade-yes")?.click(); return; }
+        }
+        if (!e.target.closest?.(".living-hits")) {
+          if (e.key === "ArrowLeft" && step) { e.preventDefault(); step(-1); }
+          else if (e.key === "ArrowRight" && step) { e.preventDefault(); step(1); }
+        }
+      });
+    }
+
+    paintAll("initial");
+    return [shell];
   }
   // Around 25 seconds a card, never more than a quarter of an hour in one sitting.
   const minutesFor = cards => Math.min(15, Math.max(1, Math.round(cards * .4)));
   const streak = () => rows ? week(rows).streak : 0;
 
   // The courses again, as short links for the side menu.
-  const links = (list = rows || []) => sorted(list).map(c => anchor("nav-link nav-course", c, {}, monogram(c), el("span", "nav-name", style(c).short), el("span", "nav-badge", percent(c) + " %")));
+  const links = (list = rows || []) => sorted(list).map(c => anchor("nav-link nav-course", c, {}, monogram(c), el("span", "nav-name", named(c)), el("span", "nav-badge", percent(c) + " %")));
 
   // ---- the switcher ----
   let sheet = null;
@@ -409,28 +866,25 @@ window.StudyAcademy = (() => {
   }
   // Up to four figures: [value, label]. The first ones that exist win.
   const nums = list => el("div", "nums", list.filter(x => x && x[0] !== "" && x[0] != null).slice(0, 4).map(([v, k]) => el("div", "", el("b", "", String(v)), el("span", "", k))));
-  // steps: {key, icon | picture, photo, title, note, minutes, go}. The first one is in front, with the only big button.
+  // steps: {key, icon, title, note, minutes, go}. Three at most, the first one clearly ahead. Any of them can be the first.
+  const STEP_ICON = { lab: "labs", scenario: "scenarios", chapter: "chapters", recall: "recall" };
   function session({ steps, changed, more }) {
-    const [first, ...rest] = steps, live = StudyFlow.live();
-    if (!first) return el("section", "pan up-next", el("h2", "", t("Up to date", "Al día")), el("p", "", t("Nothing pending. Come back tomorrow or look around the course.", "Nada pendiente. Vuelve mañana o date una vuelta por el curso.")), more);
-    const start = button("btn", () => StudyFlow.start(first), icon("play"), live ? t("Continue", "Seguir") : t("Start", "Empezar"));
-    start.id = "session-start";
-    // One card per step. They pass by with the finger and each one can be the first.
-    const cards = steps.map((x, i) => {
-      const b = i ? button("btn quiet", () => StudyFlow.start(x), t("Start here", "Empezar por aquí")) : start;
-      if (i) b.setAttribute("aria-label", t("Start here", "Empezar por aquí") + ": " + x.title);
-      return photo(el("li", "deck-card" + (i ? "" : " first"), el("div", "", el("span", "lead-note", [x.note, x.minutes ? x.minutes + " min" : ""].filter(Boolean).join(" · ")), el("h2", "", x.title), b)), x.photo || x.picture, { big: true });
+    const live = StudyFlow.live(), shown = steps.slice(0, 3);
+    if (!shown.length) return el("section", "hoy-seq hoy-empty up-next",
+      el("div", "hoy-seq-head", el("h2", "", t("Up to date", "Al día")), StudyFlow.pace(changed)),
+      el("p", "hoy-empty-text", t("Nothing pending today. Pick any topic or review what you like.", "Nada pendiente hoy. Abre cualquier tema o repasa lo que quieras.")), more);
+    const cards = shown.map((x, i) => {
+      const kind = String(x.key || "").split(":")[0], go = button("btn " + (i ? "quiet hoy-go-alt" : "hoy-go"), () => StudyFlow.start(x), i ? t("Start here", "Empezar por aquí") : live ? t("Continue", "Seguir") : t("Start", "Empezar"));
+      if (i) go.setAttribute("aria-label", t("Start here", "Empezar por aquí") + ": " + x.title); else go.id = "session-start";
+      const meta = [x.minutes ? time(x.minutes) : "", x.note || ""].filter(Boolean).join(" · ");
+      return el("article", "hoy-step" + (i ? "" : " is-first"),
+        el("div", "hoy-step-top", el("span", "hoy-num", String(i + 1).padStart(2, "0")),
+          el("span", "hoy-step-ic", icon(StudyIcons[x.icon] ? x.icon : StudyIcons[STEP_ICON[kind]] ? STEP_ICON[kind] : "play")), meta ? el("span", "hoy-step-meta", meta) : null),
+        el("h3", "hoy-step-title", x.title), el("div", "hoy-step-act", go));
     });
-    const deck = el("ol", "deck" + (rest.length ? "" : " only"), cards), at = el("span", "deck-dots", steps.map(() => el("i")));
-    at.setAttribute("aria-hidden", "true");
-    // The finger does it on a phone. A mouse needs something to press.
-    const turn = (n, name, cls) => { const b = button("deck-turn " + cls, () => deck.scrollBy({ left: n * cards[1].offsetWidth, behavior: StudyFlow.calm() ? "auto" : "smooth" }), icon("chevron")); b.setAttribute("aria-label", name); return b; };
-    const mark = () => { const n = deck.scrollLeft + deck.clientWidth >= deck.scrollWidth - 4 && deck.scrollLeft > 4 ? cards.length - 1 : Math.max(0, cards.findIndex(c => c.offsetLeft - deck.offsetLeft + c.offsetWidth / 2 > deck.scrollLeft)); [...at.children].forEach((x, i) => x.classList.toggle("on", i === n)); };
-    deck.onscroll = mark;
-    // On a wide screen everything may fit, and then there is nothing to turn.
-    new ResizeObserver(() => at.parentElement?.classList.toggle("hidden", deck.scrollWidth <= deck.clientWidth + 1)).observe(deck);
-    at.firstChild?.classList.add("on");
-    return el("section", "up-next", deck, rest.length ? el("div", "deck-at", turn(-1, t("Previous card", "Tarjeta anterior"), "prev"), at, turn(1, t("Next card", "Tarjeta siguiente"), "next")) : null, StudyFlow.pace(changed), more);
+    return el("section", "hoy-seq up-next",
+      el("div", "hoy-seq-head", el("h2", "", t("Today's session", "Sesión de hoy")), StudyFlow.pace(changed)),
+      el("div", "hoy-steps" + (cards.length === 1 ? " is-single" : cards.length === 2 ? " is-pair" : ""), cards), more);
   }
   // A line of a terminal. The keys that are hard to find on a phone are one tap away. Nothing runs here.
   const KEYS = ["-", "/", "|", "~", "*", "=", ">", "\"", "'", "$", "_", "\\"];
@@ -457,31 +911,79 @@ window.StudyAcademy = (() => {
   // rows: {title, value, go}. A bar per topic or objective.
   const progress = ({ title, note, rows: list, more }) => el("section", "pan", el("div", "hd", el("h2", "", title), note ? el("span", "muted small", note) : null),
     el("div", "obj", list.map(x => {
-      const b = button("", x.go, el("span", "", x.title), el("b", "", x.value + " %"), bar(x.value, x.value > 75 ? "good" : x.value > 40 ? "fair" : "low"));
+      const done = x.value >= 100, icName = done ? "check" : (window.StudyTopicIcon ? StudyTopicIcon(x.title, "chapters") : "chapters");
+      const b = button(done ? "obj-done" : "", x.go, icon(icName), el("span", "", x.title), el("b", "", x.value + " %"), bar(x.value, x.value > 75 ? "good" : x.value > 40 ? "fair" : "low"));
       return b;
     })), more);
   // rows: {title, note, value, picture, go, now}
   const topics = list => el("div", "tem", list.map(x => photo(button("te" + (x.value >= 100 ? " done" : "") + (x.now ? " now" : "") + (x.value || x.now ? "" : " idle"), x.go,
     el("span", "te-text", el("b", "", x.title), el("span", "", x.note), bar(x.value))), x.picture)));
-  // rows: {title, note, picture, go}
+  // rows: {title, note, picture, go, icon}
   const doors = list => el("div", "pra", list.map(x => {
-    const b = photo(button("pr", x.go, el("span", "", el("b", "", x.title), el("span", "", x.note))), x.picture);
+    const ic = x.icon && StudyIcons[x.icon] ? x.icon : StudyIcons[x.key] ? x.key : null;
+    const b = photo(button("pr", x.go, el("span", "pr-body", ic ? el("span", "pr-ic", icon(ic)) : null, el("b", "", x.title), el("span", "", x.note))), x.picture);
     if (x.key) b.dataset.door = x.key;
     return b;
   }));
   const section = (title, ...children) => el("section", "sec", el("h2", "", title), ...children);
 
-  // Language, theme and sign out, at the foot of the menu.
+  // Theme, language and the quiet actions, at the foot of the menu.
+  // Asked once per page. It only shows up when there is something to install.
+  let version;
+  function news(node, row) {
+    if (ctx.catalog().offline) return;
+    version ||= fetch("/api/update", { cache: "no-store" }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+    version.then(v => {
+      if (!v.latest || node.querySelector(".foot-news") || !node.firstChild) return;
+      const x = row("updates", "updates", t("Version ", "Versión ") + v.latest.version + t(" is ready", " disponible"));
+      x.classList.add("foot-news");
+      node.prepend(x);
+    });
+  }
+  // theme is the saved choice: "light", "dark" or "auto" (follow the system). "light" and "dark" stay as they were.
   function foot(node, { language, setLanguage, theme, setTheme, id = "study-language", extra }) {
-    const pick = el("select", ""), dark = button("", () => setTheme(theme === "dark" ? "light" : "dark"), theme === "dark" ? t("Light", "Claro") : t("Dark", "Oscuro")), out = button("", null, t("Sign out", "Salir"));
-    pick.id = id;
-    pick.setAttribute("aria-label", t("Language", "Idioma"));
-    for (const x of ["en", "es"]) pick.add(new Option(x.toUpperCase(), x));
-    pick.value = language;
-    pick.onchange = () => setLanguage(pick.value);
-    dark.id = "btn-theme";
-    dark.setAttribute("aria-label", t("Toggle theme", "Cambiar tema"));
-    out.onclick = async () => {
+    const focusId = document.activeElement?.id || "";
+    const choice = theme === "light" || theme === "dark" || theme === "auto" ? theme : "dark";
+    const radios = (groupId, label, current, options, onPick) => {
+      const kicker = el("div", "foot-kicker", label);
+      kicker.id = groupId + "-label";
+      const group = el("div", "choice");
+      group.id = groupId;
+      group.setAttribute("role", "radiogroup");
+      group.setAttribute("aria-labelledby", kicker.id);
+      const buttons = options.map(opt => {
+        const on = opt.value === current;
+        const b = button("choice-opt" + (on ? " on" : ""), () => { if (opt.value !== current) onPick(opt.value); }, ...(opt.icon ? [icon(opt.icon)] : []), ...opt.nodes);
+        b.id = groupId + "-" + opt.value;
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-checked", String(on));
+        b.tabIndex = on ? 0 : -1;
+        if (opt.tip) b.title = opt.tip;
+        return b;
+      });
+      group.addEventListener("keydown", e => {
+        const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+        if (!dir) return;
+        const i = buttons.indexOf(document.activeElement);
+        if (i < 0) return;
+        e.preventDefault();
+        const next = buttons[(i + dir + buttons.length) % buttons.length];
+        next.focus();
+        next.click();
+      });
+      group.append(...buttons);
+      return el("div", "foot-block", kicker, group);
+    };
+    const themePick = radios("btn-theme", t("Theme", "Tema"), choice, [
+      { value: "light", icon: "sun", nodes: [el("span", "choice-label", t("Light", "Claro"))], tip: t("Light", "Claro") },
+      { value: "dark", icon: "moon", nodes: [el("span", "choice-label", t("Dark", "Oscuro"))], tip: t("Dark", "Oscuro") },
+      { value: "auto", icon: "desktop", nodes: [el("span", "choice-label", "Auto")], tip: t("Automatic, follows the system", "Automático, según el sistema") },
+    ], setTheme);
+    const langPick = radios(id, t("Language", "Idioma"), language === "es" ? "es" : "en", [
+      { value: "es", nodes: [el("span", "choice-short", "ES")], tip: "Español" },
+      { value: "en", nodes: [el("span", "choice-short", "EN")], tip: "English" },
+    ], setLanguage);
+    const out = button("foot-row", async () => {
       try {
         await Promise.resolve(ctx.leave()).catch(() => {});
         const r = await fetch("/api/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
@@ -491,8 +993,21 @@ window.StudyAcademy = (() => {
         try { await StudyPWA.clear(); } catch {}
         location.replace("/login.html");
       } catch { alert(t("Could not sign out. Check your connection.", "No se pudo cerrar la sesión. Comprueba la conexión.")); }
-    };
-    node.replaceChildren(...[extra, el("div", "row", pick, dark, out), ctx.catalog().offline ? null : plain("credits-link", "/portable/index.html?view=backup", t("Private copy", "Copia privada")), plain("credits-link", "/portable/index.html?view=credits", t("Credits", "Créditos"))].filter(Boolean));
+    }, el("span", "nav-ic", icon("power")), el("span", "nav-label", t("Sign out", "Salir")));
+    out.id = "btn-signout";
+    // What is used now and then waits behind one button, above it.
+    const slot = el("div", "foot-install"), open = !!node.querySelector(".foot-more[open]");
+    slot.id = "foot-install";
+    const row = (view, name, text) => plain("foot-row", "/portable/index.html?view=" + view, el("span", "nav-ic", icon(name)), el("span", "nav-label", text));
+    const more = el("details", "foot-more", el("summary", "foot-row", el("span", "nav-ic", icon("settings")), el("span", "nav-label", t("More", "Más"))),
+      el("div", "foot-panel", ctx.catalog().offline ? null : [row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("credits", "reference", t("Credits", "Créditos"))], slot));
+    more.open = open;
+    more.querySelector("summary").dataset.tip = t("More", "Más");
+    more.addEventListener("keydown", e => { if (e.key === "Escape" && more.open) { e.stopPropagation(); more.open = false; more.firstChild.focus(); } });
+    more.addEventListener("focusout", e => { if (e.relatedTarget && !more.contains(e.relatedTarget)) more.open = false; });
+    node.replaceChildren(...[extra, el("div", "foot-line foot-picks", themePick, langPick), el("div", "foot-line", more, out)].filter(Boolean));
+    news(node, row);
+    if (focusId) node.querySelector("#" + (window.CSS && CSS.escape ? CSS.escape(focusId) : focusId))?.focus({ preventScroll: true });
   }
   // The cover of a course is kept on the server, the same for every device.
   function coverCard({ id, meta, title, saved }) {
@@ -593,7 +1108,7 @@ window.StudyAcademy = (() => {
     const s = style(c);
     // Repainting must not lose the keyboard focus.
     const at = document.activeElement?.id;
-    side.replaceChildren(make("course-now", "course-switch", monogram(c), el("span", "grow", el("span", "side-title", s.short), el("span", "side-sub", t("Switch course", "Cambiar de curso"))), icon("swap")));
+    side.replaceChildren(make("course-now", "course-switch", monogram(c), el("span", "grow", el("span", "side-title", named(c)), el("span", "side-sub", t("Switch course", "Cambiar de curso"))), icon("swap")));
     top.replaceChildren(make("round", "course-switch-top", icon("swap")));
     if (["course-switch", "course-switch-top"].includes(at)) document.getElementById(at).focus({ preventScroll: true });
   }
@@ -635,6 +1150,78 @@ window.StudyAcademy = (() => {
       strip.remove();  // No connection: better nothing than an old answer.
     } finally { watching = false; }
   }
-  return { ask, watch, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time,
-    ring, foot, iso, spread, icon, style, el, button, t, photo };
+  // The look of this device and the menu beside the page, the same for every course.
+  // The saved theme is "light", "dark" or "auto" (follow the system).
+  const themes = ["light", "dark", "auto"], keep = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+  const saved = key => { try { return localStorage.getItem(key); } catch { return null; } };
+  const theme = () => { const x = saved("study-theme") || document.documentElement.dataset.themeChoice; return themes.includes(x) ? x : "dark"; };
+  function paintTheme(choice = theme()) {
+    const root = document.documentElement;
+    root.dataset.themeChoice = choice;
+    return root.dataset.theme = choice === "auto" ? matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark" : choice;
+  }
+  function setTheme(choice) { keep("study-theme", choice); return paintTheme(choice); }
+  const wide = () => matchMedia("(min-width: 1100px)").matches, folded = () => document.documentElement.dataset.nav === "icons", at = id => document.getElementById(id);
+  function openMenu(open) {
+    document.body.classList.toggle("nav-open", open);
+    at("btn-menu").setAttribute("aria-expanded", String(open));
+  }
+  function fold(icons, store = true) {
+    document.documentElement.dataset.nav = icons ? "icons" : "wide";
+    if (store) keep("study-nav", icons ? "icons" : "wide");
+    const b = at("btn-side"), name = icons ? t("Show the names", "Mostrar los nombres") : t("Icons only", "Solo iconos");
+    b.setAttribute("aria-expanded", String(!icons));
+    b.setAttribute("aria-keyshortcuts", "Control+M");
+    b.setAttribute("aria-label", b.dataset.tip = name + " (Ctrl+M)");
+    b.replaceChildren(icon(icons ? "chevron" : "sidebar"), el("span", "side-collapse-label", name), el("kbd", "nav-key", "Ctrl+M"));
+  }
+  // Called with every change of language.
+  function sideNames() {
+    at("side").setAttribute("aria-label", t("Main menu", "Menú principal"));
+    at("btn-menu").setAttribute("aria-label", t("Open the menu", "Abrir el menú"));
+    at("btn-menu").replaceChildren(icon("menu"));
+    fold(folded(), false);
+  }
+  function sidebar(repaint) {
+    const side = at("side"), tip = el("div", "side-tip"), rowOf = x => x?.closest?.("button, a, summary, .ssh-dot"), hide = () => { tip.hidden = true; };
+    document.documentElement.dataset.nav = saved("study-nav") === "icons" ? "icons" : "wide";
+    tip.id = "side-tip";
+    tip.setAttribute("role", "tooltip");
+    tip.hidden = true;
+    document.body.append(tip);
+    const show = host => {
+      if (!host || !wide() || !folded()) return hide();
+      const text = (host.dataset.tip || host.querySelector(".nav-label, .nav-name, .choice-label, .side-title")?.textContent || host.getAttribute("aria-label") || host.title || "").replace(/\s+/g, " ").trim();
+      if (!text) return hide();
+      const r = host.getBoundingClientRect();
+      tip.textContent = text;
+      tip.hidden = false;
+      tip.style.left = Math.round(r.right + 10) + "px";
+      tip.style.top = Math.round(r.top + r.height / 2) + "px";
+    };
+    side.addEventListener("pointerover", e => show(rowOf(e.target)));
+    side.addEventListener("pointerout", e => { if (rowOf(e.target) !== rowOf(e.relatedTarget)) hide(); });
+    side.addEventListener("focusin", e => show(rowOf(e.target)));
+    side.addEventListener("focusout", hide);
+    at("btn-menu").onclick = () => openMenu(!document.body.classList.contains("nav-open"));
+    at("btn-side").onclick = () => fold(!folded());
+    at("scrim").onclick = () => openMenu(false);
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") openMenu(false);
+      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || e.target.isContentEditable;
+      if (!typing && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "m" && wide()) { e.preventDefault(); fold(!folded()); }
+    });
+    addEventListener("storage", e => {
+      if (e.key === "study-theme" && themes.includes(e.newValue)) { paintTheme(e.newValue); repaint(); }
+      if (e.key === "study-nav" && ["icons", "wide"].includes(e.newValue)) fold(e.newValue === "icons", false);
+    });
+    matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if (theme() === "auto") { paintTheme(); repaint(); } });
+    const scrolled = () => document.body.classList.toggle("scrolled", scrollY > 40);
+    addEventListener("scroll", scrolled, { passive: true });
+    scrolled();
+  }
+    return {
+      theme, setTheme, paintTheme, sidebar, sideNames, openMenu, ask, watch, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence,
+      ring, foot, iso, spread, icon, style, el, button, t, photo
+    };
 })();

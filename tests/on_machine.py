@@ -3,7 +3,7 @@
   python3 tests/on_machine.py docker compose exec -T -u study lab bash -s
   python3 tests/on_machine.py ssh study@192.0.2.10 bash -s
 
-It imports the Linux example, prepares every exercise the machine can do, checks that it is not
+It publishes the Linux example, or the ones named in COURSES, prepares every exercise the machine can do, checks that it is not
 solved yet, runs the published solution inside the machine and checks it again. It leaves the
 machine changed: use one that is only for practice. The app must be running with its own key.
 """
@@ -18,7 +18,7 @@ import urllib.request
 BASE = os.getenv("STUDY_URL","http://127.0.0.1:8010")
 KEY = os.getenv("STUDY_KEY") or subprocess.run(["docker","compose","exec","-T","study","cat","progress/.access-key"],capture_output=True,text=True,check=True).stdout.strip()
 SKIP = set(os.getenv("SKIP","").split())
-COURSE = "linux-check"
+COURSES = os.getenv("COURSES","linux-en").split()
 
 
 def call(path,body=None):
@@ -46,25 +46,21 @@ def wait(what,get,seconds=60):
         raise SystemExit("Timed out: "+what)
 
 
-def main():
-    name = os.getenv("MACHINE")
-    machine = wait("machine",lambda:next((m for m in call("/api/machines")["machines"] if m["seen"] and name in (None,m["name"])),None))
-    print("Machine:",machine["name"],machine["os"],*machine["caps"])
+def try_course(COURSE,machine):
     if not any(c["id"]==COURSE for c in call("/api/courses")["courses"]):
-        key = call("/api/import/draft",{"folder":"linux-en","id":COURSE,"title":"Linux check","lang":"en","background":True})["job"]["key"]
-        job = wait("import",lambda:(lambda j:j if j and j["state"]!="working" else None)(call("/api/import/job",{})["job"]))
-        assert (job["key"],job["state"])==(key,"done"),job
-        call("/api/import/publish",{"token":job["token"]})
+        call("/api/import/example",{"folder":COURSE})
     where = "/api/labs?course="+COURSE
     env = call(where,{"action":"configure","config":{"mode":"machine","machine":machine["id"],"caps":[]}})
     assert env["direct"] and env["machine"]["id"]==machine["id"],env
-    with open("examples/linux-en/course.json") as source:
+    with open(f"examples/{COURSE}/course.json") as source:
         rows = json.load(source)["labs"]
+    print("==",COURSE)
     done = bad = 0
     for lab in rows:
         state = env["labs"][lab["id"]]["state"]
-        if state!="ready" or lab["id"] in SKIP:
-            print("-",lab["id"],"skipped" if state=="ready" else state)
+        if state!="ready" or lab["id"] in SKIP or not lab.get("solution"):
+            print("-",lab["id"],"skipped" if lab["id"] in SKIP else "no solution" if state=="ready" else state)
+            bad += state!="ready" and bool(os.getenv("ALL"))  # with ALL, everything must be possible
             continue
         body = {"lab":lab["id"],"confirm":f"{COURSE}:{lab['id']}"}
         if lab.get("setup"):
@@ -75,10 +71,24 @@ def main():
         disk = "d=$(lsblk -dnpo NAME,TYPE | awk '$2==\"disk\"{print $1}' | while read -r x; do [ $(lsblk -no NAME $x | wc -l) = 1 ] && echo $x; done | head -1)\n" if "/dev/sdX" in lab["solution"] else ""
         inside(disk+lab["solution"].replace("/dev/sdX","$d")+"\n")
         after = wait("",lambda:(lambda r:r if r["result"]=="passed" else None)(call(where,dict(body,action="run"))),12) if before["result"]!="passed" else None
-        ok = before["result"]=="failed" and bool(after)
+        # What does not exist yet may not be answered at all: «incomplete». Solved before starting is the mistake.
+        ok = before["result"] in ("failed","incomplete") and bool(after)
         done += ok
         bad += not ok
-        print("+" if ok else "x",lab["id"],before["result"],"→",after and after["result"])
+        print("+" if ok else "x",lab["id"],before["result"],"→",after and after["result"],flush=True)
+        if not ok:
+            print("   ",json.dumps(call(where,dict(body,action="run")),ensure_ascii=False)[:900])
+    return done,bad
+
+
+def main():
+    name = os.getenv("MACHINE")
+    machine = wait("machine",lambda:next((m for m in call("/api/machines")["machines"] if m["seen"] and name in (None,m["name"])),None))
+    print("Machine:",machine["name"],machine["os"],*machine["caps"])
+    done = bad = 0
+    for course in COURSES:
+        good,wrong = try_course(course,machine)
+        done,bad = done+good,bad+wrong
     if os.getenv("RESET") and machine["reset"]:
         call("/api/machines",{"action":"reset","id":machine["id"],"confirm":machine["id"]})
         left = inside("ls /srv ~/study-lab; id marta 2>/dev/null; true").strip()

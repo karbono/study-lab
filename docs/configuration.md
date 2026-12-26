@@ -43,6 +43,7 @@ They are connected in **Practise → Machines**. What to know:
 - **Identity.** If a machine shows another identity, the app stops talking to it. If you made it again, connect it once more.
 - **What an exercise may do.** A course never brings commands: it chooses among fixed checks and preparations. A preparation only touches the exercise folder and what an earlier one made in `/srv`, `/opt`, `/var/www` or `/tmp`. Whatever you already had there stays as it is.
 - **From a terminal.** `./study --help` creates, connects and cleans them. [Guide](../vm/README.md#from-the-terminal).
+- **Equipment.** Firewalls, switches, routers, Windows and databases are connected on the same page, or with `./study device`. The password stays on this server. Use an account that can only read. `STUDY_ENABLE_CHECKS=0` also closes `/api/devices`.
 
 For Kubernetes, OpenShift and other lab profiles, see [labs](../providers/README.md).
 
@@ -92,7 +93,7 @@ The queue is the folder `.queue` of the progress volume, which belongs to user 1
 
 ## Backup
 
-The easy way is **Private copy**, at the foot of the academy: a private Git repository that updates itself. It leaves out the access key, the machines, the drafts and the original files.
+The easy way is **More → Private copy**, in the menu: a private Git repository that updates itself. It leaves out the access key, the machines, the drafts and the original files.
 
 Courses and progress live in two Docker volumes. To copy everything, access key and any lab SSH keys included, so keep the copy private:
 
@@ -106,10 +107,17 @@ docker compose cp study:/app/progress backup/
 
 ## Update
 
+When there is a new version, the menu says so. In **More → Updates** you read what it brings and install it with one button. Study Lab checks that it is signed, starts it apart to see that it works, keeps a copy of your progress and changes over. If it does not start, the one you had comes back by itself, and you can return to it from the same page at any time.
+
+Now and then a version needs new programs in the image. The page tells you, and then it is done by hand, in the folder of Study Lab:
+
 ```sh
 git pull
 docker compose up -d --build
 ```
+
+- `STUDY_UPDATES=0` in `.env` turns off the daily look and the button.
+- `STUDY_UPDATE_SOURCE` changes where versions come from: an HTTPS address or a folder of the container with `release.json`, `release.json.sig` and `study-lab.tar.gz`. They have to be signed with the same key.
 
 ## Change the access key
 
@@ -125,4 +133,4 @@ Every device has to sign in again.
 
 ## Without Docker
 
-On Linux with Python 3.13, and Poppler for PDF, `python3 core/server.py 8010` starts it. It is open to anybody on that computer unless you set `STUDY_API_TOKEN`. NumPy and Pillow are optional.
+On Linux with Python 3.13, and Poppler for PDF, `python3 core/start.py 8010` starts it. It is open to anybody on that computer unless you set `STUDY_API_TOKEN`. NumPy and Pillow are optional.

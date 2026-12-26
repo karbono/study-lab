@@ -20,6 +20,7 @@ for _path in (_AI, _AI.parent):
 
 import build  # noqa: E402
 import engine  # noqa: E402
+import paths  # noqa: E402
 import survey  # noqa: E402
 import synthesis  # noqa: E402
 
@@ -27,7 +28,8 @@ ID = build.ID
 LANG = build.LANG
 FOLDER = re.compile(r"[\w][\w .,()&+-]{0,127}")
 CTRL = re.compile(r"[\x00-\x1f\x7f]")
-BODY_KEYS = {"folder", "id", "title", "lang", "lab", "ai", "transcribe", "videos"}
+BODY_KEYS = {"folder", "id", "title", "lang", "lab", "ai", "transcribe", "videos", "objectives", "path",
+             "topic", "omit", "keep", "updating"}
 CHUNK_KEYS = ("id", "title", "text", "source", "seconds", "url")
 DATA = ("lessons", "cards", "objectives", "exercises", "chunks")
 MAX_TITLE = 160
@@ -65,12 +67,15 @@ def _id(value):
     return value
 
 
-def _meta(course_id, title, lang, lab):
-    return {"id": course_id, "title": title, "lang": lang, "examCode": "",
+def _meta(course_id, title, lang, lab, path_id=""):
+    meta = {"id": course_id, "title": title, "lang": lang, "examCode": "",
             "tracks": [course_id], "videoLabel": "", "labProvider": lab}
+    if path_id:
+        meta["path"] = path_id
+    return meta
 
 
-def draft(root: Path, body: dict) -> dict:
+def draft(root: Path, body: dict, known: str = "") -> dict:
     if not isinstance(body, dict) or set(body) - BODY_KEYS:
         raise ValueError("Invalid body")
     folder = body.get("folder")
@@ -92,12 +97,58 @@ def draft(root: Path, body: dict) -> dict:
         raise ValueError("Invalid flags")
     title = body.get("title")
     title = _text(title, "title") if title not in (None, "") else None
-    course = build.draft(path, lang, **flags)
+    raw_objectives = body.get("objectives")
+    objectives = None
+    if raw_objectives is not None:
+        if not isinstance(raw_objectives, list) or len(raw_objectives) > 40:
+            raise ValueError("Invalid objectives")
+        seen_obj = set()
+        objectives = []
+        for item in raw_objectives:
+            obj_text = _text(item, "objective", 200)
+            key = obj_text.casefold()
+            if key not in seen_obj:
+                seen_obj.add(key)
+                objectives.append(obj_text)
+        if not objectives:
+            raise ValueError("Invalid objectives")
+    path_id = body.get("path", "")
+    if path_id not in ("", None):
+        if not isinstance(path_id, str) or paths.get(path_id) is None:
+            raise ValueError("Invalid path")
+    else:
+        path_id = ""
+    topic = body.get("topic") or ""
+    if not isinstance(topic, str) or len(topic) > 200 or CTRL.search(topic):
+        raise ValueError("Invalid topic")
+    if topic and engine.SECRET.search(topic):
+        raise ValueError("Sensitive topic")
+    updating = body.get("updating", False)
+    if type(updating) is not bool:
+        raise ValueError("Invalid updating")
+
+    def names(key):
+        value = body.get(key) or []
+        if not isinstance(value, list) or len(value) > 400:
+            raise ValueError("Invalid " + key)
+        cleaned = []
+        for item in value:
+            if not isinstance(item, str):
+                raise ValueError("Invalid " + key)
+            cleaned.append(_text(item, key, 400))
+        return tuple(dict.fromkeys(cleaned))
+
+    # Without a topic, the title the learner typed may say what this is about. The folder name does not.
+    course = build.draft(path, lang, **flags, objectives=objectives, topic=topic.strip(), titled=title or "", known=known,
+                         omit=names("omit"), keep=names("keep"), updating=updating, path_id=path_id)
     course["title"] = title or _text(str(course.get("title") or folder)[:MAX_TITLE], "title")
     course["lab"] = lab
-    pack = dict(course, id=course_id, meta=_meta(course_id, course["title"], course["lang"], lab))
+    if path_id:
+        course["path"] = path_id
+    pack = dict(course, id=course_id, meta=_meta(course_id, course["title"], course["lang"], lab, path_id))
     clean = _clean_pack(pack)
     # Only for the report. Publishing cleans the pack again and leaves it out.
+    clean["owners"] = course["owners"]
     clean["inventory"] = survey.inventory(path, course["skipped"], course["chunks"])
     return clean
 
@@ -115,8 +166,13 @@ def _clean_pack(pack):
     meta = pack.get("meta")
     if not isinstance(meta, dict) or meta.get("id") != course_id:
         raise ValueError("Invalid meta")
+    scope = None
+    if pack.get("scope") is not None:
+        scope = synthesis.clean_scope(pack["scope"])
     chunks = pack.get("chunks")
-    if not isinstance(chunks, list) or not chunks:
+    # An empty draft is only honest when every source was left out on purpose.
+    excluded = bool(scope and scope.get("items") and not any(item.get("included") for item in scope["items"]))
+    if not isinstance(chunks, list) or (not chunks and not excluded):
         raise ValueError("Invalid or empty draft")
     clean_chunks = []
     for c in chunks:
@@ -146,6 +202,12 @@ def _clean_pack(pack):
     warnings = pack.get("warnings", [])
     if not isinstance(warnings, list) or not all(isinstance(x, str) for x in warnings):
         raise ValueError("Invalid warnings")
+    path_id = pack.get("path") or meta.get("path") or ""
+    if path_id not in ("", None):
+        if not isinstance(path_id, str) or paths.get(path_id) is None:
+            raise ValueError("Invalid path")
+    else:
+        path_id = ""
     clean = {
         "id": course_id, "title": title, "lang": lang, "lab": lab, "status": "draft",
         "chunks": clean_chunks,
@@ -155,8 +217,12 @@ def _clean_pack(pack):
         "exercises": [{k: x[k] for k in ("title", "task", "answer", "kind") if isinstance(x.get(k), str)}
                       for x in exercises],
         "warnings": list(warnings),
-        "meta": _meta(course_id, title, lang, lab),
+        "meta": _meta(course_id, title, lang, lab, path_id),
     }
+    if path_id:
+        clean["path"] = path_id
+    if scope is not None:
+        clean["scope"] = scope
     if pack.get("synthesis") is not None:
         clean["synthesis"] = synthesis.validate(pack["synthesis"], {c["id"]: c["text"] for c in clean_chunks})
 

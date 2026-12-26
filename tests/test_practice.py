@@ -39,6 +39,12 @@ class Practice(unittest.TestCase):
     def find(self,*rows,extra=(),lang="es"):
         return practice.find(*self.chapters(*rows,extra=extra),lang)
 
+    def test_a_comment_is_not_an_order(self):
+        for line in ("server: # the server", "reboot # restarts it", "ptr->next = NULL"):
+            with self.subTest(line=line):
+                self.assertIsNone(practice._PROMPT.match(line))
+        self.assertTrue(practice._PROMPT.match("FGT (root) # get system status"))
+
     def test_the_label_keeps_the_title_it_belongs_to(self):
         titles = [t for t,_ in webpage.sections("",PAGE)]
         name = "3.1 Averiguar de qué paquete viene un fichero"
@@ -148,6 +154,29 @@ class Practice(unittest.TestCase):
         self.assertNotIn("practice",[g["kind"] for g in unit["gaps"]])
         other = next(u for u in units if u["title"]=="Enlaces con ln")
         self.assertIn("practice",[g["kind"] for g in other["gaps"]])
+
+    def test_equipment_and_databases_are_commands(self):
+        samples = (
+            ("Muestra los vecinos OSPF del router de borde.", "R1#show ip ospf neighbor", "show ip ospf neighbor"),
+            ("Muestra el resumen de las VLAN del switch.", "SW1(config)#show vlan brief", "show vlan brief"),
+            ("Muestra el estado del firewall de la sede.", "FGT #get system status", "get system status"),
+            ("Muestra los recursos del router de la sede.", "[admin@MikroTik] > /system resource print", "/system resource print"),
+            ("Cuenta las rutas guardadas en la tabla de prácticas.", "mysql> select count(*) from study_lab.rutas", "select count(*) from study_lab.rutas"),
+            ("Muestra la versión del servidor de bases de datos.", "postgres=# select version()", "select version()"),
+            ("Muestra el nombre del sistema operativo de Windows.", r"PS C:\> Get-ComputerInfo OsName", "Get-ComputerInfo OsName"),
+        )
+        for says, line, command in samples:
+            with self.subTest(line):
+                self.assertEqual(practice.pairs(says+"\n\n"+fence(line)), [(says.rstrip("."), command, False)])
+        self.assertEqual(practice.commands("Please type show vlan brief\n\n"+fence("Please type show vlan brief")), ())
+
+class Prompts(unittest.TestCase):
+    def test_a_redirection_or_a_variable_is_not_a_prompt(self):
+        typed = lambda line: next(filter(None,practice._PROMPT.match(line).groups()),"") if practice._PROMPT.match(line) else ""
+        for line in ("cat > notas.txt","echo $name","ls -la > out.txt"):
+            self.assertEqual(typed(line),"",line)
+        for line,command in (("R1>show version","show version"),("FGT # get system status","get system status"),("$ ls","ls"),("mysql> SELECT 1;","SELECT 1;")):
+            self.assertEqual(typed(line),command,line)
 
 
 if __name__=="__main__":

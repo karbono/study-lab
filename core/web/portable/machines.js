@@ -3,7 +3,7 @@
 window.StudyMachines = (ctx, hub) => {
   const { el, btn, box, row, p, info, detail, select, input, t, copyBox } = ctx;
   const { pill, CAPS, many } = hub;
-  const ui = { list: null, key: "", command: "", bundled: false, add: "", form: {}, found: null, busy: "", note: "", bad: false, pve: null, plan: [], cat: null, open: new Set() };
+  const ui = { list: null, key: "", command: "", bundled: false, add: "", form: {}, found: null, busy: "", note: "", bad: false, pve: null, plan: [], cat: null, open: new Set(), devices: [], gearCat: null, gearOff: false, gear: "", eq: {} };
 
   // The included machine arrives with an English name.
   const named = m => m.source === "lab" && m.name === "Practice machine" ? t("Practice machine", "Máquina de prácticas") : m.name;
@@ -31,6 +31,12 @@ window.StudyMachines = (ctx, hub) => {
     silent: () => t("The machine did not give an address in time. Check that your network has DHCP.", "La máquina no ha dado una dirección a tiempo. Comprueba que tu red tiene DHCP."),
     tools: () => t("The machine could not install its tools. Check that it reaches the internet, delete it and create it again.", "La máquina no ha podido instalar sus herramientas. Comprueba que sale a internet, bórrala y créala otra vez."),
     busy: () => t("It is busy with something else. Try again in a moment.", "Está ocupada con otra cosa. Inténtalo dentro de un momento."),
+    retype: () => t("The saved password was for another identity or another user of this equipment. If you know why it changed, type it again.", "La contraseña guardada era para otra identidad u otro usuario de este equipo. Si sabes por qué ha cambiado, vuelve a escribirla."),
+    store: () => t("The list of equipment on this server cannot be read, or written, so nothing was changed. Check the disk, or restore a copy.", "No se puede leer o guardar la lista de equipos de este servidor, así que no se ha cambiado nada. Revisa el disco o recupera una copia."),
+    plain: () => t("That server does not encrypt the connection, and it is outside your network. The password was not sent. Use a VPN, or turn TLS on there.", "Ese servidor no cifra la conexión y está fuera de tu red. No se ha enviado la contraseña. Usa una VPN o activa TLS en él."),
+    driver: () => t("The connector is missing on this server.", "Falta el conector en este servidor."),
+    platform: () => t("That platform is not in the list.", "Esa plataforma no está en la lista."),
+    query: () => t("That order is not allowed.", "Esa orden no está permitida."),
   };
   const why = e => (WHY[e.message.replace(/^machine-/, "")] || (() => t("It did not work: ", "No ha funcionado: ") + e.message))();
   async function api(body, path = "/api/machines") {
@@ -40,8 +46,11 @@ window.StudyMachines = (ctx, hub) => {
     return j;
   }
   async function load() {
+    const gear = api(null, "/api/devices").then(g => g, e => ({ error: e.message }));
     const j = await api();
-    Object.assign(ui, { list: j.machines, key: j.key, command: j.command, bundled: j.bundled, plan: j.plan || [], cat: j.catalogue, pve: j.proxmox ? { ...j.proxmox, isos: ui.pve?.isos } : null });
+    const g = await gear;
+    Object.assign(ui, { list: j.machines, key: j.key, command: j.command, bundled: j.bundled, plan: j.plan || [], cat: j.catalogue, pve: j.proxmox ? { ...j.proxmox, isos: ui.pve?.isos } : null,
+      devices: g.devices || [], gearCat: g.catalogue || null, gearOff: /^(?:machine-)?off$/.test(g.error || "") });
   }
   const here = () => ctx.page() === "target";
   const paint = () => { if (here()) ctx.refresh(); };
@@ -259,7 +268,7 @@ window.StudyMachines = (ctx, hub) => {
     const use = () => act("use:" + m.id, t("Saving…", "Guardando…"), async () => { await hub.api({ action: "configure", config: { mode: "machine", machine: m.id, caps: [] } }); });
     const card = box(el("div", "row", el("h3", "grow", named(m)), pill(vm?.state === "stopped" ? t("Switched off", "Apagada") : m.seen ? used ? t("In use", "En uso") : t("Connected", "Conectada") : t("Not connected", "Sin conectar"), m.seen && vm?.state !== "stopped" ? "ok" : "warn")),
       info([m.os, m.user + "@" + m.host + (m.port === 22 ? "" : ":" + m.port)].filter(Boolean).join(" · ")),
-      m.caps.length ? el("div", "chip-row", m.caps.map(c => pill(CAPS[c]()))) : null,
+      shownCaps(m.caps),
       installed(m),
       m.seen && !m.caps.includes("root") ? info(t("Without administrator rights: exercises about users, services or disks stay on paper.", "Sin permisos de administrador: los ejercicios de usuarios, servicios o discos se quedan en papel.")) : null,
       row(m.seen && !used && on ? btn(t("Use it in this course", "Usarla en este curso"), use, true, { disabled: off }) : null,
@@ -355,6 +364,129 @@ window.StudyMachines = (ctx, hub) => {
         row(btn(t("Connect as ", "Conectar como ") + user(), () => f.password ? connect(f.password) : document.getElementById("machine-password").focus(), false, { id: "machine-password-connect", disabled: !!ui.busy }))),
       status(true));
   }
+  const GEAR_GROUP = {
+    firewall: () => t("Firewalls", "Firewalls"), network: () => t("Switches and routers", "Switches y routers"),
+    database: () => t("Databases", "Bases de datos"), system: () => t("Systems", "Sistemas"), cloud: () => t("Cloud", "Nube"),
+  };
+  const gearName = p => p.name || t("Other network gear", "Otro equipo de red");
+  function equipment() {
+    if (ui.gearOff) return box(el("h2", "", t("Equipment", "Equipos")), info(WHY.off()));
+    if (!ui.gearCat) return null;
+    const env = hub.env();
+    const groups = ui.gearCat.groups.map(g => [g, ui.gearCat.platforms.filter(p => p.group === g && p.reach !== "tool")]).filter(([, rows]) => rows.length);
+    const tiles = el("div", "tiles ways", groups.map(([g, rows]) => {
+      const b = el("button", "tile compact" + (ui.gear === g ? " chosen" : ""), el("span", "tile-title", (GEAR_GROUP[g] || (() => g))()), el("span", "tile-text", rows.map(gearName).slice(0, 3).join(", ")));
+      b.type = "button";
+      b.dataset.gear = g;
+      b.onclick = () => { ui.gear = ui.gear === g ? "" : g; ui.eq = {}; ui.eqFound = null; ui.eqPaste = ""; ui.eqAsked = false; paint(); };
+      return b;
+    }));
+    const cards = (ui.devices || []).map(deviceCard);
+    const form = ui.gear && groups.some(([g]) => g === ui.gear) ? gearForm(groups.find(([g]) => g === ui.gear)[1]) : null;
+    return el("section", "gear-desk",
+      el("div", "gear-head", el("h2", "", t("Equipment", "Equipos")), info(t("The password is stored only on this server. Use a read-only account.", "La contraseña se guarda solo en este servidor. Usa una cuenta de solo lectura."))),
+      el("div", "gear-split",
+        el("div", "gear-list", lostBox(), cards.length ? cards : box(info(t("None yet.", "Todavía no hay ninguno.")))),
+        el("div", "gear-detail", tiles, form || info(t("Choose a kind to connect one.", "Elige un tipo para conectar uno.")))));
+  }
+  // The course chose a device that is no longer here. Nothing else takes its place until somebody says so.
+  function lostBox() {
+    const env = hub.env(), lost = env?.lost || [];
+    if (!lost.length) return null;
+    const names = lost.map(k => { const p = ui.gearCat.platforms.find(x => x.id === k); return p ? gearName(p) : k; }).join(", ");
+    return box(el("h3", "", t("The equipment of this course is missing", "Falta el equipo de este curso")),
+      info(t("You chose one for ", "Elegiste uno para ") + names + t(" and it is no longer connected. Its exercises wait until you choose another one below.", " y ya no está conectado. Sus ejercicios esperan hasta que elijas otro aquí abajo.")),
+      row(btn(t("Use whatever there is", "Usar lo que haya"), () => act("gear-lost", t("Saving…", "Guardando…"), async () => {
+        const { configured, ...config } = hub.env().config;
+        await hub.api({ action: "configure", config: { ...config, caps: config.mode === "machine" ? [] : config.caps } });
+      }), false, { disabled: !!ui.busy })));
+  }
+  function deviceCard(d) {
+    const spec = ui.gearCat.platforms.find(p => p.id === d.platform) || { name: d.platform };
+    const env = hub.env(), used = env?.config?.devices?.[d.platform] === d.id, mine = ui.busy.endsWith(":" + d.id), off = !!ui.busy;
+    const use = () => act("gear-use:" + d.id, t("Saving…", "Guardando…"), async () => {
+      const current = hub.env();
+      const { configured, ...config } = current.config;
+      config.devices = { ...(config.devices || {}), [d.platform]: d.id };
+      await hub.api({ action: "configure", config });
+    });
+    return box(el("div", "row", el("h3", "grow", d.name), pill(used ? t("In use", "En uso") : d.seen ? t("Connected", "Conectado") : t("Not connected", "Sin conectar"), d.seen ? "ok" : "warn")),
+      info([gearName(spec), (d.user ? d.user + "@" : "") + d.host + ":" + d.port, d.os].filter(Boolean).join(" · ")),
+      d.fingerprint ? info(t("Identity: ", "Identidad: ") + d.fingerprint) : null,
+      row(!used && d.seen ? btn(t("Use it in this course", "Usarlo en este curso"), use, true, { disabled: off }) : null,
+        btn(t("Test", "Probar"), () => act("gear-test:" + d.id, t("Connecting…", "Conectando…"), async () => { await api({ action: "test", id: d.id }, "/api/devices"); return t("It works.", "Funciona."); }), !d.seen, { disabled: off }),
+        btn(t("Remove from the list", "Quitar de la lista"), () => {
+          if (confirm(t("Study Lab will forget this equipment. The equipment itself is not changed.", "Study Lab olvidará este equipo. El equipo no se modifica.")))
+            act("gear-remove:" + d.id, "", () => api({ action: "remove", id: d.id }, "/api/devices"));
+        }, false, { disabled: off })),
+      status(mine));
+  }
+  function gearForm(rows) {
+    const again = k => {
+      const at = document.getElementById("gear-" + k)?.selectionStart;
+      paint();
+      const x = document.getElementById("gear-" + k);
+      if (x) { x.focus(); x.setSelectionRange(at, at); }
+    };
+    const f = ui.eq, spec = rows.find(p => p.id === f.platform) || rows[0];
+    if (!f.platform) f.platform = spec.id;
+    const chosen = rows.find(p => p.id === f.platform) || spec;
+    const field = (k, label, holder, type = "text") => {
+      const x = input(holder, f[k] || "", false, { id: "gear-" + k, type });
+      x.autocomplete = "off";
+      x.setAttribute("aria-label", label);
+      x.oninput = () => { f[k] = x.value;
+        // The identity and the orders on the page are of the address before.
+        if (k === "host" || k === "port") { const shown = ui.eqFound || ui.eqPaste || ui.eqAsked; ui.eqFound = null; ui.eqPaste = ""; ui.eqAsked = false; if (shown) again(k); }
+        // What was shown to paste creates the account of before: it is asked for again.
+        if (k === "user" && (ui.eqPaste || ui.eqAsked)) { ui.eqPaste = ""; ui.eqAsked = false; if (chosen.reach === "ssh") ui.eqFound = null; again(k); } };
+      const l = el("label", "", label);
+      l.htmlFor = x.id;
+      return el("div", "create-field", l, x);
+    };
+    const picked = select(t("Platform", "Plataforma"), rows.map(p => [p.id, gearName(p)]), chosen.id, value => { ui.eq = { platform: value }; ui.eqFound = null; ui.eqPaste = ""; ui.eqAsked = false; paint(); }, { id: "gear-platform" });
+    const wantsContext = chosen.note === "vdom" || chosen.group === "database";
+    const ssh = chosen.reach === "ssh";
+    const where = () => ({ host: (f.host || "").trim(), port: +(f.port || chosen.port || 22) });
+    const connect = () => act("gear-add", t("Connecting…", "Conectando…"), async () => {
+      const body = { action: "add", platform: chosen.id, name: (f.name || "").trim(), ...where(), user: (f.user || chosen.user || "").trim(), context: (f.context || "").trim(), password: f.password || "", old: !!f.old, ...(ssh && ui.eqFound ? { hostkey: ui.eqFound.hostkey } : {}) };
+      f.password = "";
+      const { device } = await api(body, "/api/devices");
+      Object.assign(ui, { gear: "", eq: {}, eqFound: null, eqPaste: "" });
+      return device.name + " · " + t("Connected.", "Conectado.");
+    });
+    // An answer about another address or another system must never be taken for this one.
+    const key = () => JSON.stringify([where(), !!f.old, (f.user || "").trim()]);
+    const same = asked => { if (ui.eq !== f || key() !== asked) throw Error(t("the data changed meanwhile. Look for it again.", "los datos han cambiado mientras tanto. Búscalo otra vez.")); };
+    const ask = async () => {
+      const asked = key();
+      if (ssh && !ui.eqFound) { const found = await api({ action: "scan", ...where(), old: !!f.old }, "/api/devices"); same(asked); ui.eqFound = found; }
+      if (!ui.eqAsked) { const made = await api({ action: "recipe", platform: chosen.id, user: (f.user || "").trim() }, "/api/devices"); same(asked); ui.eqPaste = made.paste || ""; ui.eqAsked = true; if (!f.user) f.user = made.user || ""; }
+    };
+    const body = [el("h3", "", gearName(chosen)), el("div", "create-grid", picked, field("host", t("Address", "Dirección"), "192.0.2.10"), field("port", t("Port", "Puerto"), String(chosen.port || "")), field("user", t("User", "Usuario"), chosen.user || ""), field("name", t("Name for you", "Nombre para ti"), ""), wantsContext ? field("context", chosen.group === "database" ? t("Database", "Base de datos") : t("VDOM", "VDOM"), "") : null),
+      info(t("The password is stored only on this server. Use a read-only account.", "La contraseña se guarda solo en este servidor. Usa una cuenta de solo lectura.")),
+      field("password", t("Password", "Contraseña"), "", "password")];
+    if (chosen.note === "rights") body.push(info(t(
+      "The account below has no administrator rights, so Windows may refuse some orders. If an exercise needs one of them, that check stays unverified.",
+      "La cuenta de abajo no tiene permisos de administrador, así que Windows puede rechazar algunas órdenes. Si un ejercicio necesita una de ellas, esa comprobación queda sin verificar.")));
+    if (chosen.note === "shell") body.push(info(t(
+      "Use an existing SSH account with shell access and no administrator rights. Root can change the firewall. Some checks need extra permissions.",
+      "Usa una cuenta SSH existente con acceso a la shell y sin permisos de administrador. Root puede modificar el firewall. Algunas comprobaciones requieren permisos adicionales.")));
+    if (ssh) {
+      const old = el("input", "");
+      old.type = "checkbox"; old.id = "gear-old"; old.checked = !!f.old;
+      old.onchange = () => { f.old = old.checked; ui.eqFound = null; paint(); };
+      const label = el("label", "", old, " " + t("Old SSH algorithms", "Algoritmos SSH antiguos"));
+      label.htmlFor = old.id;
+      body.push(label, row(btn(t("Find it", "Buscarlo"), () => act("gear-scan", t("Looking…", "Buscando…"), async () => { await ask(); return ui.eqFound.fingerprint; }), !ui.eqFound, { id: "gear-scan", disabled: !!ui.busy })));
+      if (ui.eqFound) body.push(el("code", "wide-code", ui.eqFound.fingerprint));
+    }
+    if (ui.eqPaste) body.push(copyBox(ui.eqPaste));
+    if (ui.eqPaste && chosen.full) body.push(p(t("This account could also change the equipment, because this system does not show its configuration to a lesser one. Study Lab only sends orders that look. Use practice equipment, and delete the account when you finish.", "Esta cuenta también podría cambiar cosas en el equipo, porque este sistema no enseña su configuración a una con menos permisos. Study Lab solo manda órdenes de consulta. Usa un equipo de prácticas y borra la cuenta cuando termines."), "small"));
+    else if (!ssh && !ui.eqAsked) body.push(row(btn(t("Show what to paste", "Ver qué pegar"), () => act("gear-recipe", "", async () => { await ask(); return ""; }), false, { id: "gear-recipe", disabled: !!ui.busy })));
+    body.push(row(btn(t("Connect", "Conectar"), () => { if (ssh && !ui.eqFound) return document.getElementById("gear-scan")?.click(); connect(); }, true, { id: "gear-connect", disabled: !!ui.busy || (ssh && !ui.eqFound) })), status(ui.busy.startsWith("gear")));
+    return box(...body);
+  }
   function targetView() {
     const env = hub.env();
     if (!ui.list || !env) {
@@ -368,7 +500,9 @@ window.StudyMachines = (ctx, hub) => {
       el("p", "lead", env.machine ? t("You practise on ", "Practicas en ") + named(env.machine) : t("You practise on paper", "Practicas en papel")),
       info(tally.ready + t(" of ", " de ") + many(all.length, "exercise ready here|exercises ready here", "ejercicio listo aquí|ejercicios listos aquí") + (tally.variant ? " · " + tally.variant + t(" on paper", " en papel") : "")),
       info(env.machine ? t("The app prepares each exercise there and checks the result by itself.", "La app prepara ahí cada ejercicio y comprueba el resultado sola.") : t("Connect a machine and the app will prepare and check the exercises by itself.", "Conecta una máquina y la app preparará y comprobará los ejercicios sola.")))));
-    ctx.view.append(...ui.list.map(machineCard), ...(ui.pve?.vms || []).filter(v => !ui.list.some(m => m.vm === v.id)).map(vmCard), addPanel());
+    const machines = [...ui.list.map(machineCard), ...(ui.pve?.vms || []).filter(v => !ui.list.some(m => m.vm === v.id)).map(vmCard)];
+    if (machines.length) ctx.view.append(el("div", "machine-board", machines));
+    ctx.view.append(...[addPanel(), equipment()].filter(Boolean));
     watchJob();
     const paper = env.config.mode === "theory";
     const other = detail(t("Other ways", "Otras formas"), env.machine ? row(btn(t("Practise on paper in this course", "Practicar en papel en este curso"), () => act("paper", "", () => hub.api({ action: "configure", config: { mode: "theory", caps: [] } })))) : null,
@@ -386,27 +520,37 @@ window.StudyMachines = (ctx, hub) => {
     owner: x => t("Owner of ", "Dueño de ") + x.path + ": " + x.owner, user: x => (x.state === "present" ? t("Create user ", "Crear usuario ") : t("Delete practice user ", "Borrar usuario de prácticas ")) + x.name,
     group: x => t("Create group ", "Crear grupo ") + x.name, package: x => t("Install ", "Instalar ") + x.name,
     service: x => ({ started: t("Start ", "Arrancar "), stopped: t("Stop ", "Parar "), enabled: t("Enable ", "Activar "), disabled: t("Disable ", "Desactivar ") })[x.state] + x.name,
+    table: x => t("Table ", "Tabla ") + x.name + " · " + x.on,
   };
   const steps = l => (l.setup || []).map(x => STEP[x.type](x));
   async function prepare(l) {
     const r = await hub.api({ action: "prepare", lab: l.id, confirm: ctx.id() + ":" + l.id });
-    if (r.taken) throw Error(t("there was already something of yours in ", "ya había algo tuyo en ") + r.step.path + t(". Study Lab does not touch what it did not make. Move it or use another machine.", ". Study Lab no toca lo que no ha creado. Muévelo o usa otra máquina."));
+    if (r.taken && r.step.type === "user") throw Error(t("the account ", "la cuenta ") + r.step.name + t(" already exists and Study Lab did not make it. If it is from an earlier try, delete it yourself and prepare again: sudo userdel -r ", " ya existe y no la ha creado Study Lab. Si es de un intento anterior, bórrala tú y vuelve a preparar: sudo userdel -r ") + r.step.name);
+    if (r.taken) throw Error(t("there was already something of yours: ", "ya había algo tuyo: ") + (r.step.path || r.step.name) + t(". Study Lab does not touch what it did not make. Move it or use another machine.", ". Study Lab no toca lo que no ha creado. Muévelo o usa otra máquina."));
+    if (r.unverified) throw Error(t("the equipment did not answer. It was not marked wrong.", "el equipo no ha respondido. No se ha marcado como mal."));
     if (!r.ok) throw Error(t("this step failed: ", "ha fallado este paso: ") + (r.step ? STEP[r.step.type](r.step) : "?"));
   }
+  const gearSetup = l => {
+    const env = hub.env();
+    return (l.setup || []).some(s => s.type === "table" && (env?.devices?.[s.on] || (env?.config?.caps || []).includes(s.on)));
+  };
   function prepareBox(l) {
     const env = hub.env(), note = el("p", "machine-note", "");
     note.setAttribute("role", "status");
-    if (!env?.machine || !l.setup?.length) return null;
-    const b = btn(t("Prepare it on ", "Prepararlo en ") + named(env.machine), async () => {
-      if (!confirm(t("This is what will change on ", "Esto es lo que cambiará en ") + named(env.machine) + ":\n\n" + steps(l).join("\n"))) return;
+    if ((!env?.machine && !gearSetup(l)) || !l.setup?.length) return null;
+    // A table goes to its database; everything else, to the machine.
+    const target = s => s.type === "table" && env.devices?.[s.on]?.name || (env.machine ? named(env.machine) : t("the equipment", "el equipo"));
+    const targets = [...new Set(l.setup.map(target))], where = targets.join(t(" and ", " y ")), onMachine = env.machine && targets.includes(named(env.machine));
+    const b = btn(t("Prepare it on ", "Prepararlo en ") + where, async () => {
+      if (!confirm(t("This is what will change on ", "Esto es lo que cambiará en ") + where + ":\n\n" + steps(l).join("\n"))) return;
       b.disabled = true;
       note.className = "machine-note working";
       note.textContent = t("Preparing…", "Preparando…");
-      try { await prepare(l); note.className = "machine-note"; note.textContent = t("Ready. Enter the machine and solve it.", "Listo. Entra en la máquina y resuélvelo."); }
+      try { await prepare(l); note.className = "machine-note"; note.textContent = onMachine ? t("Ready. Enter the machine and solve it.", "Listo. Entra en la máquina y resuélvelo.") : t("Ready. You can solve it now.", "Listo. Ya puedes resolverlo."); }
       catch (e) { note.className = "machine-note bad"; note.textContent = why(e); }
       b.disabled = false;
     }, false, { id: "prepare-" + l.id });
-    return el("div", "stack", row(b), note, detail(t("What it does and how to enter", "Qué hace y cómo entrar"), el("ul", "", steps(l).map(x => el("li", "", x))), copyBox(enter(env.machine))));
+    return el("div", "stack", row(b), note, detail(t("What it does and how to enter", "Qué hace y cómo entrar"), el("ul", "", steps(l).map(x => el("li", "", x))), onMachine ? copyBox(enter(env.machine)) : null));
   }
 
   // ---- hands-on exam ----
@@ -482,5 +626,40 @@ window.StudyMachines = (ctx, hub) => {
     return el("div", "stack", el("div", "clock", info(t("Time left", "Tiempo restante")), clock), same ? detail(t("How to enter ", "Cómo entrar en ") + now.machine, copyBox(enter(env.machine))) : el("p", "machine-note bad", t("This exam was prepared on ", "Este examen se preparó en ") + now.machine + t(". Choose that machine again in Machines to correct it.", ". Vuelve a elegir esa máquina en Máquinas para corregirlo.")),
       items.map((l, i) => box(el("h3", "", i + 1 + ". " + l.title), hub.rich(l.statement), l.tasks.length ? el("ol", "tasks", l.tasks.map(x => el("li", "", x))) : null)), row(finish, btn(t("Abandon", "Abandonar"), () => { if (confirm(t("Leave without a mark?", "¿Dejarlo sin nota?"))) close(); })), note);
   }
-  return { targetView, prepareBox, handsOn, named };
+  function shownCaps(list) {
+    // Only what a machine can bring. Which ones, each machine says for itself.
+    const known = hub.env()?.machineCaps, keep = known && new Set(known);
+    const rows = (keep ? list.filter(c => keep.has(c)) : list).filter(c => CAPS[c]);
+    return rows.length ? el("div", "chip-row", rows.map(c => pill(CAPS[c]()))) : null;
+  }
+  async function installOne(id, softwareId, alive) {
+    await api({ action: "install", id, software: [softwareId], packages: "", image: "", port: 0, own: "" }, "/api/proxmox");
+    for (let i = 0; i < 200; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      if (alive && !alive()) return;
+      const j = await api();
+      const job = j.proxmox?.job;
+      if (!job || job.state !== "running") {
+        if (job?.state === "failed") throw Error(job.error || "install");
+        await hub.load().catch(() => {});
+        return;
+      }
+    }
+    await hub.load().catch(() => {});
+    throw Error(t("It is still installing. Look at it in Machines in a while.", "Todavía se está instalando. Míralo en Máquinas dentro de un rato."));
+  }
+  function openAdd() {
+    ui.add = "lab";
+    ui.other = true;
+    if (ctx.page() !== "target") ctx.show("target");
+    else paint();
+  }
+  async function connectGear(platform) {
+    if (!ui.gearCat) await load().catch(() => {});
+    const spec = (ui.gearCat?.platforms || []).find(p => p.id === platform);
+    Object.assign(ui, { gear: spec?.group || ui.gear, eq: { platform }, eqFound: null, eqPaste: "", eqAsked: false, other: true });
+    if (ctx.page() !== "target") ctx.show("target");
+    else paint();
+  }
+  return { targetView, prepareBox, handsOn, named, installOne, openAdd, connectGear };
 };

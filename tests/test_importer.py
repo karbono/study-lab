@@ -145,6 +145,68 @@ class MobileLibrary(unittest.TestCase):
             data=base64.b64encode(stream.getvalue()).decode())]))
         self.assertIn("cloud resource",pack["chunks"][0]["text"])
 
+    def test_awkward_names_and_office_files_do_not_drop_the_rest(self):
+        """A quote, an emoji or a Word file must not throw away the notes next to it."""
+        import base64
+        import library
+        bread = "# Masa madre\n\nLa masa madre es un fermento de harina y agua que se refresca cada día.\n"
+        oven = "# Horno\n\nEl pan se hornea cuando el horno ya está caliente y la hogaza ha doblado su volumen.\n"
+        encode = lambda raw: base64.b64encode(raw if isinstance(raw, bytes) else raw.encode()).decode()
+        files = [
+            dict(name="notas con ñ.md", data=encode(bread)),
+            dict(name="mis notas.md", data=encode(bread)),
+            dict(name='receta "pan".md', data=encode(oven)),
+            dict(name="🍞 pan.md", data=encode(oven + " Se corta al día siguiente.\n")),
+            dict(name="pagina.html", data=encode("<h1>Masa</h1><p>La hogaza reposa en un banetón de mimbre antes de hornear.</p>")),
+            dict(name="clase.mp4", data=encode(b"\x00\x00\x00\x18ftypmp42")),
+            dict(name="clase.vtt", data=encode("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nEl banetón da forma a la hogaza.\n")),
+            dict(name="temario.docx", data=encode(b"PK\x03\x04not-a-document")),
+            dict(name="vacio.md", data=encode("")),
+            dict(name="roto.pdf", data=encode(b"%PDF-1.1\nnot a pdf")),
+            dict(name="../fuera.md", data=encode("Esto no debe salir del directorio de materiales.\n")),
+        ]
+        pack = library.prepare(None, dict(id="pan", title="Pan de masa madre", lang="es", lab="theory",
+                                           topic="pan de masa madre", files=files))
+        text = "\n".join(c["text"] for c in pack["chunks"])
+        self.assertIn("masa madre", text)
+        self.assertIn("hogaza", text)
+        self.assertIn("día siguiente", text)
+        self.assertIn("banetón", text)
+        self.assertNotIn("directorio de materiales", text)
+        problems = pack["inventory"]["problems"]
+        self.assertTrue(any(p["file"].endswith(".docx") and p["reason"] == "convert" for p in problems))
+        warnings = "\n".join(pack["warnings"])
+        self.assertIn("vacio.md", warnings)
+        self.assertIn("roto.pdf", warnings)
+        self.assertIn("Guardado como", warnings)
+        self.assertIn("receta pan.md", warnings)
+        with self.assertRaises(ValueError):
+            library.prepare(None, dict(id="pan", files=[dict(name="../x.md", data=encode(bread))]))
+
+    def test_names_that_do_not_fit_or_repeat(self):
+        import base64
+        import library
+        self.assertLessEqual(len(library._stored_name("面"*100+".txt").encode()), 240)
+        data = base64.b64encode("# Masa\n\nHarina, agua y tiempo para la hogaza de pan.\n".encode()).decode()
+        pack = library.prepare(None, dict(id="pan", title="Pan", lang="es", lab="theory", topic="pan", files=[dict(name="a.md", data=data), dict(name="a?.md", data=data)]))
+        self.assertIn("a (2).md", "\n".join(pack["warnings"]))
+
+    def test_sixteen_megabytes_is_kept_and_one_more_byte_is_refused(self):
+        """The upload limit is 16 MB. That size is stored; one byte more is refused before a draft."""
+        import base64
+        from unittest.mock import patch
+        import library
+        encode = lambda raw: base64.b64encode(raw).decode()
+        exact = b"a" * library.MAX_UPLOAD
+        over = b"a" * (library.MAX_UPLOAD + 1)
+        pack = {"title": "Limite", "meta": {"title": "Limite"}, "lang": "es", "warnings": []}
+        with patch("library.importer.draft", return_value=pack) as draft:
+            library.prepare(None, dict(id="limite", lang="es", files=[dict(name="limite.md", data=encode(exact))]))
+        draft.assert_called_once()
+        with self.assertRaises(ValueError) as caught:
+            library.prepare(None, dict(id="limite", lang="es", files=[dict(name="limite.md", data=encode(over))]))
+        self.assertEqual(str(caught.exception), "Too large")
+
     def test_connector_contract(self):
         import downloads
         from unittest.mock import patch

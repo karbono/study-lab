@@ -33,6 +33,14 @@ class OwnKey(unittest.TestCase):
         self.assertEqual([p.name for p in self.folder.iterdir()],[".access-key"])
         self.assertEqual(server.load_token({"STUDY_API_TOKEN_FILE":str(path)})[0],key.strip())
 
+    def test_a_missing_connector_is_named_in_both_languages(self):
+        self.assertEqual(server.connector_notice([]), "")
+        notice = server.connector_notice(["pg8000", "oracledb"])
+        self.assertIn("Missing connector", notice)
+        self.assertIn("Falta el conector", notice)
+        self.assertIn("pg8000", notice)
+        self.assertIn("oracledb", notice)
+
     def test_only_when_asked_and_without_a_token(self):
         for env in ({},{"STUDY_AUTO_KEY":"0"},{"STUDY_AUTO_KEY":"1","STUDY_API_TOKEN":"x"*20},{"STUDY_AUTO_KEY":"1","STUDY_API_TOKEN_FILE":"/x"}):
             self.assertIsNone(server.own_key(self.folder,env))

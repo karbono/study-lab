@@ -404,7 +404,7 @@ class OnTheServer(unittest.TestCase):
             self.assertEqual({k:v for k,v in sent.items() if k!="cpu"},dict(host="192.0.2.5",port=8006,node="pve",pool="study-lab",token="study-lab@pve!app",secret=SECRET,fingerprint=":".join(["AB"]*32),storage="fast",files="study-lab-pve",bridge="lo",vlan=5))
             with patch.object(proxmox,"call",lambda *a,**k:{"content":"iso,import"}):
                 proxmox.connect(Path(d)/"m",line)
-            for want in ("pvesm add dir study-lab-pve","acl modify /pool/study-lab","acl modify /storage/fast","acl modify /storage/local --users study-lab@pve --roles StudyLabRead","VM.GuestAgent.Audit"):
+            for want in ("pvesm add dir study-lab-pve","acl modify /pool/study-lab","acl modify /storage/fast","acl modify /storage/local --users study-lab@pve --roles StudyLabRead","acl delete /storage/local --users study-lab@pve --roles StudyLabFiles","VM.GuestAgent.Audit"):
                 self.assertIn(want,log)
             for never in ("acl modify / ","acl modify /nodes","Sys."):
                 self.assertNotIn(never,log)

@@ -652,7 +652,7 @@ class Flow(unittest.TestCase):
         (inbox/"devops").mkdir(parents=True)
         (inbox/"devops/mio.md").write_text("# Mi apunte\n\nEl servicio se reinicia después de cambiar la configuración.")
         with patch.object(catalog,"INBOX",inbox):
-            self.assertEqual(catalog.samples(),["linux-en","linux-es","devops-update"])
+            self.assertEqual(catalog.samples(),["linux-en","linux-es","networks-en","networks-es","devops-update","cloud-en","cloud-es","security-en","security-es"])
             mine = self.ok("draft",{"folder":"devops","id":"mio"})
             self.assertEqual(len(mine["draft"]["units"]),1,"my folder wins over the example")
             self.assertFalse(mine["draft"]["review"]["included"])

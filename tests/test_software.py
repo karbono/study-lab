@@ -109,6 +109,25 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(software.suggest({"text":"nginx "*9+"apache "*8,"read":print}),["nginx"])
         self.assertEqual(software.suggest({"title":"History of Rome"}),[])
 
+    def test_aws_moto_and_zfs_say_what_they_do(self):
+        aws = inner(software.steps(software.order({"software": ["aws"]}), "study", {})[-1][2])
+        self.assertIn("endpoint_url = http://127.0.0.1:5000", aws)
+        self.assertIn("motoserver/moto:latest", aws)
+        self.assertIn("MOTO_IAM_LOAD_MANAGED_POLICIES=true", aws)
+        self.assertIn("aws_access_key_id = testing", aws)
+        self.assertIn("left untouched", aws)
+        self.assertIn("127.0.0.1:5000:5000", aws)
+        self.assertNotIn("AKIA", aws)
+        self.assertIn("/opt/rust/cargo", software.SOFTWARE["rust"]["script"])
+        self.assertIn("rm -f /usr/local/bin/rustc", software.SOFTWARE["rust"]["script"])
+        self.assertNotIn(".cargo/bin", software.SOFTWARE["rust"]["script"])
+        self.assertIn('-L "$home/.aws"', aws)
+        zfs = inner(software.steps(software.order({"software": ["zfs"]}), "study", {})[-1][2])
+        self.assertIn("Debian and Ubuntu", zfs)
+        self.assertIn("mysql", software.SOFTWARE["mariadb"]["words"])
+        for ident in ("azure", "gcloud", "loki", "alertmanager", "node_exporter", "uptime-kuma", "minio", "clickhouse", "kafka", "opensearch", "mdadm", "iscsi", "git", "rust", "dotnet", "php"):
+            self.assertIn(ident, software.SOFTWARE)
+
     def test_installers_that_need_nobody(self):
         for name,alone in (("rhel-10.2-x86_64-dvd.iso",True),("Rocky-9.5-x86_64-dvd.iso",True),("rhel-10.2-x86_64-boot.iso",False),("Win11_dvd.iso",False),("debian-13-amd64-DVD-1.iso",False)):
             self.assertEqual(bool(software.UNATTENDED.fullmatch(name)),alone,name)

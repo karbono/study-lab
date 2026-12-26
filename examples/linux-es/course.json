@@ -38,10 +38,6 @@
    ],
    "setup": [
     {
-     "type": "remove",
-     "path": "reports"
-    },
-    {
      "type": "file",
      "path": "reports/sales-2025-01.txt",
      "text": "Sales 2025-01\n"
@@ -65,27 +61,59 @@
      "type": "file",
      "path": "reports/draft.tmp",
      "text": "old\n"
+    },
+    {
+     "type": "remove",
+     "path": "reports/2025/sales-2025-01.txt"
+    },
+    {
+     "type": "remove",
+     "path": "reports/2025/sales-2025-02.txt"
+    },
+    {
+     "type": "remove",
+     "path": "reports/2026/sales-2026-01.txt"
+    },
+    {
+     "type": "remove",
+     "path": "reports/2026/sales-2026-02.txt"
     }
    ],
    "checks": [
     {
      "id": "r25",
      "type": "path",
-     "label": "Los informes de 2025 están en su carpeta",
-     "hint": "mv sales-2025-* 2025/",
+     "label": "El informe de 2025-02 está en su carpeta",
+     "hint": "Compara el año del nombre del fichero con el de la carpeta de destino.",
      "path": "reports/2025/sales-2025-02.txt",
      "kind": "file"
     },
     {
      "id": "r26",
      "type": "path",
-     "label": "Los informes de 2026 están en su carpeta",
-     "hint": "mv sales-2026-* 2026/",
+     "label": "El informe de 2026-01 está en su carpeta",
+     "hint": "Compara el año del nombre del fichero con el de la carpeta de destino.",
      "path": "reports/2026/sales-2026-01.txt",
+     "kind": "file"
+    },
+    {
+     "id": "r202501",
+     "type": "path",
+     "label": "El informe de 2025-01 está en su carpeta",
+     "hint": "Compara el año del nombre del fichero con el de la carpeta de destino.",
+     "path": "reports/2025/sales-2025-01.txt",
+     "kind": "file"
+    },
+    {
+     "id": "r202602",
+     "type": "path",
+     "label": "El informe de 2026-02 está en su carpeta",
+     "hint": "Compara el año del nombre del fichero con el de la carpeta de destino.",
+     "path": "reports/2026/sales-2026-02.txt",
      "kind": "file"
     }
    ],
-   "solution": "cd ~/study-lab/reports\nmkdir 2025 2026\nmv sales-2025-* 2025/\nmv sales-2026-* 2026/\nrm draft.tmp"
+   "solution": "cd ~/study-lab/reports || exit 1\nmkdir -p 2025 2026\nmv sales-2025-0[12].txt 2025/\nmv sales-2026-0[12].txt 2026/\nrm draft.tmp"
   },
   {
    "id": "switch-version",
@@ -103,10 +131,6 @@
     "Mira el resultado con ls -l. El enlace no debe acabar dentro de v1."
    ],
    "setup": [
-    {
-     "type": "remove",
-     "path": "/srv/shop"
-    },
     {
      "type": "file",
      "path": "/srv/shop/v1/index.html",
@@ -182,7 +206,7 @@
      "id": "owner",
      "type": "owner",
      "label": "Pertenece a root y al grupo appops",
-     "hint": "chown root:appops",
+     "hint": "Revisa los campos de propietario y grupo del fichero.",
      "path": "/srv/app/app.conf",
      "owner": "root",
      "group": "appops"
@@ -190,8 +214,8 @@
     {
      "id": "mode",
      "type": "mode",
-     "label": "Solo escribe el dueño y el resto no tiene acceso",
-     "hint": "Lectura y escritura para el dueño, lectura para el grupo y nada para el resto.",
+     "label": "Solo root puede escribir y el grupo puede leer",
+     "hint": "Revisa los permisos de cada categoría de usuario.",
      "path": "/srv/app/app.conf",
      "mode": "640"
     }
@@ -205,7 +229,7 @@
    "level": 2,
    "minutes": 15,
    "title": "Una compañera nueva",
-   "statement": "Marta empieza hoy en el equipo de soporte y necesita una cuenta.",
+   "statement": "Marta empieza hoy en el equipo de soporte y necesita una cuenta. En la VM de prácticas, si ya existe la cuenta del ejercicio, conserva su carpeta personal y revisa sus grupos.",
    "tasks": [
     "Crea el grupo support con GID 3500.",
     "Crea el usuario marta con shell /bin/bash.",
@@ -214,19 +238,12 @@
    "hints": [
     "Compruébalo con id marta."
    ],
-   "setup": [
-    {
-     "type": "user",
-     "name": "marta",
-     "state": "absent"
-    }
-   ],
    "checks": [
     {
      "id": "group",
      "type": "group",
      "label": "El grupo support tiene GID 3500",
-     "hint": "groupadd -g",
+     "hint": "Distingue el identificador del grupo del identificador del usuario.",
      "name": "support",
      "gid": 3500
     },
@@ -234,13 +251,13 @@
      "id": "user",
      "type": "user",
      "label": "marta existe, usa bash y está en support",
-     "hint": "usermod -aG añade un grupo sin quitar los demás.",
+     "hint": "Comprueba con getent passwd marta que el último campo sea /bin/bash y con id que figure support.",
      "name": "marta",
      "shell": "/bin/bash",
      "member": "support"
     }
    ],
-   "solution": "sudo groupadd -g 3500 support\nsudo useradd -m -s /bin/bash -G support marta"
+   "solution": "getent group support >/dev/null || sudo groupadd -g 3500 support\nid marta >/dev/null 2>&1 || sudo useradd -m marta\nsudo usermod -s /bin/bash -aG support marta"
   },
   {
    "id": "find-errors",
@@ -260,7 +277,7 @@
    "setup": [
     {
      "type": "remove",
-     "path": "logs"
+     "path": "logs/db-errors.txt"
     },
     {
      "type": "file",
@@ -269,14 +286,6 @@
     }
    ],
    "checks": [
-    {
-     "id": "errors",
-     "type": "contains",
-     "label": "Están los errores de db",
-     "hint": "grep 'db ERROR'",
-     "path": "logs/db-errors.txt",
-     "text": "db ERROR"
-    },
     {
      "id": "noinfo",
      "type": "absent",
@@ -292,6 +301,30 @@
      "hint": "Filtra también por servicio.",
      "path": "logs/db-errors.txt",
      "text": "web"
+    },
+    {
+     "type": "absent",
+     "id": "mail",
+     "path": "logs/db-errors.txt",
+     "text": "mail",
+     "label": "El informe excluye los fallos de correo",
+     "hint": "Filtra por el campo del servicio además del nivel de error."
+    },
+    {
+     "type": "contains",
+     "id": "entry0",
+     "path": "logs/db-errors.txt",
+     "text": "2026-03-05 14:04 db ERROR timeout",
+     "label": "El informe recoge el fallo del 5 de marzo",
+     "hint": "Conserva la línea completa con la fecha y la hora."
+    },
+    {
+     "type": "contains",
+     "id": "entry1",
+     "path": "logs/db-errors.txt",
+     "text": "2026-03-03 16:04 db ERROR timeout",
+     "label": "El informe recoge el fallo del 3 de marzo",
+     "hint": "Asegúrate de procesar el registro hasta el final."
     }
    ],
    "solution": "grep ' db ' ~/study-lab/logs/app.log | grep ERROR > ~/study-lab/logs/db-errors.txt"
@@ -306,16 +339,16 @@
    "statement": "El script /opt/backup/run.sh funciona, pero alguien tiene que acordarse de ejecutarlo.",
    "tasks": [
     "Prográmalo para el usuario study todos los días a las 02:30.",
-    "Usa su ruta completa."
+    "Como en el capítulo, escribe la hora como 2, sin cero inicial, y la ruta completa sin comillas."
    ],
    "hints": [
-    "El minuto va antes que la hora."
+    "El minuto va antes que la hora. Como en el capítulo, escribe la hora como 2, sin cero inicial, y la ruta completa sin comillas."
    ],
    "setup": [
     {
      "type": "file",
      "path": "/opt/backup/run.sh",
-     "text": "#!/bin/sh\ntar -czf /tmp/backup.tar.gz -C /srv . 2>/dev/null\n",
+     "text": "#!/bin/sh\numask 077\ntar -czf \"$HOME/study-backup.tar.gz\" -C /opt/backup run.sh\n",
      "mode": "755"
     }
    ],
@@ -324,12 +357,12 @@
      "id": "cron",
      "type": "cron",
      "label": "Se ejecuta cada día a las 02:30",
-     "hint": "Minuto, hora, día, mes y día de la semana.",
+     "hint": "Como en el capítulo, escribe la hora como 2, sin cero inicial, y la ruta completa sin comillas.",
      "user": "study",
      "text": "30 2 * * * /opt/backup/run.sh"
     }
    ],
-   "solution": "(crontab -l 2>/dev/null; echo '30 2 * * * /opt/backup/run.sh') | crontab -"
+   "solution": "(\nset -e\nif ! jobs=$(sudo env LC_ALL=C crontab -u study -l 2>&1); then\n  case \"$jobs\" in *\"no crontab for study\"*) jobs=;; *) echo \"$jobs\" >&2; exit 1;; esac\nfi\nprintf '%s\\n' \"$jobs\" | awk '!/^[[:space:]]*30 2 [*] [*] [*] \\/opt\\/backup\\/run[.]sh$/ {print}\nEND {print \"30 2 * * * /opt/backup/run.sh\"}' | sudo crontab -u study -\n)"
   },
   {
    "id": "silent-web",
@@ -338,10 +371,11 @@
    "level": 2,
    "minutes": 15,
    "title": "La web no responde",
-   "statement": "La página está en /srv/web, pero nadie la está sirviendo.",
+   "statement": "Comprueba si ya se sirve /srv/web y asegúrate de que responde en el puerto local 8081.",
    "tasks": [
     "Sirve /srv/web en el puerto 8081.",
-    "Déjalo funcionando después de cerrar el terminal."
+    "Déjalo funcionando después de cerrar el terminal.",
+    "Comprueba que la página devuelve HTTP 200 y contiene Shop open."
    ],
    "hints": [
     "Basta con python3 -m http.server. nohup lo mantiene vivo."
@@ -373,7 +407,7 @@
      "text": "Shop open"
     }
    ],
-   "solution": "cd /srv/web\nnohup python3 -m http.server 8081 --bind 127.0.0.1 >/tmp/web.log 2>&1 &"
+   "solution": "if ! curl -fsS --max-time 3 http://127.0.0.1:8081/ | grep -Fq 'Shop open'; then\n   nohup python3 -m http.server 8081 --bind 127.0.0.1 --directory /srv/web >\"$HOME/study-web.log\" 2>&1 &\n fi"
   },
   {
    "id": "web-service",
@@ -382,7 +416,7 @@
    "level": 2,
    "minutes": 20,
    "title": "Un servidor web que sobrevive al reinicio",
-   "statement": "La máquina necesita un servidor web que arranque solo.",
+   "statement": "La máquina necesita un servidor web que arranque solo. Quedará abierto en el puerto 80 para toda la red a la que esté conectada: cuando la app lo haya comprobado, puedes apagarlo con sudo systemctl disable --now nginx.",
    "tasks": [
     "Instala nginx.",
     "Déjalo en marcha y activado para el próximo arranque."
@@ -401,21 +435,21 @@
     {
      "id": "active",
      "type": "service",
-     "label": "Está en marcha",
-     "hint": "journalctl -u nginx",
+     "label": "Nginx está en marcha",
+     "hint": "Consulta el registro del servicio si falla el arranque.",
      "name": "nginx",
      "state": "active"
     },
     {
      "id": "enabled",
      "type": "service",
-     "label": "Arranca con el sistema",
-     "hint": "start no lo activa.",
+     "label": "Nginx arranca con el sistema",
+     "hint": "Comprueba si la unidad está habilitada además de activa.",
      "name": "nginx",
      "state": "enabled"
     }
    ],
-   "solution": "sudo dnf install -y nginx   # sudo apt install -y nginx\nsudo systemctl enable --now nginx",
+   "solution": "if command -v dnf >/dev/null; then sudo dnf install -y nginx; else sudo apt-get install -y nginx; fi\nsudo systemctl enable --now nginx",
    "variant": "En papel: escribe las órdenes y explica qué pasaría tras reiniciar usando solo start."
   },
   {
@@ -425,14 +459,14 @@
    "level": 3,
    "minutes": 30,
    "title": "Un volumen para los datos",
-   "statement": "Los datos deben vivir en el segundo disco, que está vacío.",
+   "statement": "Los datos deben vivir en el segundo disco, que está vacío. Solo en una VM desechable. Identifica el disco de prácticas sin datos con lsblk -f y sustituye /dev/sdX. Si hay firmas o dudas, para.",
    "tasks": [
     "Crea el grupo practice en el disco vacío.",
     "Crea el volumen data de unos 500 MB con ext4.",
     "Móntalo en /srv/data, también tras reiniciar."
    ],
    "hints": [
-    "lsblk enseña qué disco no tiene nada.",
+    "Comprueba la identidad del disco de prácticas, lsblk -f y sudo wipefs -n /dev/sdX. Que no esté montado no demuestra que esté vacío.",
     "Prueba /etc/fstab con mount -a antes de reiniciar."
    ],
    "needs": [
@@ -449,7 +483,7 @@
      "id": "volume",
      "type": "volume",
      "label": "El volumen tiene unos 500 MB",
-     "hint": "lvcreate -n data -L 500M practice",
+     "hint": "Comprueba el tamaño del volumen lógico, no el del grupo.",
      "group": "practice",
      "name": "data",
      "min_mb": 480,
@@ -459,13 +493,13 @@
      "id": "mount",
      "type": "mount",
      "label": "Está montado ahora y en cada arranque",
-     "hint": "Añádelo a /etc/fstab.",
+     "hint": "Compara el montaje activo con el punto de montaje definido en fstab.",
      "path": "/srv/data",
      "fstype": "ext4",
      "boot": "yes"
     }
    ],
-   "solution": "lsblk\nsudo vgcreate practice /dev/sdX\nsudo lvcreate -n data -L 500M practice\nsudo mkfs.ext4 /dev/practice/data\nsudo mkdir -p /srv/data\necho '/dev/practice/data /srv/data ext4 defaults 0 2' | sudo tee -a /etc/fstab\nsudo mount -a",
+   "solution": "(\nset -e\nlsblk -f\nsudo wipefs -n /dev/sdX\ntest -z \"$(sudo wipefs -n --noheadings /dev/sdX)\"\nsudo vgcreate practice /dev/sdX\nsudo lvcreate -n data -L 500M practice\nsudo mkfs.ext4 /dev/practice/data\nsudo mkdir -p /srv/data\necho '/dev/practice/data /srv/data ext4 defaults 0 2' | sudo tee -a /etc/fstab\nsudo mount /srv/data\n)",
    "variant": "En papel: escribe las órdenes en orden y di cuál haría perder el montaje al reiniciar si la olvidas."
   }
  ]

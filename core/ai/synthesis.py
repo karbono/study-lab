@@ -19,8 +19,8 @@ import engine
 import labs
 import practice
 
-KINDS = ("official","book","course","notes","unknown")
-AUTHORITY = {"official":1.0,"book":0.8,"course":0.65,"notes":0.4,"unknown":0.5}
+KINDS = ("official","book","course","notes","community","unknown")
+AUTHORITY = {"official":1.0,"book":0.8,"course":0.65,"notes":0.4,"community":0.3,"unknown":0.5}
 WEIGHTS = {"authority":0.3,"currency":0.2,"clarity":0.25,"practice":0.25}
 GAPS = ("theory","example","practice","assessment")
 BLOCKING = ("theory","practice","assessment")
@@ -578,6 +578,8 @@ def synthesize(state,lang="es"):
     decisions = state["decisions"]
     sources = {k:dict(v,kind=decisions.get("kinds",{}).get(k,v["kind"]),date=decisions.get("dates",{}).get(k,v["date"]))
                for k,v in state["sources"].items()}
+    # A forum is not a lab. Its commands are never prepared or graded on their own.
+    community = {k for k, meta in sources.items() if meta.get("kind") == "community"}
     spine = set(state.get("spine",[]))
     state = dict(state,sections=[dict(s,role=s.get("part") or role(s["title"])) for s in state["sections"]])
     index = _Index(state["sections"])
@@ -699,6 +701,8 @@ def synthesize(state,lang="es"):
         title = decisions.get("titles",{}).get(ident) or (ai or {}).get("title") or g["title"]
         required = decisions.get("required",{}).get(ident,g["required"])
         for s in g["sections"]:
+            if s["source"] in community:
+                continue
             if s["role"] in ("practice","incident","project","quiz"):
                 item = _lab(s,ident)
                 if item and s["id"] in answered:
@@ -723,8 +727,11 @@ def synthesize(state,lang="es"):
                    "more" if anchor and set(anchor["sections"])!={s["id"] for s in g["sections"]} else "",
             hidden=ident in decisions.get("hide",[])))
     placed = {s["id"]:u["id"] for u,g in zip(units,groups) for s in g["sections"]}
-    for item in practice.find([dict(id=u["id"],title=u["title"],hidden=u["hidden"],sections=g["sections"],own=[s for s in g["sections"] if s["source"] in spine])
-                               for u,g in zip(units,groups)],[dict(s,own=s["source"] in spine) for s in state["sections"] if s["id"] in placed],lang):
+    for item in practice.find([dict(id=u["id"],title=u["title"],hidden=u["hidden"],
+                                     sections=[s for s in g["sections"] if s["source"] not in community],
+                                     own=[s for s in g["sections"] if s["source"] in spine and s["source"] not in community])
+                               for u,g in zip(units,groups)],
+                               [dict(s,own=s["source"] in spine) for s in state["sections"] if s["id"] in placed and s["source"] not in community],lang):
         if not any(_same_lab(item,x) for x in lab_rows.values()):
             lab_rows.setdefault(item["id"],item)
     split_ = {x["sources"][0] for x in lab_rows.values() if x["sources"]}
@@ -798,6 +805,16 @@ def freeze(state,units):
     return dict(state,anchors=anchors,revision=state["revision"]+1)
 
 
+def without(state,gone):
+    """The same material without some excerpts."""
+    sections = [s for s in state["sections"] if not set(s["chunks"])<=gone]
+    lost = {s["source"] for s in state["sections"]}-{s["source"] for s in sections}
+    out = dict(state,sections=sections,sources={k:v for k,v in state["sources"].items() if k not in lost})
+    if "spine" in out:
+        out["spine"] = [k for k in out["spine"] if k not in lost]
+    return out
+
+
 # ---- incremental update ----
 def extend(old,new):
     """Add a batch. A re-imported section replaces its earlier edition in the same unit.
@@ -815,7 +832,7 @@ def extend(old,new):
     same = {s["id"] for s in new["sections"]}&place.keys()
     free = defaultdict(list)
     for i,s in enumerate(sections):
-        if s["id"] not in same and s["source"]!="pasted notes":
+        if s["id"] not in same and s["source"] not in ("pasted notes","apuntes pegados"):
             free[s["source"],s["file"],s["title"]].append(i)
     anchors = {k:dict(v,sections=list(v["sections"])) for k,v in old["anchors"].items()}
     move = dict(old["decisions"].get("move",{}))
@@ -865,9 +882,45 @@ def _refs(values,known,limit=60):
     return list(dict.fromkeys(values))
 
 
+def clean_scope(raw):
+    """The stored answer to “is this on topic?”. Empty text is allowed; extra keys are not."""
+    allowed = {"topic","missing","mismatch","split","omit","keep","items","contrast","offer","ai","pending"}
+    if not isinstance(raw,dict) or set(raw)-allowed:
+        raise ValueError("Invalid decisions")
+    def flag(value):
+        if type(value) is not bool:
+            raise ValueError("Invalid flag")
+        return value
+    def names(value):
+        if not isinstance(value,list) or len(value)>500:
+            raise ValueError("Invalid decisions")
+        return list(dict.fromkeys(_str(x,400) for x in value))
+    rows = raw.get("items") or []
+    if not isinstance(rows,list) or len(rows)>500:
+        raise ValueError("Invalid decisions")
+    items = []
+    for row in rows:
+        if not isinstance(row,dict) or set(row)-{"file","verdict","why","as","included"}:
+            raise ValueError("Invalid decisions")
+        verdict = row.get("verdict")
+        if verdict not in ("in","related","out","ask","unknown"):
+            raise ValueError("Invalid choice")
+        if type(row.get("included")) is not bool:
+            raise ValueError("Invalid flag")
+        items.append(dict(file=_str(row.get("file"),400),verdict=verdict,why=_str(row.get("why") or "",400,True),
+                          **{"as":_str(row.get("as") or "",160,True)},included=row["included"]))
+    offer,ai = raw.get("offer") or "",raw.get("ai") or ""
+    if offer not in ("","search") or ai not in ("","optional"):
+        raise ValueError("Invalid choice")
+    return dict(topic=_str(raw.get("topic") or "",200,True),missing=flag(raw.get("missing",False)),
+                mismatch=flag(raw.get("mismatch",False)),split=flag(raw.get("split",False)),
+                omit=names(raw.get("omit") or []),keep=names(raw.get("keep") or []),items=items,pending=names(raw.get("pending") or []),
+                contrast=_str(raw.get("contrast") or "",400,True),offer=offer,ai=ai)
+
+
 def validate_decisions(raw,sources):
     if not isinstance(raw,dict) or set(raw)-{"canonical","accept","conflicts","kinds","dates","titles","required",
-                                             "reviewed","theory","hide","move"}:
+                                             "reviewed","theory","hide","move","scope"}:
         raise ValueError("Invalid decisions")
     out = {}
     def table(key,check):
@@ -911,6 +964,8 @@ def validate_decisions(raw,sources):
         raise ValueError("Invalid decisions")
     if hide:
         out["hide"] = list(dict.fromkeys(hide))
+    if "scope" in raw and raw["scope"] is not None:
+        out["scope"] = clean_scope(raw["scope"])
     return out
 
 

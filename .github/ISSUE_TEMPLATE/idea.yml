@@ -1,0 +1,11 @@
+name: Idea
+description: English or Spanish. / En español o en inglés.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to be able to do? / ¿Qué te gustaría poder hacer?
+      description: The situation, better than the solution. / Mejor la situación que la solución.
+    validations:
+      required: true

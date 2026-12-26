@@ -1,25 +1,42 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-nav="wide">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
+  <script>
+  try {
+    var saved = localStorage.getItem("study-theme");
+    var choice = saved === "light" || saved === "dark" || saved === "auto" ? saved : "dark";
+    var theme = choice === "auto" && matchMedia("(prefers-color-scheme: light)").matches ? "light" : choice === "light" ? "light" : "dark";
+    var root = document.documentElement;
+    root.dataset.theme = theme;
+    root.dataset.themeChoice = choice;
+    root.dataset.nav = localStorage.getItem("study-nav") === "icons" ? "icons" : "wide";
+  } catch (e) {}
+  </script>
   <title>Study Lab</title>
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="shell.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="living.css">
+  <link rel="stylesheet" href="session.css">
   <script defer src="appearance.js"></script>
   <script defer src="icons.js"></script>
   <script defer src="photos.js"></script>
+  <script defer src="living.js"></script>
   <script defer src="academy.js"></script>
+  <script defer src="session.js"></script>
   <script defer src="flow.js"></script>
   <script defer src="survey.js"></script>
   <script defer src="finder.js"></script>
   <script defer src="pwa.js"></script>
   <script defer src="backup.js"></script>
+  <script defer src="updates.js"></script>
   <script defer src="machines.js"></script>
   <script defer src="modules.js"></script>
+  <script defer src="places.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -44,6 +61,7 @@
   </div>
   <div class="scrim" id="scrim"></div>
   <aside class="side" id="side">
+    <button class="side-collapse menu-btn" id="btn-side" type="button" aria-controls="side" aria-expanded="true"></button>
     <div class="side-course" id="bar"></div>
     <nav class="nav" id="nav"></nav>
     <div class="side-foot">

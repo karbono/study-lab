@@ -291,7 +291,10 @@ def restore(folder,places,welcome):
         brought,kept = [],[]
         # The same closed list of places decides what may come in.
         found = _gather(repo/"courses",repo/"progress",repo/"covers")
+        import catalog as registry
         for ident in sorted({name.split("/")[1] for name in found if name.startswith("courses/")}):
+            if registry.is_retired(ident):
+                continue  # set aside on purpose: a saved copy must not bring it back
             if (courses/ident).exists():
                 kept.append(ident)
                 continue

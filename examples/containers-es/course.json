@@ -1,0 +1,580 @@
+{
+ "title": "Git, Docker y Compose",
+ "lang": "es",
+ "sources": {
+  "notes": {
+   "title": "Apuntes de Git y contenedores",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "El primer repositorio",
+  "La historia de commits",
+  "Ramas",
+  "Etiquetas",
+  "Un secreto en el historial",
+  "El Dockerfile",
+  "Un contenedor en marcha",
+  "Compose con el nombre mal",
+  "Publicar la versión"
+ ],
+ "labs": [
+  {
+   "id": "primer-commit",
+   "unit": "El primer repositorio",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "El primer commit",
+   "statement": "Crea ~/study-lab/tienda, escribe leeme.txt con la palabra Academia, inicia el repositorio y confirma con el mensaje note-1. La identidad del commit va en la propia orden, para no depender de la configuración global.",
+   "tasks": [
+    "git init, git add leeme.txt y commit -m note-1.",
+    "No confirmes en el directorio padre."
+   ],
+   "hints": [
+    "Sin add, el commit no ve el fichero nuevo."
+   ],
+   "checks": [
+    {
+     "id": "ficha",
+     "type": "contains",
+     "label": "leeme.txt dice Academia",
+     "hint": "printf con salto de línea.",
+     "path": "tienda/leeme.txt",
+     "text": "Academia"
+    },
+    {
+     "id": "archivos",
+     "type": "look",
+     "label": "leeme.txt está en el índice",
+     "hint": "Comprueba si el fichero está en el índice del repositorio.",
+     "on": "git",
+     "command": "ls-files",
+     "text": "leeme.txt",
+     "dir": "tienda"
+    },
+    {
+     "id": "mensaje",
+     "type": "look",
+     "label": "El mensaje es note-1",
+     "hint": "Comprueba el asunto del primer commit en el historial.",
+     "on": "git",
+     "command": "log",
+     "text": "note-1",
+     "dir": "tienda"
+    }
+   ],
+   "solution": "(\nset -e\nmkdir -p ~/study-lab\nbackup=$(mktemp -d ~/study-lab/previous.XXXXXXXX) &&\nfor item in tienda; do\n  if [ -e \"$HOME/study-lab/$item\" ] || [ -L \"$HOME/study-lab/$item\" ]; then\n    mv -- \"$HOME/study-lab/$item\" \"$backup/\"\n  fi\ndone\nmkdir -p ~/study-lab/tienda\ncd ~/study-lab/tienda\nprintf '%s\\n' Academia > leeme.txt\ngit init\ngit add leeme.txt\ngit -c user.name=Study -c user.email=study@study.invalid -c commit.gpgsign=false commit -m note-1\n)\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "tienda/leeme.txt"
+    }
+   ]
+  },
+  {
+   "id": "segundo-commit",
+   "unit": "La historia de commits",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "Un segundo commit",
+   "statement": "En ~/study-lab/tienda haz dos commits. El primero es leeme.txt con el mensaje note-1. El segundo añade precio.txt con la línea 12 y el mensaje note-2. No enmiendes el primero: el segundo es un commit nuevo encima.",
+   "tasks": [
+    "Escribe precio.txt, añádelo y confirma con note-2.",
+    "El texto 12 está en el fichero, no solo en el mensaje."
+   ],
+   "hints": [
+    "git status cambia de idioma. No fíes la prueba a su frase."
+   ],
+   "checks": [
+    {
+     "id": "mensaje",
+     "type": "look",
+     "label": "El log contiene note-2",
+     "hint": "Un commit nuevo, no un amend.",
+     "on": "git",
+     "command": "log -1 --format=[%s]",
+     "text": "[note-2]",
+     "dir": "tienda"
+    },
+    {
+     "id": "precio",
+     "type": "path",
+     "label": "precio.txt está en tienda",
+     "hint": "Escribe el fichero antes de añadir.",
+     "path": "tienda/precio.txt",
+     "kind": "file"
+    },
+    {
+     "id": "first",
+     "type": "look",
+     "label": "El primer commit registra leeme.txt",
+     "hint": "Revisa el historial de ese fichero antes de añadir el precio.",
+     "on": "git",
+     "command": "log -1 --format=[%s] -- leeme.txt",
+     "text": "[note-1]",
+     "dir": "tienda"
+    },
+    {
+     "id": "second",
+     "type": "look",
+     "label": "El segundo commit registra precio.txt",
+     "hint": "Comprueba qué ficheros entraron en el último commit.",
+     "on": "git",
+     "command": "log -1 --format=[%s] -- precio.txt",
+     "text": "[note-2]",
+     "dir": "tienda"
+    },
+    {
+     "id": "committed",
+     "label": "El precio confirmado es 12",
+     "hint": "Revisa el contenido de precio.txt en el último commit.",
+     "type": "look",
+     "on": "git",
+     "dir": "tienda",
+     "command": "show HEAD:precio.txt",
+     "line": [
+      "12"
+     ]
+    },
+    {
+     "id": "same",
+     "label": "El precio coincide con el último commit",
+     "hint": "Comprueba si has modificado precio.txt después del commit.",
+     "type": "look",
+     "on": "git",
+     "dir": "tienda",
+     "command": "diff HEAD -- precio.txt",
+     "absent": "diff --git"
+    }
+   ],
+   "solution": "(\nset -e\nmkdir -p ~/study-lab\nbackup=$(mktemp -d ~/study-lab/previous.XXXXXXXX) &&\nfor item in tienda; do\n  if [ -e \"$HOME/study-lab/$item\" ] || [ -L \"$HOME/study-lab/$item\" ]; then\n    mv -- \"$HOME/study-lab/$item\" \"$backup/\"\n  fi\ndone\nmkdir -p ~/study-lab/tienda\ncd ~/study-lab/tienda\nprintf '%s\\n' Academia > leeme.txt\ngit init\ngit add leeme.txt\ngit -c user.name=Study -c user.email=study@study.invalid -c commit.gpgsign=false commit -m note-1\nprintf '%s\\n' 12 > precio.txt\ngit add precio.txt\ngit -c user.name=Study -c user.email=study@study.invalid -c commit.gpgsign=false commit -m note-2\n)\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "tienda/precio.txt"
+    }
+   ]
+  },
+  {
+   "id": "rama-taller",
+   "unit": "Ramas",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "La rama taller",
+   "statement": "Confirma un fichero en ~/study-lab/tienda y crea la rama taller. El nombre es exactamente ese, en minúsculas. La rama no es una copia de la carpeta: es un nombre que apunta a un commit.",
+   "tasks": [
+    "Primero el commit, después git checkout -b taller.",
+    "La comprobación busca el texto taller en git branch."
+   ],
+   "hints": [
+    "Una rama con otro nombre no coincide.",
+    "Si repites, aparta antes el repositorio de prácticas para no reutilizar la rama o etiqueta."
+   ],
+   "checks": [
+    {
+     "id": "nombre",
+     "type": "look",
+     "label": "Existe la rama taller",
+     "hint": "checkout -b crea el nombre y te sitúa en él.",
+     "on": "git",
+     "command": "branch",
+     "dir": "tienda",
+     "line": [
+      "taller"
+     ]
+    }
+   ],
+   "solution": "(\nset -e\nmkdir -p ~/study-lab\nbackup=$(mktemp -d ~/study-lab/previous.XXXXXXXX) &&\nfor item in tienda; do\n  if [ -e \"$HOME/study-lab/$item\" ] || [ -L \"$HOME/study-lab/$item\" ]; then\n    mv -- \"$HOME/study-lab/$item\" \"$backup/\"\n  fi\ndone\nmkdir -p ~/study-lab/tienda\ncd ~/study-lab/tienda\nprintf '%s\\n' Academia > leeme.txt\ngit init\ngit add leeme.txt\ngit -c user.name=Study -c user.email=study@study.invalid -c commit.gpgsign=false commit -m note-1\ngit checkout -b taller\n)\n"
+  },
+  {
+   "id": "etiqueta-v1",
+   "unit": "Etiquetas",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 15,
+   "title": "La etiqueta v1",
+   "statement": "Confirma en ~/study-lab/tienda y pon la etiqueta ligera v1 en ese commit. v1 y V1 no son el mismo nombre. No hace falta una etiqueta anotada. Si repites el ejercicio, aparta la carpeta y empieza de cero: no fuerces la etiqueta.",
+   "tasks": [
+    "El orden es init, add, commit, git tag v1.",
+    "git tag sin argumentos lista las etiquetas."
+   ],
+   "hints": [
+    "Una rama llamada v1 no sale en git tag.",
+    "Si repites, aparta antes el repositorio de prácticas para no reutilizar la rama o etiqueta."
+   ],
+   "checks": [
+    {
+     "id": "nombre",
+     "type": "look",
+     "label": "La etiqueta v1 está puesta",
+     "hint": "Etiqueta el commit, no el texto del fichero.",
+     "on": "git",
+     "command": "tag",
+     "dir": "tienda",
+     "line": [
+      "v1"
+     ]
+    }
+   ],
+   "solution": "(\nset -e\nmkdir -p ~/study-lab\nbackup=$(mktemp -d ~/study-lab/previous.XXXXXXXX) &&\nfor item in tienda; do\n  if [ -e \"$HOME/study-lab/$item\" ] || [ -L \"$HOME/study-lab/$item\" ]; then\n    mv -- \"$HOME/study-lab/$item\" \"$backup/\"\n  fi\ndone\nmkdir -p ~/study-lab/tienda\ncd ~/study-lab/tienda\nprintf '%s\\n' Academia > leeme.txt\ngit init\ngit add leeme.txt\ngit -c user.name=Study -c user.email=study@study.invalid -c commit.gpgsign=false commit -m note-1\ngit tag v1\n)\n"
+  },
+  {
+   "id": "secreto-en-git",
+   "unit": "Un secreto en el historial",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 25,
+   "title": "No confirmes la pista",
+   "statement": "notas.txt de partida trae la línea pista-roja además de precio 12. Borrar la línea después de confirmarla no basta: git log -p sigue enseñando el parche. Deja el fichero solo con precio 12 y confirma ese contenido, una sola vez, con el mensaje note-clean.",
+   "tasks": [
+    "No confirmes pista-roja en ningún commit.",
+    "El fichero final contiene precio 12 y no contiene pista-roja.",
+    "El mensaje del commit es note-clean."
+   ],
+   "hints": [
+    "Un segundo commit que borra la línea deja el secreto en el primero."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "tienda/notas.txt",
+     "text": "precio 12\npista-roja\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "limpio",
+     "type": "absent",
+     "label": "notas.txt no tiene la pista",
+     "hint": "Sustituye el fichero entero.",
+     "path": "tienda/notas.txt",
+     "text": "pista-roja"
+    },
+    {
+     "id": "texto",
+     "type": "contains",
+     "label": "notas.txt conserva el precio",
+     "hint": "La línea buena es precio 12.",
+     "path": "tienda/notas.txt",
+     "text": "precio 12"
+    },
+    {
+     "id": "parche",
+     "type": "look",
+     "label": "Ningún parche contiene la pista",
+     "hint": "log -p enseña lo que ya se confirmó.",
+     "on": "git",
+     "command": "log -p",
+     "absent": "pista-roja",
+     "dir": "tienda"
+    },
+    {
+     "id": "mensaje",
+     "type": "look",
+     "label": "El mensaje es note-clean",
+     "hint": "Un solo commit, ya limpio.",
+     "on": "git",
+     "command": "log",
+     "text": "note-clean",
+     "dir": "tienda"
+    }
+   ],
+   "solution": "(\nset -e\nmkdir -p ~/study-lab\nbackup=$(mktemp -d ~/study-lab/previous.XXXXXXXX) &&\nfor item in tienda; do\n  if [ -e \"$HOME/study-lab/$item\" ] || [ -L \"$HOME/study-lab/$item\" ]; then\n    mv -- \"$HOME/study-lab/$item\" \"$backup/\"\n  fi\ndone\nmkdir -p ~/study-lab/tienda\nprintf '%s\\n' 'precio 12' > ~/study-lab/tienda/notas.txt\ncd ~/study-lab/tienda\ngit init\ngit add notas.txt\ngit -c user.name=Study -c user.email=study@study.invalid -c commit.gpgsign=false commit -m note-clean\n)\n"
+  },
+  {
+   "id": "dockerfile-nota",
+   "unit": "El Dockerfile",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "La receta de la nota",
+   "statement": "Escribe ~/study-lab/tienda/Dockerfile y leeme.txt con la palabra Academia. La base es python:3-alpine, sin fijar el parche. COPY mete leeme.txt en /app/leeme.txt. CMD mantiene el proceso vivo con time.sleep y un número grande, para que un contenedor posterior no se salga al instante. Este ejercicio corrige la receta, no la construcción.",
+   "tasks": [
+    "El nombre del fichero es Dockerfile, con esa mayúscula.",
+    "Las dos líneas que se buscan son literales."
+   ],
+   "hints": [
+    "Un print que termina deja el contenedor parado en el capítulo siguiente."
+   ],
+   "checks": [
+    {
+     "id": "base",
+     "type": "contains",
+     "label": "La base es python:3-alpine",
+     "hint": "No fijes un parche de más.",
+     "path": "tienda/Dockerfile",
+     "text": "FROM python:3-alpine"
+    },
+    {
+     "id": "copia",
+     "type": "contains",
+     "label": "COPY mete leeme.txt en /app",
+     "hint": "El contexto tiene que tener ese fichero.",
+     "path": "tienda/Dockerfile",
+     "text": "COPY leeme.txt /app/leeme.txt"
+    },
+    {
+     "type": "contains",
+     "id": "readme",
+     "path": "tienda/leeme.txt",
+     "text": "Academia",
+     "label": "El texto de bienvenida identifica a Academia",
+     "hint": "Comprueba el contenido de leeme.txt en la carpeta de construcción."
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/tienda\nprintf '%s\\n' Academia > ~/study-lab/tienda/leeme.txt\ncat > ~/study-lab/tienda/Dockerfile << 'EOF'\nFROM python:3-alpine\nWORKDIR /app\nCOPY leeme.txt /app/leeme.txt\nCMD [\"python3\", \"-c\", \"import time; time.sleep(10**9)\"]\nEOF\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "tienda/Dockerfile"
+    }
+   ]
+  },
+  {
+   "id": "contenedor-nota",
+   "unit": "Un contenedor en marcha",
+   "kind": "exercise",
+   "level": 3,
+   "minutes": 25,
+   "title": "academy-nota en marcha",
+   "statement": "Construye la imagen academia-nota desde ~/study-lab/tienda y deja un contenedor llamado academy-nota en marcha, sin red. Si Docker no responde o la base no está, la aplicación lo dirá: no hay un sustituto que finja el contenedor. Un CMD que imprime y sale no cumple el estado running.",
+   "tasks": [
+    "Escribe antes el Dockerfile y leeme.txt del capítulo anterior.",
+    "docker rm -f academy-nota antes de volver a run, si ya existía.",
+    "docker run -d --name academy-nota --network none.",
+    "Guarda Academia en leeme.txt junto al Dockerfile y usa la receta del ejercicio anterior."
+   ],
+   "hints": [
+    "-d suelta el cliente. No mantiene vivo un proceso que ya terminó."
+   ],
+   "checks": [
+    {
+     "id": "vivo",
+     "type": "container",
+     "label": "academy-nota está en marcha",
+     "hint": "Mira el estado, no solo la imagen.",
+     "name": "academy-nota",
+     "state": "running"
+    },
+    {
+     "type": "look",
+     "on": "docker",
+     "command": "inspect academy-nota",
+     "id": "network",
+     "text": "\"NetworkMode\": \"none\"",
+     "label": "El contenedor está aislado de la red",
+     "hint": "Inspecciona la configuración de red del contenedor en ejecución."
+    },
+    {
+     "type": "look",
+     "on": "docker",
+     "command": "inspect academy-nota",
+     "id": "image",
+     "text": "\"Image\": \"academia-nota\"",
+     "label": "El contenedor usa la imagen de la práctica",
+     "hint": "Compara el nombre de la imagen construida con el que usaste al crear el contenedor."
+    },
+    {
+     "type": "contains",
+     "id": "readme",
+     "path": "tienda/leeme.txt",
+     "text": "Academia",
+     "label": "El texto de bienvenida identifica a Academia",
+     "hint": "Comprueba el contenido de leeme.txt en la carpeta de construcción."
+    },
+    {
+     "type": "path",
+     "kind": "file",
+     "id": "recipe",
+     "path": "tienda/Dockerfile",
+     "label": "La receta de construcción está guardada",
+     "hint": "Comprueba el nombre del Dockerfile y desde dónde lanzas la construcción."
+    }
+   ],
+   "rollback": "docker rm -f academy-nota",
+   "solution": "(\nset -e\nmkdir -p ~/study-lab\nbackup=$(mktemp -d ~/study-lab/previous.XXXXXXXX) &&\nfor item in tienda; do\n  if [ -e \"$HOME/study-lab/$item\" ] || [ -L \"$HOME/study-lab/$item\" ]; then\n    mv -- \"$HOME/study-lab/$item\" \"$backup/\"\n  fi\ndone\nmkdir -p ~/study-lab/tienda\nprintf '%s\\n' Academia > ~/study-lab/tienda/leeme.txt\ncat > ~/study-lab/tienda/Dockerfile << 'EOF'\nFROM python:3-alpine\nWORKDIR /app\nCOPY leeme.txt /app/leeme.txt\nCMD [\"python3\", \"-c\", \"import time; time.sleep(10**9)\"]\nEOF\ncd ~/study-lab/tienda\ndocker build -t academia-nota .\ndocker rm -f academy-nota >/dev/null 2>&1 || true\ndocker run -d --name academy-nota --network none academia-nota\n)\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "tienda/Dockerfile"
+    }
+   ]
+  },
+  {
+   "id": "compose-roto",
+   "unit": "Compose con el nombre mal",
+   "kind": "incident",
+   "level": 3,
+   "minutes": 25,
+   "title": "El contenedor ya no se llama academy-old",
+   "statement": "Corrige ~/study-lab/tienda/compose.yaml y levanta el proyecto academia. El servicio web debe usar python:3-alpine y mantener en marcha el contenedor academy-web en lugar de academy-old.",
+   "tasks": [
+    "Sustituye ~/study-lab/tienda/compose.yaml entero.",
+    "docker rm -f academy-old academy-web y después compose up -d."
+   ],
+   "hints": [
+    "Sin name: academia, el proyecto hereda el nombre de la carpeta."
+   ],
+   "setup": [
+    {
+     "type": "file",
+     "path": "tienda/compose.yaml",
+     "text": "name: academia\nservices:\n  web:\n    image: python:3-alpine\n    container_name: academy-old\n"
+    }
+   ],
+   "checks": [
+    {
+     "id": "nombre",
+     "type": "contains",
+     "label": "El contenedor se llama academy-web",
+     "hint": "Comprueba el nombre del contenedor dentro de la definición del servicio.",
+     "path": "tienda/compose.yaml",
+     "text": "container_name: academy-web"
+    },
+    {
+     "id": "proyecto",
+     "type": "look",
+     "label": "El proyecto se llama academia",
+     "hint": "Revisa si Compose ha tomado el nombre de la carpeta por defecto.",
+     "on": "docker",
+     "command": "compose ls",
+     "text": "academia"
+    },
+    {
+     "id": "vivo",
+     "type": "container",
+     "label": "academy-web está en marcha",
+     "hint": "up -d, con un comando que no termina.",
+     "name": "academy-web",
+     "state": "running"
+    }
+   ],
+   "rollback": "docker rm -f academy-old academy-web",
+   "solution": "mkdir -p ~/study-lab/tienda\ncat > ~/study-lab/tienda/compose.yaml << 'EOF'\nname: academia\nservices:\n  web:\n    image: python:3-alpine\n    container_name: academy-web\n    command: [\"python3\", \"-c\", \"import time; time.sleep(10**9)\"]\nEOF\ndocker rm -f academy-old academy-web >/dev/null 2>&1 || true\ndocker compose -f ~/study-lab/tienda/compose.yaml up -d\n"
+  },
+  {
+   "id": "publicar",
+   "unit": "Publicar la versión",
+   "kind": "project",
+   "level": 3,
+   "minutes": 40,
+   "title": "Commit, etiqueta, remoto y contenedor",
+   "statement": "Publica ~/study-lab/tienda. leeme.txt dice Academia. El Dockerfile es el de la receta. compose.yaml declara el proyecto academia y el contenedor academy-pub, para no chocar con academy-web. El commit dice publish-1, la etiqueta es v1 y el remoto origin apunta a un repositorio desnudo en ~/study-lab/bare.git, con push. La imagen academia-pub deja ese contenedor en marcha, sin red. Si Docker no está, la parte del contenedor no se puede dar por hecha.",
+   "tasks": [
+    "Orden: ficheros, commit, etiqueta, remoto, push, build, run.",
+    "Aparta tienda y bare.git del intento anterior en una carpeta de reserva.",
+    "No reutilices el nombre academy-web.",
+    "Usa python:3-alpine en el Dockerfile y declara academy-pub en container_name del servicio web."
+   ],
+   "hints": [
+    "El push necesita el commit. La etiqueta también."
+   ],
+   "checks": [
+    {
+     "id": "etiqueta",
+     "type": "look",
+     "label": "La etiqueta v1 está en tienda",
+     "hint": "git tag después del commit.",
+     "on": "git",
+     "command": "tag",
+     "dir": "tienda",
+     "line": [
+      "v1"
+     ]
+    },
+    {
+     "id": "mensaje",
+     "type": "look",
+     "label": "El mensaje es publish-1",
+     "hint": "Un mensaje neutro, el mismo en los dos idiomas.",
+     "on": "git",
+     "command": "log",
+     "text": "publish-1",
+     "dir": "tienda"
+    },
+    {
+     "id": "remoto",
+     "type": "look",
+     "label": "Hay un remoto origin",
+     "hint": "Comprueba el nombre del remoto y la ruta de destino para los envíos.",
+     "on": "git",
+     "command": "remote -v",
+     "text": "origin",
+     "dir": "tienda"
+    },
+    {
+     "id": "receta",
+     "type": "contains",
+     "label": "El Dockerfile usa la base pedida",
+     "hint": "Comprueba la imagen base y su etiqueta en el Dockerfile.",
+     "path": "tienda/Dockerfile",
+     "text": "FROM python:3-alpine"
+    },
+    {
+     "id": "vivo",
+     "type": "container",
+     "label": "academy-pub está en marcha",
+     "hint": "El nombre no es academy-web.",
+     "name": "academy-pub",
+     "state": "running"
+    },
+    {
+     "type": "look",
+     "on": "docker",
+     "command": "inspect academy-pub",
+     "id": "network",
+     "text": "\"NetworkMode\": \"none\"",
+     "label": "El contenedor está aislado de la red",
+     "hint": "Inspecciona la configuración de red del contenedor en ejecución."
+    },
+    {
+     "type": "look",
+     "on": "docker",
+     "command": "inspect academy-pub",
+     "id": "image",
+     "text": "\"Image\": \"academia-pub\"",
+     "label": "El contenedor usa la imagen de la práctica",
+     "hint": "Compara el nombre de la imagen construida con el que usaste al crear el contenedor."
+    },
+    {
+     "type": "contains",
+     "id": "readme",
+     "path": "tienda/leeme.txt",
+     "text": "Academia",
+     "label": "El texto de bienvenida identifica a Academia",
+     "hint": "Comprueba el contenido de leeme.txt en la carpeta de construcción."
+    },
+    {
+     "type": "contains",
+     "id": "compose",
+     "path": "tienda/compose.yaml",
+     "text": "container_name: academy-pub",
+     "label": "Compose asigna el nombre academy-pub",
+     "hint": "Distingue el nombre del servicio del nombre del contenedor."
+    },
+    {
+     "type": "look",
+     "id": "published",
+     "on": "git",
+     "dir": "bare.git",
+     "command": "log --all -1 --format=[%s]",
+     "text": "[publish-1]",
+     "label": "El commit de publicación llegó al repositorio remoto",
+     "hint": "Consulta el historial del repositorio de destino y compáralo con el local."
+    }
+   ],
+   "rollback": "(\nset -e\ndocker rm -f academy-pub\nmkdir -p ~/study-lab\nbackup=$(mktemp -d ~/study-lab/previous.XXXXXXXX) &&\nfor item in tienda bare.git; do\n  if [ -e \"$HOME/study-lab/$item\" ] || [ -L \"$HOME/study-lab/$item\" ]; then\n    mv -- \"$HOME/study-lab/$item\" \"$backup/\"\n  fi\ndone\n)\n",
+   "solution": "(\nset -e\nmkdir -p ~/study-lab\nbackup=$(mktemp -d ~/study-lab/previous.XXXXXXXX) &&\nfor item in tienda bare.git; do\n  if [ -e \"$HOME/study-lab/$item\" ] || [ -L \"$HOME/study-lab/$item\" ]; then\n    mv -- \"$HOME/study-lab/$item\" \"$backup/\"\n  fi\ndone\nmkdir -p ~/study-lab/tienda\ncd ~/study-lab/tienda\nprintf '%s\\n' Academia > leeme.txt\ncat > Dockerfile << 'EOF'\nFROM python:3-alpine\nWORKDIR /app\nCOPY leeme.txt /app/leeme.txt\nCMD [\"python3\", \"-c\", \"import time; time.sleep(10**9)\"]\nEOF\ncat > compose.yaml << 'EOF'\nname: academia\nservices:\n  web:\n    image: python:3-alpine\n    container_name: academy-pub\n    command: [\"python3\", \"-c\", \"import time; time.sleep(10**9)\"]\nEOF\ngit init\ngit add leeme.txt Dockerfile compose.yaml\ngit -c user.name=Study -c user.email=study@study.invalid -c commit.gpgsign=false commit -m publish-1\ngit tag v1\ngit init --bare ~/study-lab/bare.git\ngit remote add origin ~/study-lab/bare.git\ngit push -u origin HEAD\ndocker rm -f academy-pub >/dev/null 2>&1 || true\ndocker build -t academia-pub .\ndocker run -d --name academy-pub --network none academia-pub\n)\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "tienda/Dockerfile"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,438 @@
+{
+ "title": "Disks, network, and backups",
+ "lang": "en",
+ "sources": {
+  "notes": {
+   "title": "Storage notes",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "The partition table",
+  "LVM volumes",
+  "Mounting by UUID",
+  "Swap space",
+  "RAID with mdadm",
+  "An open NFS export",
+  "An iSCSI session",
+  "The snapshot that saves the file",
+  "The night backup"
+ ],
+ "labs": [
+  {
+   "id": "tabla",
+   "unit": "The partition table",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 15,
+   "title": "The 64-megabyte recipe",
+   "statement": "Save a two-line recipe in ~/study-lab/storage/tabla.sfdisk: label: gpt and ,64M,L. Do not apply it. The name of the first piece changes between sda1 and nvme0n1p1, so the check looks at the recipe and not at a device. Applying it, once you know which disk is empty, is a later step and shows up in lsblk.",
+   "tasks": [
+    "Do not point the tool at the system disk."
+   ],
+   "hints": [
+    "The comma is the recipe's format, not fdisk's colon."
+   ],
+   "checks": [
+    {
+     "id": "etiqueta",
+     "type": "contains",
+     "label": "The table is GPT",
+     "hint": "Check the header declaring the table type.",
+     "path": "storage/tabla.sfdisk",
+     "text": "label: gpt"
+    },
+    {
+     "id": "tipo",
+     "type": "contains",
+     "label": "The recipe defines a 64 MiB Linux partition",
+     "hint": "Review the size and partition type fields.",
+     "path": "storage/tabla.sfdisk",
+     "text": ",64M,L"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/storage\nprintf '%s\\n' 'label: gpt' ',64M,L' > ~/study-lab/storage/tabla.sfdisk\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "storage/tabla.sfdisk"
+    }
+   ]
+  },
+  {
+   "id": "volumen",
+   "unit": "LVM volumes",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 25,
+   "title": "vgacademia/datos",
+   "statement": "Create the group vgacademia on a 128 MB loop file under /srv, never on a system disk, and the logical volume datos of 64 megabytes. The check accepts 60 to 70 because of rounding to extents. Remove the group if it already existed, detach the previous loop and wipe old signatures before pvcreate. Do not format it yet.",
+   "tasks": [
+    "wipefs, pvcreate, vgcreate, lvcreate -n datos -L 64M.",
+    "Do not put a mounted disk into the group."
+   ],
+   "hints": [
+    "64G is not 64M.",
+    "Use only a disposable VM and the dedicated lab names. Before repeating, check the devices and run the previous attempt’s rollback. Stop if unrelated data exists."
+   ],
+   "setup": [
+    {
+     "type": "package",
+     "name": "lvm2"
+    }
+   ],
+   "checks": [
+    {
+     "id": "datos",
+     "type": "volume",
+     "label": "datos is about 64 megabytes",
+     "hint": "Make sure you are reading the volume in this exercise’s group.",
+     "group": "vgacademia",
+     "name": "datos",
+     "min_mb": 60,
+     "max_mb": 70
+    }
+   ],
+   "rollback": "(\nset -e\nsudo lvremove -f vgacademia/datos\nsudo vgremove -f vgacademia\nfor img in /srv/study-vgacademia.img; do\n  for dev in $(sudo losetup -j \"$img\" | cut -d: -f1); do sudo losetup -d \"$dev\"; done\n  test -z \"$(sudo losetup -j \"$img\")\"\ndone\nsudo rm -f -- \"$img\"\n)",
+   "solution": "(\nset -e\nsudo vgremove -f vgacademia 2>/dev/null || true\nsudo mkdir -p /srv\nimg=/srv/study-vgacademia.img\ndevs=$(sudo losetup -j \"$img\" | cut -d: -f1)\nfor x in $devs; do sudo losetup -d \"$x\"; done\ntest -z \"$(sudo losetup -j \"$img\")\"\ntest ! -L \"$img\"\nsudo dd if=/dev/zero of=\"$img\" bs=1M count=128 status=none\nloop=$(sudo losetup -f --show \"$img\")\nsudo wipefs -a \"$loop\"\nsudo pvcreate -ff -y \"$loop\"\nsudo vgcreate vgacademia \"$loop\"\nsudo lvcreate -n datos -L 64M vgacademia\n)"
+  },
+  {
+   "id": "montaje",
+   "unit": "Mounting by UUID",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 30,
+   "title": "UUID on /srv/study-mnt",
+   "statement": "Create the group vgmnt, different from vgacademia, with a logical volume datos of 64 megabytes on its own loop file under /srv, never on a system disk. Format it as ext4, mount it on /srv/study-mnt, and record it in fstab by UUID with defaults,nofail. Write listo in ok.txt inside the mount. Delete the old line for that folder first. The loop name in fstab is not good enough: the name can change at reboot. The UUID identifies the filesystem, but fstab does not reattach the loop image on reboot. Without reattachment and volume group activation, nofail allows boot without the mount. Check the current mount and its fstab entry here.",
+   "tasks": [
+    "The UUID comes from blkid of the logical volume, not from a value copied off another machine.",
+    "sudo mount /srv/study-mnt",
+    "ok.txt contains the word listo."
+   ],
+   "hints": [
+    "nofail stops a missing disk from halting boot.",
+    "Use only a disposable VM and the dedicated lab names. Before repeating, check the devices and run the previous attempt’s rollback. Stop if unrelated data exists."
+   ],
+   "setup": [
+    {
+     "type": "package",
+     "name": "lvm2"
+    }
+   ],
+   "checks": [
+    {
+     "id": "datos",
+     "type": "volume",
+     "label": "The logical volume datos is in vgmnt",
+     "hint": "64 megabytes, with room for extents.",
+     "group": "vgmnt",
+     "name": "datos",
+     "min_mb": 60,
+     "max_mb": 70
+    },
+    {
+     "id": "montado",
+     "type": "mount",
+     "label": "The ext4 volume is mounted and listed in fstab",
+     "hint": "Compare the active mount point with the persistent entry.",
+     "path": "/srv/study-mnt",
+     "fstype": "ext4",
+     "boot": "yes"
+    },
+    {
+     "id": "listo",
+     "type": "contains",
+     "label": "ok.txt says listo",
+     "hint": "Inside the mount, not in an empty folder.",
+     "path": "/srv/study-mnt/ok.txt",
+     "text": "listo"
+    },
+    {
+     "id": "fstab",
+     "type": "look",
+     "label": "fstab identifies the /srv/study-mnt volume by UUID",
+     "hint": "Compare the source in that entry with the UUID shown by blkid.",
+     "text": "UUID=",
+     "on": "storage",
+     "command": "findmnt --fstab -n -o SOURCE /srv/study-mnt"
+    }
+   ],
+   "rollback": "(\nset -e\nsudo umount /srv/study-mnt\nsudo sed -i '\\|[[:space:]]/srv/study-mnt[[:space:]]|d' /etc/fstab\nsudo vgremove -f vgmnt\nfor img in /srv/study-vgmnt.img; do\n  for dev in $(sudo losetup -j \"$img\" | cut -d: -f1); do sudo losetup -d \"$dev\"; done\n  test -z \"$(sudo losetup -j \"$img\")\"\ndone\nsudo rm -f -- \"$img\"\n)",
+   "solution": "(\nset -e\nsudo umount /srv/study-mnt 2>/dev/null || true\nsudo vgremove -f vgmnt 2>/dev/null || true\nsudo mkdir -p /srv\nimg=/srv/study-vgmnt.img\ndevs=$(sudo losetup -j \"$img\" | cut -d: -f1)\nfor x in $devs; do sudo losetup -d \"$x\"; done\ntest -z \"$(sudo losetup -j \"$img\")\"\ntest ! -L \"$img\"\nsudo dd if=/dev/zero of=\"$img\" bs=1M count=128 status=none\nloop=$(sudo losetup -f --show \"$img\")\nsudo wipefs -a \"$loop\"\nsudo pvcreate -ff -y \"$loop\"\nsudo vgcreate vgmnt \"$loop\"\nsudo lvcreate -n datos -L 64M vgmnt\nsudo mkfs.ext4 -F /dev/vgmnt/datos\nsudo mkdir -p /srv/study-mnt\nuuid=$(sudo blkid -s UUID -o value /dev/vgmnt/datos)\ntest -n \"$uuid\"\nsudo sed -i '\\|[[:space:]]/srv/study-mnt[[:space:]]|d' /etc/fstab\necho \"UUID=${uuid} /srv/study-mnt ext4 defaults,nofail 0 2\" | sudo tee -a /etc/fstab\nsudo mount /srv/study-mnt\nmountpoint -q /srv/study-mnt\necho listo | sudo tee /srv/study-mnt/ok.txt >/dev/null\n)"
+  },
+  {
+   "id": "intercambio",
+   "unit": "Swap space",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "A 64-megabyte file",
+   "statement": "Create /srv/study-swap, 64 megabytes, mode 600, sign it with mkswap, activate it, and record it in fstab as swap with sw,nofail. The check looks for this path in swapon --show. Some other swap the machine already had does not count. A file that was created and not activated does not either.",
+   "tasks": [
+    "swapoff before you repeat mkswap.",
+    "Remove the old fstab line before you add the new one."
+   ],
+   "hints": [
+    "chmod 600: a dumped page can hold data from a process.",
+    "Use only a disposable VM and the dedicated lab names. Before repeating, check the devices and run the previous attempt’s rollback. Stop if unrelated data exists."
+   ],
+   "checks": [
+    {
+     "id": "activo",
+     "type": "look",
+     "label": "swapon lists this file",
+     "hint": "It has to be active, not only created.",
+     "on": "storage",
+     "command": "swapon --show",
+     "text": "/srv/study-swap"
+    },
+    {
+     "id": "fstab",
+     "type": "contains",
+     "label": "fstab remembers the swap",
+     "hint": "The path, the swap type, and nofail.",
+     "path": "/etc/fstab",
+     "text": "/srv/study-swap"
+    }
+   ],
+   "rollback": "(\nset -e\nsudo swapoff /srv/study-swap\nsudo sed -i '\\|^[[:space:]]*/srv/study-swap[[:space:]]|d' /etc/fstab\nsudo rm -f /srv/study-swap\n)",
+   "solution": "(\nset -e\nif sudo swapon --show=NAME --noheadings | grep -Fxq /srv/study-swap; then sudo swapoff /srv/study-swap; fi\nsudo install -m 600 /dev/null /srv/study-swap\nsudo dd if=/dev/zero of=/srv/study-swap bs=1M count=64 status=none\nsudo chmod 600 /srv/study-swap\nsudo mkswap /srv/study-swap\nsudo swapon /srv/study-swap\nsudo sed -i '\\|^[[:space:]]*/srv/study-swap[[:space:]]|d' /etc/fstab\necho '/srv/study-swap none swap sw,nofail 0 0' | sudo tee -a /etc/fstab\n)"
+  },
+  {
+   "id": "raid",
+   "unit": "RAID with mdadm",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 25,
+   "title": "A mirror named academia",
+   "statement": "Create /dev/md/academia, RAID1, from two 32-megabyte files attached as loops. Do not ask for two physical disks. The check looks for raid1 in mdadm --detail of that name. Answer yes to the question, because a pasted solution cannot wait. Do not use losetup -D: it would release every loop on the machine.",
+   "tasks": [
+    "Stop the academia array if it already existed, and create it again.",
+    "--level=1 --raid-devices=2 --metadata=1.2 --force."
+   ],
+   "hints": [
+    "raid0 does not pass, even if the detail exists.",
+    "Use only a disposable VM and the dedicated lab names. Before repeating, check the devices and run the previous attempt’s rollback. Stop if unrelated data exists."
+   ],
+   "setup": [
+    {
+     "type": "package",
+     "name": "mdadm"
+    }
+   ],
+   "checks": [
+    {
+     "id": "nivel",
+     "type": "look",
+     "label": "The array is raid1",
+     "hint": "Inspect the active array level rather than its member disks.",
+     "on": "storage",
+     "command": "mdadm --detail /dev/md/academia",
+     "text": "raid1"
+    }
+   ],
+   "rollback": "(\nset -e\nsudo mdadm --stop /dev/md/academia\nfor img in /srv/study-raid/a.img /srv/study-raid/b.img; do\n  for dev in $(sudo losetup -j \"$img\" | cut -d: -f1); do sudo losetup -d \"$dev\"; done\n  test -z \"$(sudo losetup -j \"$img\")\"\ndone\nsudo rm -f /srv/study-raid/a.img /srv/study-raid/b.img\n)",
+   "solution": "(\nset -e\nif ! sudo mdadm --version >/dev/null 2>&1; then sudo apt-get update && sudo apt-get install -y mdadm || sudo dnf install -y mdadm; fi\nsudo mdadm --stop /dev/md/academia 2>/dev/null || true\nsudo mkdir -p /srv/study-raid\nfor img in /srv/study-raid/a.img /srv/study-raid/b.img; do\n  for dev in $(sudo losetup -j \"$img\" | cut -d: -f1); do sudo losetup -d \"$dev\"; done\n  test -z \"$(sudo losetup -j \"$img\")\"\ndone\nsudo dd if=/dev/zero of=/srv/study-raid/a.img bs=1M count=32 status=none\nsudo dd if=/dev/zero of=/srv/study-raid/b.img bs=1M count=32 status=none\na=$(sudo losetup -f --show /srv/study-raid/a.img)\nb=$(sudo losetup -f --show /srv/study-raid/b.img)\nprintf 'yes\\n' | sudo mdadm --create /dev/md/academia --level=1 --raid-devices=2 --metadata=1.2 --force \"$a\" \"$b\"\n)"
+  },
+  {
+   "id": "nfs-abierto",
+   "unit": "An open NFS export",
+   "kind": "incident",
+   "level": 2,
+   "minutes": 25,
+   "title": "Only 127.0.0.1",
+   "statement": "Review ~/study-lab/storage/export.draft without publishing it. In /etc/exports restrict /srv/study-share to 127.0.0.1 with rw,sync,no_subtree_check. Preserve unrelated exports and verify the active clients after applying the change.",
+   "tasks": [
+    "The folder exists and ok.txt contains listo.",
+    "exportfs -ra after the edit.",
+    "Use the options in the stated order. Save only the active entries for /srv/study-share in ~/study-lab/storage/exports.txt using sudo /usr/sbin/exportfs -s | awk '$1 == \"/srv/study-share\"' > ~/study-lab/storage/exports.txt"
+   ],
+   "hints": [
+    "A second line with an asterisk is still an open export.",
+    "Use only a disposable VM and the dedicated lab names. Before repeating, check the devices and run the previous attempt’s rollback. Stop if unrelated data exists."
+   ],
+   "checks": [
+    {
+     "id": "linea",
+     "type": "contains",
+     "label": "The client is 127.0.0.1",
+     "hint": "The whole line, with the options.",
+     "path": "/etc/exports",
+     "text": "127.0.0.1(rw,sync,no_subtree_check)"
+    },
+    {
+     "id": "lista",
+     "type": "look",
+     "label": "exportfs publishes the folder",
+     "hint": "exportfs -ra, not only the file.",
+     "on": "storage",
+     "command": "exportfs -v",
+     "text": "/srv/study-share"
+    },
+    {
+     "type": "contains",
+     "id": "report",
+     "path": "storage/exports.txt",
+     "text": "127.0.0.1(",
+     "label": "The report lists the local client for /srv/study-share",
+     "hint": "Save the active exports after reloading the configuration."
+    },
+    {
+     "id": "world",
+     "label": "The export does not allow every client",
+     "hint": "Check /srv/study-share for wildcard clients and refresh the report after applying changes.",
+     "type": "absent",
+     "path": "storage/exports.txt",
+     "text": "*("
+    }
+   ],
+   "rollback": "(\nset -e\nsudo sed -i '\\|^[[:space:]]*/srv/study-share[[:space:]]|d' /etc/exports\nsudo exportfs -ra || true\n)",
+   "solution": "(\nset -e\nif ! command -v exportfs >/dev/null; then\n  if command -v apt-get >/dev/null; then\n    sudo apt-get update\n    sudo apt-get install -y nfs-kernel-server\n  elif command -v dnf >/dev/null; then\n    sudo dnf install -y nfs-utils\n  fi\nfi\nsudo mkdir -p /srv/study-share\necho listo | sudo tee /srv/study-share/ok.txt >/dev/null\nsudo touch /etc/exports\nsudo sed -i '\\|^[[:space:]]*/srv/study-share[[:space:]]|d' /etc/exports\necho '/srv/study-share 127.0.0.1(rw,sync,no_subtree_check)' | sudo tee -a /etc/exports\nsudo exportfs -ra\nmkdir -p ~/study-lab/storage\nsudo /usr/sbin/exportfs -s | awk '$1 == \"/srv/study-share\"' > ~/study-lab/storage/exports.txt\n)",
+   "setup": [
+    {
+     "type": "file",
+     "path": "storage/export.draft",
+     "text": "/srv/study-share *(rw,sync,no_subtree_check)\n"
+    },
+    {
+     "type": "remove",
+     "path": "storage/exports.txt"
+    }
+   ]
+  },
+  {
+   "id": "iscsi",
+   "unit": "An iSCSI session",
+   "kind": "exercise",
+   "level": 3,
+   "minutes": 35,
+   "title": "A session against localhost",
+   "statement": "Bring up a local iSCSI target and log in to it. The name is iqn.2026-03.lab.academia:disco. The store is the file /srv/study-iscsi.img, 32 megabytes, as the fileio backstore academia. The portal is 127.0.0.1:3260, with no authentication, with generate_node_acls and practice writes. The check looks for the iqn in iscsiadm -m session. Without a session the exercise is not done, and an invented session is not copied. The packages may be called targetcli or targetcli-fb, plus the initiator.",
+   "tasks": [
+    "Check in configfs that 127.0.0.1:3260 is the only portal before creating the LUN and allowing unauthenticated writes. Stop if any additional IPv4 or IPv6 portal remains.",
+    "discovery and login against 127.0.0.1."
+   ],
+   "hints": [
+    "Discovery without login does not create a session.",
+    "Use only a disposable VM and the dedicated lab names. Before repeating, check the devices and run the previous attempt’s rollback. Stop if unrelated data exists."
+   ],
+   "checks": [
+    {
+     "id": "sesion",
+     "type": "look",
+     "label": "A session with the practice target is active",
+     "hint": "Discovery alone does not start a session.",
+     "on": "storage",
+     "command": "iscsiadm -m session",
+     "text": "iqn.2026-03.lab.academia:disco"
+    }
+   ],
+   "rollback": "(\nset -e\niqn=iqn.2026-03.lab.academia:disco\nsudo iscsiadm -m node -T \"$iqn\" -p 127.0.0.1:3260 --logout\nsudo iscsiadm -m node -T \"$iqn\" -p 127.0.0.1:3260 -o delete\nsudo targetcli /iscsi delete \"$iqn\"\nsudo targetcli /backstores/fileio delete academia\nsudo targetcli saveconfig\nsudo rm -f /srv/study-iscsi.img\n)",
+   "solution": "(\nset -e\niqn=iqn.2026-03.lab.academia:disco\nif ! command -v targetcli >/dev/null || ! command -v iscsiadm >/dev/null; then\n  if command -v apt-get >/dev/null; then\n    sudo apt-get update\n    sudo apt-get install -y open-iscsi targetcli-fb || sudo apt-get install -y open-iscsi targetcli\n  elif command -v dnf >/dev/null; then\n    sudo dnf install -y targetcli iscsi-initiator-utils\n  fi\nfi\nsudo test ! -e /srv/study-iscsi.img\nsudo test ! -L /srv/study-iscsi.img\nsudo dd if=/dev/zero of=/srv/study-iscsi.img bs=1M count=32 status=none\nsudo targetcli /backstores/fileio create academia /srv/study-iscsi.img\nsudo targetcli /iscsi create \"$iqn\"\nnp=\"/sys/kernel/config/target/iscsi/$iqn/tpgt_1/np\"\nif sudo test -d \"$np/0.0.0.0:3260\"; then\n  sudo targetcli /iscsi/\"$iqn\"/tpg1/portals delete 0.0.0.0 3260\nfi\nsudo targetcli /iscsi/\"$iqn\"/tpg1/portals create 127.0.0.1 3260\ntest \"$(sudo ls -1 \"$np\")\" = 127.0.0.1:3260\nsudo targetcli /iscsi/\"$iqn\"/tpg1/luns create /backstores/fileio/academia\nsudo targetcli /iscsi/\"$iqn\"/tpg1 set attribute generate_node_acls=1 authentication=0 demo_mode_write_protect=0\nsudo targetcli saveconfig\nsudo iscsiadm -m discovery -t st -p 127.0.0.1\nsudo iscsiadm -m node -T \"$iqn\" -p 127.0.0.1 --login\n\nsudo iscsiadm -m session\n)"
+  },
+  {
+   "id": "foto",
+   "unit": "The snapshot that saves the file",
+   "kind": "incident",
+   "level": 3,
+   "minutes": 35,
+   "title": "bien is still on the snapshot",
+   "statement": "The group vgfoto lives on a 64-megabyte loop file, separate from the other images. Create the logical volume datos of 32 megabytes, write bien in bien.txt, unmount, and create the snapshot foto of 16 megabytes. Mount the origin again, change it to mal, and mount the snapshot on /srv/study-foto. Someone who mounts the origin reads mal and does not pass. The check reads bien and looks for foto, between 12 and 20 megabytes.",
+   "tasks": [
+    "The snapshot is created while the file still says bien.",
+    "Mount /dev/vgfoto/foto on /srv/study-foto, not the live volume."
+   ],
+   "hints": [
+    "A tiny snapshot becomes invalid as soon as you write mal.",
+    "Use only a disposable VM and the dedicated lab names. Before repeating, check the devices and run the previous attempt’s rollback. Stop if unrelated data exists."
+   ],
+   "setup": [
+    {
+     "type": "package",
+     "name": "lvm2"
+    }
+   ],
+   "checks": [
+    {
+     "id": "snap",
+     "type": "volume",
+     "label": "The foto snapshot has the expected size",
+     "hint": "Distinguish snapshot space from the original volume size.",
+     "group": "vgfoto",
+     "name": "foto",
+     "min_mb": 12,
+     "max_mb": 20
+    },
+    {
+     "id": "bien",
+     "type": "contains",
+     "label": "The snapshot keeps the word bien",
+     "hint": "If it says mal, you mounted the live volume.",
+     "path": "/srv/study-foto/bien.txt",
+     "text": "bien"
+    }
+   ],
+   "rollback": "(\nset -e\nsudo umount /srv/study-foto\nsudo lvremove -f vgfoto/foto vgfoto/datos\nsudo vgremove -f vgfoto\nfor img in /srv/study-vgfoto.img; do\n  for dev in $(sudo losetup -j \"$img\" | cut -d: -f1); do sudo losetup -d \"$dev\"; done\n  test -z \"$(sudo losetup -j \"$img\")\"\ndone\nsudo rm -f -- \"$img\"\n)",
+   "solution": "(\nset -e\nsudo umount /srv/study-foto /srv/study-vivo 2>/dev/null || true\nsudo lvremove -f vgfoto/foto vgfoto/datos 2>/dev/null || true\nsudo vgremove -f vgfoto 2>/dev/null || true\nsudo mkdir -p /srv\nimg=/srv/study-vgfoto.img\ndevs=$(sudo losetup -j \"$img\" | cut -d: -f1)\nfor x in $devs; do sudo losetup -d \"$x\"; done\ntest -z \"$(sudo losetup -j \"$img\")\"\ntest ! -L \"$img\"\nsudo dd if=/dev/zero of=\"$img\" bs=1M count=64 status=none\nloop=$(sudo losetup -f --show \"$img\")\nsudo wipefs -a \"$loop\"\nsudo pvcreate -ff -y \"$loop\"\nsudo vgcreate vgfoto \"$loop\"\nsudo lvcreate -n datos -L 32M vgfoto\nsudo mkfs.ext4 -F /dev/vgfoto/datos\nsudo mkdir -p /srv/study-vivo\nsudo mount /dev/vgfoto/datos /srv/study-vivo\necho bien | sudo tee /srv/study-vivo/bien.txt >/dev/null\nsudo umount /srv/study-vivo\nsudo lvcreate --size 16M --snapshot --name foto /dev/vgfoto/datos\nsudo mount /dev/vgfoto/datos /srv/study-vivo\necho mal | sudo tee /srv/study-vivo/bien.txt >/dev/null\nsudo umount /srv/study-vivo\nsudo mkdir -p /srv/study-foto\nsudo mount /dev/vgfoto/foto /srv/study-foto\n)"
+  },
+  {
+   "id": "copia",
+   "unit": "The night backup",
+   "kind": "project",
+   "level": 3,
+   "minutes": 25,
+   "title": "noche.tar and its restore",
+   "statement": "Leave listo in ~/study-lab/share/ok.txt. The script ~/study-lab/storage/copia.sh archives that file into ~/study-lab/backup/noche.tar and restores it into ~/study-lab/restore. Run it. The check looks at the archive, the restored word, and that the script names noche.tar. Cron and root are not required. If deleting share also deletes restore, you did not copy.",
+   "tasks": [
+    "tar -C so that inside the archive the path is ok.txt.",
+    "Extract into restore, not on top of share.",
+    "Run the script. Saving it does not create the archive."
+   ],
+   "hints": [
+    "Write listo in share before you archive."
+   ],
+   "checks": [
+    {
+     "id": "archivo",
+     "type": "path",
+     "label": "The night archive exists",
+     "hint": "Check the destination directory of the tar archive.",
+     "path": "backup/noche.tar",
+     "kind": "file"
+    },
+    {
+     "id": "restaurado",
+     "type": "contains",
+     "label": "restore/ok.txt says listo",
+     "hint": "Out of the tar, not written by hand.",
+     "path": "restore/ok.txt",
+     "text": "listo"
+    },
+    {
+     "id": "script",
+     "type": "contains",
+     "label": "The script names the archive",
+     "hint": "Check that the script creates and restores the same tar archive.",
+     "path": "storage/copia.sh",
+     "text": "noche.tar"
+    }
+   ],
+   "solution": "mkdir -p ~/study-lab/share ~/study-lab/backup ~/study-lab/storage\nprintf '%s\\n' listo > ~/study-lab/share/ok.txt\ncat > ~/study-lab/storage/copia.sh << 'EOF'\n#!/bin/sh\ntar -C \"$HOME/study-lab/share\" -cf \"$HOME/study-lab/backup/noche.tar\" ok.txt\nmkdir -p \"$HOME/study-lab/restore\"\ntar -C \"$HOME/study-lab/restore\" -xf \"$HOME/study-lab/backup/noche.tar\"\nEOF\nsh ~/study-lab/storage/copia.sh\n",
+   "setup": [
+    {
+     "type": "remove",
+     "path": "backup/noche.tar"
+    },
+    {
+     "type": "remove",
+     "path": "restore/ok.txt"
+    },
+    {
+     "type": "remove",
+     "path": "storage/copia.sh"
+    }
+   ]
+  }
+ ]
+}

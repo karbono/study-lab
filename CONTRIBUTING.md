@@ -6,7 +6,7 @@ Issues and pull requests are welcome, in English or Spanish.
 
 - Never attach real courses, books, transcripts, access keys or progress files. Reproduce the problem with invented material.
 - The server uses the Python standard library only. NumPy and Pillow are optional. The pages use no framework and no build step.
-- Every text of the interface goes in English and Spanish, and every page has to work at 360 px wide, in dark and light mode.
+- Every text of the interface goes in English and Spanish. Pages are designed for a computer (1366 px and up) and have to be usable at 360 px, in dark and light mode.
 - Add a test for what you change and run them all:
 
 ```sh

@@ -1,0 +1,192 @@
+{
+ "title": "Networks on real equipment",
+ "lang": "en",
+ "sources": {
+  "notes": {
+   "title": "Study Lab notes",
+   "kind": "notes",
+   "date": "2026"
+  }
+ },
+ "objectives": [
+  "OSPF neighbors with FRRouting",
+  "BGP summary with FRRouting",
+  "Routes stored in PostgreSQL",
+  "Network notices in PostgreSQL",
+  "FortiGate status",
+  "VLANs on a Cisco switch"
+ ],
+ "labs": [
+  {
+   "id": "ospf-neighbors",
+   "unit": "OSPF neighbors with FRRouting",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 15,
+   "title": "An OSPF neighbor in Full",
+   "statement": "The lab router already speaks OSPF with its neighbor. Check that the exchange has finished.",
+   "tasks": ["Open FRRouting.", "Look at the OSPF neighbors and keep the state."],
+   "hints": ["Full means the link-state databases already match."],
+   "checks": [
+    {
+     "id": "full",
+     "type": "look",
+     "on": "frr",
+     "command": "show ip ospf neighbor",
+     "line": ["Full"],
+     "label": "An OSPF neighbor is in state Full",
+     "hint": "Init or 2-Way means the neighbor has not finished."
+    }
+   ]
+  },
+  {
+   "id": "bgp-summary",
+   "unit": "BGP summary with FRRouting",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 15,
+   "title": "The BGP summary",
+   "statement": "Enable BGP in FRRouting on the lab router and configure local AS 65001 with neighbor 192.0.2.2 in AS 65002.",
+   "tasks": [
+    "Set bgpd=yes in /etc/frr/daemons and restart frr.",
+    "Configure the AS and neighbor with vtysh. Check the IPv4 summary. The neighbor must be listed even if the session never comes up."
+   ],
+   "hints": [
+    "The first line identifies the BGP router."
+   ],
+   "checks": [
+    {
+     "id": "summary",
+     "type": "look",
+     "on": "frr",
+     "command": "show ip bgp summary",
+     "label": "The summary shows local AS 65001",
+     "hint": "Check the AS number on the first line of the summary.",
+     "line": [
+      "BGP router identifier",
+      "local AS number 65001"
+     ]
+    },
+    {
+     "id": "peer",
+     "label": "Neighbor 192.0.2.2 belongs to AS 65002",
+     "hint": "Check the address and remote AS in the neighbor table.",
+     "type": "look",
+     "on": "frr",
+     "command": "show ip bgp summary",
+     "line": [
+      "192.0.2.2",
+      "65002"
+     ]
+    }
+   ],
+   "solution": "sudo sed -i 's/^bgpd=.*/bgpd=yes/' /etc/frr/daemons\nsudo systemctl restart frr\nsudo vtysh -c 'configure terminal' -c 'router bgp 65001' -c 'neighbor 192.0.2.2 remote-as 65002' -c 'end' -c 'show ip bgp summary'"
+  },
+  {
+   "id": "saved-routes",
+   "unit": "Routes stored in PostgreSQL",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "The active route",
+   "statement": "Practice routes live in study_lab.rutas. Keep the one marked active.",
+   "tasks": ["Open the study_lab database.", "Read the destination of the active route."],
+   "hints": ["The active column is a boolean."],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "rutas",
+     "columns": [["destino", "text"], ["via", "text"], ["activa", "bool"]],
+     "rows": [["10.8.0.0/16", "10.1.1.1", true]]
+    }
+   ],
+   "checks": [
+    {
+     "id": "destino",
+     "type": "query",
+     "on": "postgresql",
+     "sql": "select destino from study_lab.rutas where activa",
+     "value": "10.8.0.0/16",
+     "label": "The active route is 10.8.0.0/16",
+     "hint": "Filter on the active column."
+    }
+   ]
+  },
+  {
+   "id": "net-notices",
+   "unit": "Network notices in PostgreSQL",
+   "kind": "exercise",
+   "level": 2,
+   "minutes": 20,
+   "title": "Notices that matter",
+   "statement": "Network notices are in study_lab.avisos. Count the ones above level 1.",
+   "tasks": ["Count the rows whose level is greater than 1."],
+   "hints": ["count(*) returns a single number."],
+   "setup": [
+    {
+     "type": "table",
+     "on": "postgresql",
+     "name": "avisos",
+     "columns": [["nivel", "int"], ["texto", "text"]],
+     "rows": [[2, "link down"], [1, "ok"]]
+    }
+   ],
+   "checks": [
+    {
+     "id": "cuantos",
+     "type": "query",
+     "on": "postgresql",
+     "sql": "select count(*) from study_lab.avisos where nivel > 1",
+     "value": "1",
+     "label": "One notice is above level 1",
+     "hint": "Level 1 is not part of the count."
+    }
+   ]
+  },
+  {
+   "id": "fortigate-status",
+   "unit": "FortiGate status",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 10,
+   "title": "FortiGate version",
+   "statement": "Before touching policies, confirm that the FortiGate answers and reports its version.",
+   "tasks": ["Ask for the system status.", "Find the version line."],
+   "hints": ["A read-only account is enough for this command."],
+   "checks": [
+    {
+     "id": "version",
+     "type": "look",
+     "on": "fortios",
+     "command": "get system status",
+     "text": "Version",
+     "label": "The FortiGate reports its version",
+     "hint": "The line starts with Version."
+    }
+   ]
+  },
+  {
+   "id": "cisco-vlans",
+   "unit": "VLANs on a Cisco switch",
+   "kind": "exercise",
+   "level": 1,
+   "minutes": 10,
+   "title": "The default VLAN",
+   "statement": "On the lab switch, VLAN 1 is still there. Check that it is active.",
+   "tasks": ["Ask for the VLAN summary.", "Find the default VLAN."],
+   "hints": ["default and active are on the same line."],
+   "checks": [
+    {
+     "id": "vlan1",
+     "type": "look",
+     "on": "cisco-ios",
+     "command": "show vlan brief",
+     "line": ["default", "active"],
+     "label": "The default VLAN is active",
+     "hint": "The first VLAN in the table is default."
+    }
+   ]
+  }
+ ]
+}

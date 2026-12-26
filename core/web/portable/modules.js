@@ -2,8 +2,9 @@
 // Course path, practice, target and merge review. Each view hides itself when a course has nothing for it.
 window.StudyModules = ctx => {
   const { el, icon, btn, box, row, p, info, detail, select, input, t, excerpt, copyBox, kicker } = ctx;
-  const ui = { unit: "", tab: "theory", kind: "", script: {}, output: {}, result: {}, target: null, open: new Set(), scope: "pending", text: {} };
-  let env = null;
+  const ui = { unit: "", tab: "theory", sideLab: "", kind: "", script: {}, output: {}, result: {}, fault: {}, target: null, open: new Set(), scope: "pending", text: {} };
+  const turns = {}, running = new Set();
+  let env = null, chKey = null;
 
   const KIND = {
     exercise: () => t("Exercise", "Ejercicio"), incident: () => t("Incident", "Incidente"), project: () => t("Project", "Proyecto"),
@@ -14,7 +15,23 @@ window.StudyModules = ctx => {
     files: () => t("Files", "Ficheros"), network: () => t("Ports", "Puertos"), http: () => t("HTTP requests", "Peticiones HTTP"),
     systemd: () => "systemd", docker: () => "Docker", kubernetes: () => "Kubernetes", root: () => t("Administrator", "Administrador"),
     reboot: () => t("Reboot", "Reinicio"),
+    fortios: () => "FortiGate", panos: () => "PAN-OS", opnsense: () => "OPNsense", checkpoint: () => "Check Point",
+    "cisco-ios": () => "Cisco IOS", "cisco-nxos": () => "Cisco NX-OS", junos: () => "Junos", "arista-eos": () => "Arista EOS",
+    mikrotik: () => "MikroTik", vyos: () => "VyOS", srlinux: () => "SR Linux", "aruba-cx": () => "Aruba CX",
+    comware: () => "Comware", "huawei-vrp": () => "Huawei VRP", "dell-os10": () => "Dell OS10",
+    windows: () => "Windows", postgresql: () => "PostgreSQL", mysql: () => "MySQL", mssql: () => "SQL Server",
+    oracle: () => "Oracle", mongodb: () => "MongoDB", redis: () => "Redis", frr: () => "FRRouting",
+    aws: () => "AWS", azure: () => "Azure", gcloud: () => "Google Cloud",
+    git: () => "Git", helm: () => "Helm", tofu: () => "OpenTofu", storage: () => t("Storage", "Almacenamiento"),
+    python: () => "Python", node: () => "Node.js", go: () => "Go", c: () => "C", java: () => "Java", julia: () => "Julia",
   };
+  // Checkboxes of a Linux machine. Equipment (FortiGate, Cisco, …) is connected, not ticked.
+  function linuxCaps() {
+    if (!env) return [];
+    if (env.machineCaps) return env.machineCaps;
+    if (env.remedy) return env.caps.filter(k => env.remedy[k]?.do !== "connect");
+    return env.caps;
+  }
   const GAP = {
     theory: () => t("explanation", "explicación"), example: () => t("example", "ejemplo"),
     practice: () => t("practice", "práctica"), assessment: () => t("way to check it", "forma de comprobarlo"),
@@ -104,29 +121,75 @@ window.StudyModules = ctx => {
     ctx.show("path", "");
     document.getElementById("topic-" + x.id)?.scrollIntoView({ block: "start" });
   }
+  function unitMeta(u) {
+    const mine = labs().filter(l => l.unit === u.id), count = k => mine.filter(l => l.kind === k).length;
+    const parts = [
+      u.examples.length ? many(u.examples.length, "example|examples", "ejemplo|ejemplos") : "",
+      u.alternatives.length ? many(u.alternatives.length, "alternative|alternatives", "alternativa|alternativas") : "",
+      count("exercise") ? KIND.exercise() : "",
+      count("incident") ? KIND.incident() : "",
+      count("project") ? KIND.project() : "",
+    ].filter(Boolean);
+    return parts.join(" · ");
+  }
   function chapterRow(u) {
-    const at = units().indexOf(u), fresh = updated(u), ok = done(u) && !fresh, pills = unitPills(u);
-    const b = el("button", "chapter unit-tile" + (ok ? " done" : fresh ? " warn" : "") + (u === nextUnit() ? " now" : ""),
-      el("span", "n", fresh ? "!" : ok ? "✓" : String(at + 1)), el("b", "", u.title), el("span", "t", u.minutes ? StudyAcademy.time(u.minutes) : ""), pills.some(Boolean) ? el("span", "chip-row", pills) : null);
+    const at = units().indexOf(u), fresh = updated(u), ok = done(u) && !fresh, isNext = u === nextUnit();
+    const meta = unitMeta(u);
+    const noteRow = (fresh || meta)
+      ? el("span", "ch-meta",
+          fresh ? pill(t("Updated since you read it", "Actualizado desde que lo leíste"), "warn") : null,
+          meta ? el("span", "ch-meta-txt", meta) : null)
+      : null;
+    const b = el("button", "chapter unit-tile" + (ok ? " done" : fresh ? " warn" : "") + (isNext ? " now" : ""),
+      el("span", "n", fresh ? "!" : ok ? "✓" : String(at + 1)),
+      el("span", "ch-body", el("b", "", u.title), noteRow),
+      el("span", "ch-end", isNext ? pill(t("Next", "Siguiente"), "accent") : null, u.minutes ? el("span", "t", StudyAcademy.time(u.minutes)) : null, el("span", "ch-arrow", icon("chevron"))));
     b.type = "button";
     b.onclick = () => ctx.show("path", u.id);
     if (ok) b.setAttribute("aria-label", u.title + " · " + t("done", "hecho"));
     return b;
   }
   function path(id) {
-    if (id !== undefined) { ui.unit = id; ui.tab = "theory"; }
+    if (id !== undefined) { ui.unit = id; ui.tab = "theory"; ui.sideLab = ""; }
     const u = units().find(x => x.id === ui.unit);
     if (u) return unitView(u);
     const all = units(), count = all.filter(done).length, next = nextUnit(), groups = themes();
-    const go = next ? btn("", () => ctx.show("path", next.id), true, { id: "next-chapter" }) : null;
+    const go = next ? btn("", () => ctx.openChapterTransition ? ctx.openChapterTransition(next.id, null) : ctx.show("path", next.id), true, { id: "next-chapter" }) : null;
     if (go) { go.className = "btn"; go.append(icon("play"), count ? t("Continue", "Seguir") : t("Start", "Empezar")); }
-    stage({ picture: ctx.cover(), title: t("Topics", "Temas"), more: [go],
-      sub: [count === all.length ? t("Every chapter is complete.", "Has completado todos los capítulos.") : count + t(" of ", " de ") + many(all.length, "chapter|chapters", "capítulo|capítulos") + (next ? t(". Next: ", ". Sigue: ") + next.title : "")] });
+    const litWord = count === 1 ? t("chapter lit", "capítulo encendido") : t("chapters lit", "capítulos encendidos");
+    const subText = count === all.length
+      ? t("Every chapter is lit.", "Todos los capítulos encendidos.")
+      : `${count} ${t("of", "de")} ${all.length} ${litWord}` + (next ? t(" · next “", " · sigue «") + next.title + (t("”", "»")) : "");
+    stage({
+      size: "mid",
+      picture: ctx.cover(),
+      living: ctx.coursePieces ? {
+        photo: ctx.cover(),
+        color: window.StudyAcademy?.style(ctx.meta() || { title: ctx.course().title }).color,
+        title: ctx.course().title,
+        pieces: ctx.coursePieces(),
+        current: next?.id,
+        lang: ctx.lang ? ctx.lang() : "es",
+      } : null,
+      livingOverlay: true,
+      title: t("Topics", "Temas"),
+      more: [go],
+      sub: [subText],
+    });
     if (!groups) return ctx.view.append(el("div", "chapters", all.map(chapterRow)));
-    ctx.view.append(el("div", "", groups.map(x => {
+    const jump = el("nav", "topic-jump", groups.map(x => {
+      const n = x.units.filter(done).length, isNow = x.units.includes(next), isDone = n === x.units.length;
+      const b = el("button", "tj-btn" + (isDone ? " done" : isNow ? " now" : ""), icon(isDone ? "check" : StudyTopicIcon(name(x), "chapters")), el("span", "", name(x)), el("span", "tj-count", n + "/" + x.units.length));
+      b.type = "button";
+      b.onclick = () => document.getElementById("topic-" + x.id)?.scrollIntoView({ behavior: StudyFlow.calm() ? "auto" : "smooth", block: "start" });
+      return b;
+    }));
+    jump.setAttribute("aria-label", t("Jump to topic", "Ir al tema"));
+    ctx.view.append(jump, el("div", "topics-list", groups.map(x => {
       const n = x.units.filter(done).length, head = el("div", "f theme-photo", el("div", "", el("h2", "", name(x)), el("p", "", n + t(" of ", " de ") + many(x.units.length, "chapter|chapters", "capítulo|capítulos"))));
       head.prepend(StudyPhotos.img(x.photo));
-      const box = el("section", "theme", head, x.units.length > 1 ? StudyAcademy.segments(x.units.map(u => ({ title: u.title, done: done(u) && !updated(u), warn: updated(u), now: u === next, go: () => ctx.show("path", u.id) }))) : null,
+      const box = el("section", "theme" + (x.units.length === 1 ? " single" : x.units.length === 2 ? " few" : ""), head,
+        x.units.length > 1 ? StudyAcademy.segments(x.units.map(u => ({ title: u.title, done: done(u) && !updated(u), warn: updated(u), now: u === next, go: () => ctx.show("path", u.id) }))) : null,
         el("div", "chapters", x.units.map(chapterRow)));
       box.id = "topic-" + x.id;
       return box;
@@ -140,18 +203,41 @@ window.StudyModules = ctx => {
       count("exercise") ? pill(KIND.exercise()) : null, count("incident") ? pill(KIND.incident(), "warn") : null,
       count("project") ? pill(KIND.project(), "info") : null];
   }
+  function buildChapterIndex(all, current) {
+    const doneCount = all.filter(done).length, pctDone = all.length ? Math.round(100 * doneCount / all.length) : 0;
+    const groups = themes();
+    const item = x => {
+      const i = all.indexOf(x), fresh = updated(x), ok = done(x) && !fresh, cur = x === current;
+      const b = el("button", "ch-idx-item" + (ok ? " done" : fresh ? " warn" : "") + (cur ? " now" : ""),
+        el("span", "ch-idx-n", fresh ? "!" : ok ? "✓" : String(i + 1)),
+        el("span", "ch-idx-t", x.title));
+      b.type = "button";
+      if (cur) b.setAttribute("aria-current", "page");
+      b.onclick = () => ctx.show("path", x.id);
+      return b;
+    };
+    const bar = el("span", "bar", el("i"));
+    bar.firstChild.style.width = pctDone + "%";
+    const body = el("div", "ch-idx-body", groups ? groups.map(g => el("div", "ch-idx-group", el("div", "ch-idx-gname", name(g)), g.units.map(item))) : all.map(item));
+    return el("div", "ch-idx-inner",
+      el("div", "ch-idx-head", el("strong", "", t("Course index", "Índice del curso")), el("span", "muted small", doneCount + "/" + all.length)),
+      bar, body);
+  }
   function unitView(u) {
     const all = units(), at = all.indexOf(u), group = themeOf(u), mine = k => labs().filter(l => l.unit === u.id && l.kind === k), exam = ctx.meta()?.plan?.goal === "exam";
-    stage({ size: "mid", picture: photo(u), title: u.title, back: { label: t("Topics", "Temas"), go: () => ctx.show("path", "") },
-      sub: [[group ? name(group) : "", (group ? t("chapter ", "capítulo ") : t("Chapter ", "Capítulo ")) + (at + 1) + t(" of ", " de ") + all.length, u.minutes ? StudyAcademy.time(u.minutes) : ""].filter(Boolean).join(" · ")],
-      more: [done(u) && !updated(u) ? el("span", "chip", t("Complete", "Completado")) : null, updated(u) ? el("span", "chip", t("Updated since you read it", "Actualizado desde que lo leíste")) : null,
-        u.required ? el("span", "chip", exam ? t("On the exam", "Entra en el examen") : t("Essential", "Imprescindible")) : null] });
+    const prev = all[at - 1], after = all[at + 1];
+    stage({ size: "mid", picture: photo(u), vtClass: "stage-vt-chapter", title: u.title, back: { label: t("Topics", "Temas"), go: () => window.StudyLiving ? window.StudyLiving.transition(() => ctx.show("path", "")) : ctx.show("path", "") },
+      sub: [[group ? name(group) : "", (group ? t("chapter ", "capítulo ") : t("Chapter ", "Capítulo ")) + (at + 1) + t(" of ", " de ") + all.length, u.minutes ? StudyAcademy.time(u.minutes) : "",
+        done(u) && !updated(u) ? t("Complete", "Completado") : "",
+        updated(u) ? t("Updated since you read it", "Actualizado desde que lo leíste") : "",
+        u.required ? (exam ? t("On the exam", "Entra en el examen") : t("Essential", "Imprescindible")) : ""].filter(Boolean).join(" · ")],
+      more: [] });
     const before = (u.prereqs || []).map(id => all.find(x => x.id === id)).filter(Boolean);
-    if (before.length) ctx.view.append(el("div", "chip-row", info(t("It helps to know", "Conviene saber antes")), before.map(x => {
+    const prereqs = before.length ? el("div", "chip-row ch-prereqs", info(t("It helps to know", "Conviene saber antes")), before.map(x => {
       const b = btn(x.title, () => ctx.show("path", x.id));
       b.className = "fchip";
       return b;
-    })));
+    })) : null;
     const tabs = [["theory", t("Explanation", "Explicación")],
       u.examples.length + u.alternatives.length ? ["examples", t("Examples", "Ejemplos") + " · " + (u.examples.length + u.alternatives.length)] : null,
       u.talks?.length ? ["talks", t("Class", "Clase")] : null,
@@ -163,7 +249,6 @@ window.StudyModules = ctx => {
       const b = btn(label, () => {
         ui.tab = k;
         paint();
-        // The new tab starts at its beginning, not where the last one was left.
         const top = area.getBoundingClientRect().top - bar.offsetHeight + scrollY - (innerWidth < 900 ? 0 : 68);
         if (scrollY > top) scrollTo(0, top);
       });
@@ -177,49 +262,92 @@ window.StudyModules = ctx => {
       }
       const main = el("div", "stack lec", ({ theory: () => theoryTab(u), examples: () => examplesTab(u), talks: () => talksTab(u), sources: () => [matrix(u)] }[ui.tab] ||
         (() => mine(ui.tab).map(l => labCard(l, mine(ui.tab).length < 3))))());
-      const aside = ui.tab === "theory" ? sideOf(u, mine) : null;
+      const aside = ui.tab === "theory" ? sideOf(u, mine, paint) : null;
       area.classList.toggle("two", !!aside);
       area.replaceChildren(...[main, aside].filter(Boolean));
     }
     paint();
     if (!env) loadEnv().then(x => { if (x && area.isConnected) paint(); });
-    const after = all[at + 1];
-    ctx.view.append(bar, area, row(
+    const actions = row(
       btn(done(u) && !updated(u) ? t("Mark as pending", "Marcar pendiente") : t("Mark complete", "Completar"), () => {
         ctx.state().units[u.id] = { rev: done(u) && !updated(u) ? 0 : u.rev, at: Date.now() };
         ctx.save();
         if (!done(u)) return ctx.show("path", u.id);
         const count = all.filter(done).length, whole = count === all.length;
         StudyFlow.cheer(whole ? t("Every chapter is complete", "Has completado todos los capítulos") : t("Chapter complete", "Capítulo completado"), whole ? ctx.meta()?.title || "" : count + t(" of ", " de ") + all.length, whole);
-        // In a session it goes on with whatever comes next: a review, practice or another chapter.
         if (StudyFlow.live()) StudyFlow.forward(); else ctx.show("path", after ? after.id : u.id);
       }, true, { id: "unit-done" }),
       ctx.tutor(u.title),
-      btn(t("Save to notebook", "Guardar en el cuaderno"), () => ctx.jot(u.title + "\n" + u.theory.text.slice(0, 400)))));
+      btn(t("Save to notebook", "Guardar en el cuaderno"), () => ctx.jot(u.title + "\n" + u.theory.text.slice(0, 400))));
+    const between = (prev || after) ? el("nav", "between ch-between",
+      prev ? btn("", () => ctx.show("path", prev.id)) : el("span", ""),
+      after ? Object.assign(btn("", () => ctx.show("path", after.id)), { className: "next" }) : el("span", "")) : null;
+    if (between) {
+      if (prev) between.children[0].append(el("small", "muted", "← " + t("Previous", "Anterior")), el("b", "", prev.title));
+      if (after) between.children[1].append(el("small", "muted", t("Next", "Siguiente") + " →"), el("b", "", after.title));
+      between.setAttribute("aria-label", t("Chapter navigation", "Navegación de capítulos"));
+    }
+    const indexRail = el("aside", "pan ch-index-rail", buildChapterIndex(all, u));
+    const indexMobile = el("details", "card ch-index-mobile", el("summary", "", t("Course index", "Índice del curso") + " · " + (at + 1) + "/" + all.length), buildChapterIndex(all, u));
+    const foot = el("div", "ch-foot", actions, between, (prev || after) ? el("p", "muted small keys-hint ch-keys", t("Shortcuts: ", "Atajos: "), el("kbd", "", "←"), " / ", el("kbd", "", "→"), " " + t("to move between chapters", "para cambiar de capítulo")) : null);
+    ctx.view.append(el("div", "ch-shell", indexRail, el("div", "ch-main", indexMobile, prereqs, bar, area, foot)));
+    if (chKey) document.removeEventListener("keydown", chKey);
+    chKey = e => {
+      if (!area.isConnected || ctx.page() !== "path") return document.removeEventListener("keydown", chKey);
+      // Alt with an arrow is the way back of the browser. Alone, and with nothing else in use, it turns the page.
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.target !== document.body || document.body.classList.contains("session-on")) return;
+      if (e.key === "ArrowLeft" && prev) { e.preventDefault(); ctx.show("path", prev.id); }
+      else if (e.key === "ArrowRight" && after) { e.preventDefault(); ctx.show("path", after.id); }
+    };
+    document.addEventListener("keydown", chKey);
   }
-  // Next to the text: one question of this chapter, where it comes from and the way to practise it.
-  function sideOf(u, mine) {
+  // Right workbench beside theory: live practice (or first example), quick recall card, and sources.
+  function sideOf(u, mine, redraw = () => ctx.refresh()) {
+    const unitLabs = ["exercise", "incident", "project"].flatMap(mine);
+    const activeLab = unitLabs.find(l => l.id === ui.sideLab) || unitLabs[0];
+    let workbench = null;
+    if (activeLab) {
+      ui.sideLab = activeLab.id;
+      const expand = btn(t("Full width", "Ampliar"), () => { ui.open.add(activeLab.id); document.querySelector(`[data-tab="${activeLab.kind}"]`)?.click(); });
+      expand.className = "small ch-expand";
+      const picker = unitLabs.length > 1 ? el("div", "chip-row", unitLabs.map((l, i) => {
+        const b = btn((i + 1) + ". " + KIND[l.kind](), () => { ui.sideLab = l.id; redraw(); });
+        b.className = "fchip" + (l.id === activeLab.id ? " on" : "");
+        b.setAttribute("aria-pressed", String(l.id === activeLab.id));
+        return b;
+      })) : null;
+      const st = labState(activeLab.id);
+      workbench = el("section", "pan ch-workbench",
+        el("div", "hd ch-wb-head", el("h2", "", icon("practice"), " ", t("Practice alongside", "Práctica del capítulo")), expand),
+        picker,
+        el("div", "ch-wb-title", el("span", "fh-mark" + (st.done ? " ok" : ""), st.done ? "✓" : ""), el("strong", "", activeLab.title), pill(activeLab.minutes + " min")),
+        el("div", "stack ch-wb-body", ...labBody(activeLab, stateOf(activeLab), redraw)));
+    } else if (u.examples.length) {
+      const ex = u.examples[0], seeAll = btn(t("All examples", "Ver todos"), () => document.querySelector(`[data-tab="examples"]`)?.click());
+      seeAll.className = "small ch-expand";
+      workbench = el("section", "pan ch-workbench",
+        el("div", "hd ch-wb-head", el("h2", "", icon("examples"), " ", t("Example", "Ejemplo")), seeAll),
+        el("strong", "", ex.title),
+        ex.text ? rich(ex.text) : null,
+        ex.code ? copyBox(ex.code) : null);
+    }
     const own = new Set(u.chunks || []), text = new Set((u.cards || []).map(c => c.question));
     const deck = ctx.cards().filter(c => own.has(c.source) || text.has(c.question)).sort((a, b) => (ctx.state().stats[a.key]?.due || 0) - (ctx.state().stats[b.key]?.due || 0));
     const quiz = el("section", "pan res");
-    const ask = i => {
-      const c = deck[i % deck.length], again = deck.length > 1 ? btn(t("Another one", "Otra pregunta"), () => ask(i + 1)) : null;
-      const reveal = btn(t("See the answer", "Ver la respuesta"), () => reveal.replaceWith(el("div", "stack", el("p", "answer", c.answer), row(
-        ...[[t("I missed it", "He fallado"), false], [t("I knew it", "La sabía"), true]].map(([label, ok]) => btn(label, () => {
-          ctx.grade(c, ok);
-          quiz.replaceChildren(el("h2", "", t("Do you have it?", "¿Lo tienes?")), el("p", "", ok ? t("Good. It will come back later, further apart.", "Bien. Volverá más adelante, cada vez más tarde.") : t("It will come back soon. Read that part again.", "Volverá pronto. Relee esa parte.")), ...(again ? [again] : []));
-        }, ok))))), true);
-      quiz.replaceChildren(el("h2", "", t("Do you have it?", "¿Lo tienes?")), el("p", "", c.question), reveal);
-    };
-    if (deck.length) ask(0);
+    if (deck.length && ctx.ask) {
+      const isTpl = q => /^(Resume el punto clave de |Summarise the key point of )/i.test(String(q || "").trim()) || /\.\.\.|…/.test(String(q || ""));
+      const best = deck.find(c => !isTpl(c.question)) || deck[0];
+      const qText = isTpl(best.question)
+        ? t(`What is the core idea of “${u.title}”?`, `¿Qué es lo esencial de «${u.title}»?`)
+        : best.question;
+      const ordered = best === deck[0] ? deck : [best, ...deck.filter(c => c !== best)];
+      quiz.replaceChildren(el("h2", "", t("Do you have it?", "¿Lo tienes?")), el("p", "", qText), btn(t("Answer it", "Responder"), () => ctx.ask(ordered), true));
+    }
     const from = u.matrix.length ? u.matrix.map(m => [sourceName(m.source), m.role === "canonical"]) : [...new Set([u.theory.source].filter(Boolean))].map(k => [sourceName(k), true]);
-    const first = ["exercise", "incident", "project"].find(k => mine(k).length);
-    const act = first ? btn(t("Practise it", "Practicarlo"), () => document.querySelector(`[data-tab="${first}"]`).click()) : null;
-    if (act) act.className = "btn wide";
-    // Saying that there is none is better than making it up.
-    const none = first ? null : el("section", "pan", el("h2", "", t("Practice", "Práctica")), el("p", "", t("Your sources bring no practice for this chapter.", "Tus fuentes no traen práctica para este capítulo.")),
+    const none = unitLabs.length || u.examples.length ? null : el("section", "pan", el("h2", "", t("Practice", "Práctica")), el("p", "", t("Your sources bring no practice for this chapter.", "Tus fuentes no traen práctica para este capítulo.")),
       row(btn(t("Add material", "Añadir material"), () => location.assign("index.html?course=" + encodeURIComponent(ctx.id()) + "&view=add"))));
-    const all = [deck.length ? quiz : null, from.length ? el("section", "pan", el("h2", "", t("Where it comes from", "De dónde sale")), el("ul", "fu", from.map(([k, main]) => el("li", main ? "main" : "", el("span", "", k))))) : null, act, none].filter(Boolean);
+    const sourcesCard = from.length ? el("details", "card ch-sources-fold", el("summary", "", t("Where it comes from", "De dónde sale") + " · " + from.length), el("ul", "fu", from.map(([k, main]) => el("li", main ? "main" : "", el("span", "", k))))) : null;
+    const all = [workbench, deck.length && ctx.ask ? quiz : null, none, sourcesCard].filter(Boolean);
     return all.length ? el("aside", "lat", all) : null;
   }
   const talksTab = u => [box(el("h3", "", t("Recorded lessons", "Clases grabadas")), info(t("What the teacher says, minute by minute.", "Lo que cuenta el profesor, minuto a minuto.")),
@@ -321,20 +449,21 @@ window.StudyModules = ctx => {
     const all = labs();
     if (!env) loadEnv().then(x => { if (x && ctx.page() === "labs") ctx.show("labs"); });
     const count = all.filter(l => labState(l.id).done).length;
-    ctx.view.append(el("div", "summary", ctx.ring(count, all.length), el("div", "summary-text",
-      el("p", "lead", count + " / " + all.length + t(" solved", " resueltos")),
-      info(t("The checker looks at the result, not at the commands you used.", "El comprobador mira el resultado, no los comandos que has usado.")),
-      env ? info(t("Environment: ", "Entorno: ") + MODE[env.config.mode][0]()) : null,
-      btn(env?.canConnect ? env.machine ? t("Machines", "Máquinas") : t("Connect a machine", "Conectar una máquina") : t("Set up the environment", "Configurar el entorno"), () => ctx.show("target"), !!env?.canConnect && !env.machine))));
     const kinds = ["", ...Object.keys(KIND).filter(k => all.some(l => l.kind === k))];
-    if (kinds.length > 2) ctx.view.append(el("div", "chip-row", kinds.map(k => {
+    const chips = kinds.length > 2 ? el("div", "chip-row", kinds.map(k => {
       const b = btn(k ? KIND[k]() : t("All", "Todos"), () => { ui.kind = k; ctx.show("labs"); });
       b.className = "fchip" + (ui.kind === k ? " on" : "");
       b.setAttribute("aria-pressed", String(ui.kind === k));
       return b;
-    })));
+    })) : null;
+    ctx.view.append(el("div", "labs-top summary", ctx.ring(count, all.length), el("div", "summary-text",
+      el("p", "lead", count + " / " + all.length + t(" solved", " resueltos")),
+      info(t("The checker looks at the result, not at the commands you used.", "El comprobador mira el resultado, no los comandos que has usado.")),
+      env ? info(t("Environment: ", "Entorno: ") + MODE[env.config.mode][0]()) : null),
+      el("div", "labs-top-actions",
+        btn(env?.canConnect ? env.machine ? t("Machines", "Máquinas") : t("Connect a machine", "Conectar una máquina") : t("Set up the environment", "Configurar el entorno"), () => ctx.show("target"), !!env?.canConnect && !env.machine),
+        chips)));
     const list = all.filter(l => !ui.kind || l.kind === ui.kind), title = new Map(units().map(u => [u.id, u.title]));
-    // Many exercises are easier to find under the chapter they belong to.
     list.forEach((l, i) => {
       if (list.length > 6 && title.has(l.unit) && l.unit !== list[i - 1]?.unit) ctx.view.append(el("h2", "lab-chapter", title.get(l.unit)));
       ctx.view.append(labCard(l, false));
@@ -342,34 +471,79 @@ window.StudyModules = ctx => {
   }
   function labCard(l, open) {
     const body = el("div", "stack fold-content"), st = labState(l.id), at = stateOf(l);
-    const d = el("details", "card lab-card", el("summary", "", el("span", "fh",
+    const d = el("details", "card lab-card" + (st.done ? " lab-done" : ""), el("summary", "", el("span", "fh",
       el("span", "fh-mark" + (st.done ? " ok" : ""), st.done ? "✓" : ""), el("span", "tile-title grow", l.title),
       pill(KIND[l.kind](), l.kind === "incident" ? "warn" : l.kind === "project" ? "info" : ""), pill(LEVEL[l.level](), LEVEL_CLASS[l.level]),
       pill(l.minutes + " min"))), body);
     d.dataset.lab = l.id;
-    const fill = () => { if (!body.childNodes.length) body.append(...labBody(l, at, () => ctx.refresh())); };
+    const fill = () => { if (!body.childNodes.length) body.append(...labBody(l, stateOf(l), () => ctx.refresh())); };
     d.ontoggle = () => { if (d.open) fill(); if (!open) ui.open[d.open ? "add" : "delete"](l.id); };
     if (open || ui.open.has(l.id)) { d.open = true; fill(); }
     return d;
   }
+  function fixRow(l, missing, redraw) {
+    const status = info("");
+    status.setAttribute("role", "status");
+    let created = false;
+    const linux = new Set(linuxCaps());
+    const say = e => ({
+      noroot: t("Study Lab is not an administrator of that machine, so it cannot install anything.", "Study Lab no es administrador de esa máquina, así que no puede instalar nada."),
+      busy: t("It is busy with something else. Try again in a moment.", "Está ocupada con otra cosa. Inténtalo dentro de un momento."),
+      nosystemd: t("That needs a virtual machine: this one has no services.", "Eso necesita una máquina virtual: esta no tiene servicios."),
+      install: t("It could not be installed.", "No se ha podido instalar."),
+    })[e.message] || e.message;
+    const buttons = missing.map(cap => {
+      const name = (CAPS[cap] || (() => cap))();
+      const how = env?.remedy?.[cap] || { do: linux.has(cap) ? "create" : "connect" };
+      const machine = env?.machine;
+      if (how.do === "install" && machine?.seen && machine.caps?.includes("root")) {
+        return btn(t("Install ", "Instalar ") + name, async () => {
+          if (!confirm(t("Install ", "Instalar ") + name + t(" on ", " en ") + machines.named(machine) + "?")) return;
+          status.textContent = t("Installing…", "Instalando…");
+          try {
+            await machines.installOne(machine.id, how.software, () => status.isConnected);
+            if (status.isConnected) redraw();
+          } catch (e) { if (status.isConnected) status.textContent = say(e); }
+        }, true, { id: "fix-" + l.id + "-" + cap });
+      }
+      if (!linux.has(cap) || how.do === "connect") {
+        return btn(t("Connect ", "Conectar ") + name, () => machines.connectGear(how.platform || cap), true, { id: "fix-" + l.id + "-" + cap });
+      }
+      if (created) return null;
+      created = true;
+      return btn(t("Create a machine", "Crear una máquina"), () => machines.openAdd(), true, { id: "fix-" + l.id + "-machine" });
+    });
+    return el("div", "stack", row(...buttons), status);
+  }
   function labBody(l, at, redraw) {
     const st = labState(l.id), out = [];
-    if (at.state !== "ready") out.push(el("div", "note", at.state === "variant"
-      ? t("Your environment lacks: ", "A tu entorno le falta: ") + at.missing.map(c => CAPS[c]()).join(", ") + t(". Use the paper version below.", ". Usa la versión en papel de abajo.")
-      : t("Not available in your environment. It needs: ", "No disponible en tu entorno. Necesita: ") + at.missing.map(c => CAPS[c]()).join(", ") + "."));
-    out.push(rich(l.statement));
-    if (l.tasks.length) out.push(el("ol", "tasks", l.tasks.map(x => el("li", "", x))));
-    if (l.variant && at.state === "variant") out.push(box(el("h3", "", t("Paper version", "Versión en papel")), rich(l.variant)));
+    if (at.state !== "ready") {
+      const names = at.missing.map(c => (CAPS[c] || (() => c))()).join(", ");
+      out.push(el("div", "note", at.state === "variant"
+        ? t("Your environment lacks: ", "A tu entorno le falta: ") + names + t(". Use the paper version below.", ". Usa la versión en papel de abajo.")
+        : t("Not available in your environment. It needs: ", "No disponible en tu entorno. Necesita: ") + names + "."));
+      if (at.state === "unavailable") out.push(fixRow(l, at.missing, redraw));
+    }
+    const read = [rich(l.statement)];
+    if (l.tasks.length) read.push(el("ol", "tasks", l.tasks.map(x => el("li", "", x))));
+    if (l.variant && at.state === "variant") read.push(box(el("h3", "", t("Paper version", "Versión en papel")), rich(l.variant)));
     // Offline the environment is unknown, so both ways stay at hand.
-    else if (l.variant && !env) out.push(detail(t("Without a machine", "Sin máquina"), rich(l.variant)));
+    else if (l.variant && !env) read.push(detail(t("Without a machine", "Sin máquina"), rich(l.variant)));
     const shown = Math.min(st.hints || 0, l.hints.length);
-    out.push(...l.hints.slice(0, shown).map((h, i) => el("div", "hint open", el("span", "hint-num", String(i + 1)), el("p", "", h))));
-    if (shown < l.hints.length) out.push(btn(t("Give me a hint", "Dame una pista") + ` · ${shown + 1}/${l.hints.length}`, () => {
+    read.push(...l.hints.slice(0, shown).map((h, i) => el("div", "hint open", el("span", "hint-num", String(i + 1)), el("p", "", h))));
+    if (shown < l.hints.length) read.push(btn(t("Give me a hint", "Dame una pista") + ` · ${shown + 1}/${l.hints.length}`, () => {
       ctx.state().labs[l.id] = { ...labState(l.id), hints: shown + 1 };
       ctx.save(); redraw();
     }));
-    if (at.state === "ready") out.push(...[machines.prepareBox(l)].filter(Boolean));
-    if (l.checks.length && at.state === "ready") out.push(checker(l, redraw));
+    const work = [];
+    if (at.state === "ready") {
+      const prep = machines.prepareBox(l);
+      if (prep) work.push(prep);
+      if (l.checks.length) work.push(checker(l, redraw));
+    }
+    // On a desk the statement stays beside the checks. On a phone they stack.
+    if (work.length) out.push(el("div", "lab-work", el("div", "stack lab-read", read), el("div", "stack lab-do", work)));
+    else out.push(...read);
     const manual = btn(st.done ? t("Mark as pending", "Marcar pendiente") : l.checks.length ? t("I solved it without the checker", "Lo he resuelto sin comprobador") : t("I solved it", "Lo he resuelto"), () => {
       if (st.done) { ctx.state().labs[l.id] = { ...st, done: "" }; ctx.save(); } else solve(l, "self");
       redraw();
@@ -387,47 +561,94 @@ window.StudyModules = ctx => {
     return /^(```|~~~)/m.test(l.solution) ? rich(l.solution) : copyBox(l.solution);
   }
   function checker(l, redraw) {
-    const area = el("div", "stack check-result"), status = info("");
+    const area = el("div", "stack check-result"), status = info(ui.fault[l.id] || "");
     status.setAttribute("role", "status");
-    const fail = e => { status.textContent = e.message === "Unexpected host"
+    // A hint asked for meanwhile draws this again: what went wrong is kept with the exercise, not with the line on the page.
+    const fail = e => { ui.fault[l.id] = e.message === "Unexpected host"
       ? t("That output comes from another machine. Check the expected hostname.", "Esa salida viene de otra máquina. Revisa el hostname esperado.") : e.message === "Output belongs to another lab"
       ? t("That output is not from this exercise. Copy it from the @@STUDY lines.", "Esa salida no es de este ejercicio. Cópiala desde las líneas @@STUDY.")
+      : e.message === "machine-driver" ? t("The connector is missing on this server.", "Falta el conector en este servidor.")
       : /^machine-/.test(e.message) ? t("The machine does not answer or does not let Study Lab in. Look at it in Machines.", "La máquina no responde o no deja entrar a Study Lab. Míralo en Máquinas.")
-      : t("Could not check: ", "No se pudo comprobar: ") + e.message; };
+      : t("Could not check: ", "No se pudo comprobar: ") + e.message; redraw(); };
     const finish = r => {
       ui.result[l.id] = r;
       if (r.result === "passed") solve(l, "checked");
       redraw();
     };
+    // Asking for a hint draws the button again: only the last check asked for counts.
+    const ask = async (body, ended) => {
+      const turn = turns[l.id] = (turns[l.id] || 0) + 1, on = ui.result, last = () => turn === turns[l.id] && on === ui.result;
+      delete ui.fault[l.id];
+      try {
+        const r = await labApi(body);
+        ended?.();
+        if (last()) finish(r); else if (ended) redraw();
+      } catch (e) { ended?.(); if (last()) fail(e); else if (ended) redraw(); }
+    };
     area.append(el("h3", "", t("Check the result", "Comprobar el resultado")));
     if (ui.result[l.id]) area.append(results(ui.result[l.id]));
-    if (env?.direct && env.config.configured && env.config.mode !== "theory") {
-      const where = env.machine && machines.named(env.machine) || env.config.guest || env.config.container;
+    const runs = l.checks.some(c => c.type === "program");
+    const gearLabs = l.checks.some(c => c.type === "look" || c.type === "query");
+    const byHand = ["ssh", "vm", "container"].includes(env?.config?.mode) && !env?.machine;
+    const linked = !!(env?.machine || byHand || (env?.devices && Object.keys(env.devices).length));
+    if (env?.direct && env.config.configured && (env.config.mode !== "theory" || gearLabs) && linked) {
+      const where = env.machine && machines.named(env.machine) || byHand && (env.config.guest || env.config.container) || t("the equipment", "el equipo");
       area.append(btn(t("Check on ", "Comprobar en ") + where, async e => {
         const button = e.currentTarget;
-        // A machine connected for this needs no second question: the checks only read.
-        if (!env.machine && !confirm(t("Run the read-only checks on ", "¿Ejecutar las comprobaciones de solo lectura en ") + where + "?")) return;
+        // A machine or a piece of equipment connected for this needs no second question: the checks only read.
+        if (byHand && !confirm(t("Run the read-only checks on ", "¿Ejecutar las comprobaciones de solo lectura en ") + where + (runs ? t(", and your program?", " y tu programa?") : "?"))) return;
         button.disabled = true;
         status.textContent = t("Checking…", "Comprobando…");
-        try { finish(await labApi({ action: "run", lab: l.id, confirm: ctx.id() + ":" + l.id })); } catch (x) { fail(x); }
-        button.disabled = false;
-      }, true));
+        running.add(l.id);
+        try { await ask({ action: "run", lab: l.id, confirm: ctx.id() + ":" + l.id }, () => running.delete(l.id)); } finally { button.disabled = false; }
+      }, true, { id: "run-" + l.id }));
+      // A hint draws the button again, and the program is still running there.
+      if (running.has(l.id)) { area.lastChild.disabled = true; status.textContent = t("Checking…", "Comprobando…"); }
+      if (runs) area.append(info(t("It also runs your program there, without network and only inside the exercise folder.", "También ejecuta allí tu programa, sin red y solo dentro de la carpeta del ejercicio.")));
+    }
+    const loose = l.checks.filter(c => (c.type === "look" || c.type === "query") && !(env?.config?.caps || []).includes(c.on) && !env?.devices?.[c.on]);
+    if (loose.length) {
+      const field = input(t("Paste the screen of the equipment", "Pega la pantalla del equipo"), ui.output[l.id + ":gear"] || "", true, { id: "gear-" + l.id });
+      field.oninput = () => { ui.output[l.id + ":gear"] = field.value; };
+      area.append(info(t("Type these read-only orders on the equipment and paste the whole screen.", "Escribe estas órdenes de solo lectura en el equipo y pega toda la pantalla.")),
+        ...loose.map(c => copyBox(c.dir ? "cd " + c.dir + "\n" + (c.command || c.sql) : (c.command || c.sql))), field,
+        btn(t("Assess the screen", "Evaluar la pantalla"), async () => {
+          await ask({ action: "grade", lab: l.id, output: field.value });
+        }, true, { id: "assess-gear-" + l.id }));
     }
     if (!ui.script[l.id]) area.append(btn(t("Show the checker", "Ver el comprobador"), async () => {
-      try { ui.script[l.id] = (await labApi({ action: "script", lab: l.id })).script; redraw(); } catch (e) { fail(e); }
+      const held = ui.script;
+      delete ui.fault[l.id];
+      // Another machine may have been chosen meanwhile: that answer was for the one before.
+      try { const { script } = await labApi({ action: "script", lab: l.id }); held[l.id] = script; if (held === ui.script) redraw(); } catch (e) { if (held === ui.script) fail(e); }
     }, !env?.direct, { id: "show-" + l.id }));
     else {
       const field = input(t("Paste the output here", "Pega aquí la salida"), ui.output[l.id] || "", true, { id: "output-" + l.id });
       field.oninput = () => { ui.output[l.id] = field.value; };
-      area.append(info(t("1. Run this on the practice machine. It only reads.", "1. Ejecuta esto en la máquina de prácticas. Solo lee.")), copyBox(ui.script[l.id]),
+      area.append(info(t("1. Run this on the practice machine. It only reads" + (runs ? ", and runs your program." : "."), "1. Ejecuta esto en la máquina de prácticas. Solo lee" + (runs ? " y ejecuta tu programa." : "."))), copyBox(ui.script[l.id]),
         info(t("2. Paste what it prints.", "2. Pega lo que escriba.")), field,
         btn(t("Assess", "Evaluar"), async () => {
-          try { finish(await labApi({ action: "grade", lab: l.id, output: field.value })); } catch (e) { fail(e); }
+          await ask({ action: "grade", lab: l.id, output: field.value });
         }, true, { id: "assess-" + l.id }));
     }
     area.append(status);
     return area;
   }
+  // What the checker saw, said for a person. A value of the machine is shown as it is.
+  const SEEN = {
+    "not-there": () => t("it is not there", "no aparece"), "still-there": () => t("it is still there", "sigue estando"), missing: () => t("it does not exist", "no existe"),
+    mismatch: () => t("the result is another one", "el resultado es otro"), timeout: () => t("it took too long", "ha tardado demasiado"), "not-a-file": () => t("it is not a file", "no es un fichero"),
+    "not-a-link": () => t("it is not a link", "no es un enlace"), "not-mounted": () => t("it is not mounted", "no está montado"), "other-type": () => t("it is of another type", "es de otro tipo"),
+    "no-user": () => t("that user does not exist", "ese usuario no existe"), "no-volume": () => t("that volume does not exist", "ese volumen no existe"), "no-access": () => t("no permission to look", "sin permiso para mirarlo"),
+    unreadable: () => t("it cannot be read", "no se puede leer"), "too-big": () => t("it is too big to look at", "es demasiado grande para mirarlo"), "too-long": () => t("the answer is too long", "la respuesta es demasiado larga"),
+    rejected: () => t("the order was not accepted", "no ha aceptado la orden"), manual: () => t("you check this one", "esto lo compruebas tú"), nothing: () => t("nothing", "nada"),
+    "no-answer": () => t("no answer: it may not exist yet, or its service may be stopped", "sin respuesta: puede que aún no exista o que su servicio esté parado"), "not-run": () => t("it was not run", "no se ha ejecutado"),
+    given: () => t("the exercises bring code of their own, and this system cannot run it apart from your files. Run it yourself and look at what it prints", "los ejercicios traen código propio, y este sistema no puede ejecutarlo separado de tus archivos. Ejecútalo tú y mira lo que imprime"),
+    "other-value": () => t("the value is another one", "el valor es otro"),
+    "no-folder": () => t("the study-lab folder does not exist yet: create it with mkdir -p ~/study-lab", "aún no existe la carpeta study-lab: créala con mkdir -p ~/study-lab"),
+    "two-places": () => t("this order is asked in two places and the screen does not say which one answered", "esta orden se pide en dos sitios y la pantalla no dice cuál ha respondido"),
+  };
+  const saw = s => Object.hasOwn(SEEN, s) ? SEEN[s]() : /^curl-\d+$/.test(s) ? t("the page does not answer", "la página no responde") : /^no-[a-z]+$/.test(s) ? t("this machine does not have what is needed to look: ", "a esta máquina le falta lo necesario para mirarlo: ") + s.slice(3) : /^\d+ rows$/.test(s) ? parseInt(s) + t(" rows", " filas") : s;
   function results(r) {
     const mark = { pass: "✓", fail: "✗", unverified: "?" }, cls = { pass: "ok", fail: "bad", unverified: "" };
     return el("div", "stack lab-result " + r.result, el("strong", "big-status", {
@@ -435,9 +656,9 @@ window.StudyModules = ctx => {
       failed: t("Not yet. Look at the hints.", "Todavía no. Mira las pistas."),
       incomplete: t("Part of it could not be checked. That is not a failure.", "Hay partes que no se han podido comprobar. No cuenta como fallo."),
     }[r.result]), el("ul", "steps", r.steps.map(s => el("li", cls[s.state], el("span", "mark", mark[s.state]), el("div", "",
-      s.label, s.seen ? el("span", "muted small", " · " + s.seen) : null,
-      s.state === "fail" && s.hint ? el("p", "step-hint", s.hint) : null,
-      s.state === "unverified" ? info(t("Could not be verified", "No se pudo verificar")) : null)))));
+      s.label, s.seen ? el("span", "muted small", " · " + (s.state === "pass" ? s.seen : saw(s.seen))) : null,
+      s.hint && s.state !== "pass" ? el("p", "step-hint", s.hint) : null,
+      s.state === "unverified" && s.seen !== "no-answer" ? info(t("Could not be verified", "No se pudo verificar")) : null)))));
   }
 
   // ---- practice target ----
@@ -490,12 +711,13 @@ window.StudyModules = ctx => {
       l.htmlFor = x.id;
       return el("div", "create-field", l, x);
     });
-    const caps = c.mode === "theory" ? null : el("div", "create-checks", env.caps.map(k => {
+    if (c.mode !== "theory") c.caps = c.caps.filter(k => linuxCaps().includes(k));
+    const caps = c.mode === "theory" ? null : el("div", "create-checks", linuxCaps().map(k => {
       const x = el("input", "");
       x.type = "checkbox";
       x.checked = c.caps.includes(k);
       x.onchange = () => { c.caps = x.checked ? [...c.caps, k] : c.caps.filter(y => y !== k); };
-      return el("label", "", x, CAPS[k]());
+      return el("label", "", x, (CAPS[k] || (() => k))());
     }));
     const status = info("");
     status.setAttribute("role", "status");
@@ -509,7 +731,7 @@ window.StudyModules = ctx => {
           const { configured, ...config } = c;
           env = await labApi({ action: "configure", config });
           // Checkers and results belong to the previous machine.
-          Object.assign(ui, { target: null, script: {}, output: {}, result: {} });
+          Object.assign(ui, { target: null, script: {}, output: {}, result: {}, fault: {} });
           ctx.show("target");
           document.getElementById("target-status").textContent = t("Saved.", "Guardado.");
         } catch (e) { status.textContent = !/^Invalid/.test(e.message) ? t("Could not save: ", "No se pudo guardar: ") + e.message : t("Check the names. Aliases start with study- and never include passwords.", "Revisa los nombres. Los alias empiezan por study- y nunca llevan contraseñas."); }
@@ -522,7 +744,7 @@ window.StudyModules = ctx => {
     info(t("Saving never creates, starts or changes machines. No passwords or keys are stored here.", "Guardar no crea, arranca ni cambia máquinas. Aquí no se guardan contraseñas ni claves."))));
   }
 
-  const machines = StudyMachines(ctx, { env: () => env, load: loadEnv, api: async body => { const j = await labApi(body); if (body.action === "configure") { env = j; Object.assign(ui, { target: null, script: {}, output: {}, result: {} }); } return j; },
+  const machines = StudyMachines(ctx, { env: () => env, load: loadEnv, api: async body => { const j = await labApi(body); if (body.action === "configure") { env = j; Object.assign(ui, { target: null, script: {}, output: {}, result: {}, fault: {} }); } return j; },
     labs, stateOf, solve, results, rich, pill, CAPS, many, manual: manualTarget, done: l => labState(l.id).done, open: k => ui.open.add(k) });
 
   // ---- merge review ----

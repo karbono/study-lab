@@ -22,7 +22,11 @@ ASKED = re.compile(r"(?i)^(?:(?:ejercicios|preguntas)(?: de (?:muestra|ejemplo|p
 _CHAPTER = re.compile(r"(?i)^(?:cap[ií]tulo|chapter)\s+(\d{1,3})\b")
 _HANDS = re.compile(r"(?i)\b(?:pr[aá]cticas?|hands-on|laboratorio|practical|workshop|walkthrough)\b")
 _BLOCK = re.compile(r"(?ms)^(```|~~~)[^\n]*\n(.*?)^\1[ \t]*$")
-_PROMPT = re.compile(r"^\s*(?:\[?[\w.-]+@[\w.-]+[^$#\n]{0,30})?[$#]\s+(\S.*)$")
+# Linux stays first: "$ rpm -qa" must keep winning over a firewall prompt.
+_LINUX_PROMPT = r"(?:\[?[\w.-]+@[\w.-]+[^$#\n]{0,30})?[$#]\s+(\S.*)"
+# "cat > file" and "echo $name" are commands, not a prompt: only "FGT #" has that space.
+_GEAR_PROMPT = r"(?:PS [A-Za-z]:\\[^>\n]*>|\[[^\]\n]{1,80}\] >|[\w.@:~-]{1,64}(?:\([^)\n]{1,40}\))?(?<!-)[#>$]|[A-Z][\w-]{1,40}(?: \([^)\n]{1,40}\))? #|[\w.-]+=#)\s*(\S.*)"
+_PROMPT = re.compile(r"^\s*(?:"+_LINUX_PROMPT+"|"+_GEAR_PROMPT+")$")
 _COMMAND = re.compile(r"[a-z][a-z0-9_+-]*(?:\.[a-z0-9]+)?")
 _BACK = re.compile(r"`([^`\n]{2,80})`")
 # "- -i : installs a package" and, on its own line, the example.
@@ -69,14 +73,20 @@ def _name(line):
     for word in line.split()[:5]:
         if word=="sudo" or "=" in word or (word.startswith("-") and len(word)<4):
             continue
-        word = word.rsplit("/",1)[-1]
+        if re.fullmatch(r"(?:Get|Test|Resolve)-[A-Za-z]{2,40}",word):
+            return word
+        # /system is the order itself. /usr/bin/ls is still the program at the end.
+        if word.startswith("/") and word.count("/")==1:
+            word = word[1:]
+        else:
+            word = word.rsplit("/",1)[-1]
         return word if _COMMAND.fullmatch(word) else ""
     return ""
 
 
 def _typed(code):
     """Command lines that somebody types, joined when they continue below."""
-    return [m[1].strip() for line in re.sub(r"\\\n\s*"," ",code).splitlines() if (m := _PROMPT.match(line))]
+    return [next(g for g in m.groups() if g).strip() for line in re.sub(r"\\\n\s*"," ",code).splitlines() if (m := _PROMPT.match(line))]
 
 
 @lru_cache(maxsize=20_000)

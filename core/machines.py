@@ -8,6 +8,7 @@ Command line, for the scripts that create machines:
 """
 import argparse
 import base64
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -19,6 +20,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+import platforms
 
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
 _HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|[0-9A-Fa-f:]{2,45}")
@@ -39,7 +42,7 @@ if [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null; then echo "@@M cap root"; [ -
 timeout 5 docker info >/dev/null 2>&1 && echo "@@M cap docker"
 timeout 5 kubectl version >/dev/null 2>&1 && echo "@@M cap kubernetes"
 [ -x /usr/local/sbin/study-reset ] && echo "@@M reset yes"
-echo "@@M end"
+'''+platforms.SHELL+"\n"+platforms.DETECT+r'''echo "@@M end"
 '''
 INSTALL = 'umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && {{ [ -z "$(tail -c1 ~/.ssh/authorized_keys)" ] || echo >> ~/.ssh/authorized_keys; }} && {{ grep -qF {key} ~/.ssh/authorized_keys || echo {line} >> ~/.ssh/authorized_keys; }} && echo "@@M ok"'
 
@@ -61,6 +64,13 @@ def _write(path,text):
     os.replace(tmp.name,path)
 
 
+@contextmanager
+def _locked(folder):
+    with open(folder/".lock","a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        yield
+
+
 def rows(folder):
     try:
         data = json.loads((Path(folder)/"machines.json").read_text())
@@ -76,8 +86,7 @@ def find(folder,ident):
 def _change(folder,edit):
     """Edit the list under a lock and rewrite known_hosts from it."""
     folder = _folder(folder)
-    with open(folder/".lock","a") as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
+    with _locked(folder):
         data = rows(folder)
         result = edit(data)
         _write(folder/"machines.json",json.dumps(data,ensure_ascii=False,indent=1)+"\n")
@@ -89,8 +98,7 @@ def public_key(folder):
     """The app's own key, made the first time it is needed."""
     folder = _folder(folder)
     path = folder/"id_ed25519"
-    with open(folder/".lock","a") as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
+    with _locked(folder):
         if not path.exists():
             subprocess.run(["ssh-keygen","-q","-t","ed25519","-N","","-C","study-lab","-f",str(path)],check=True,timeout=20,stdin=subprocess.DEVNULL)
     return " ".join((folder/"id_ed25519.pub").read_text().split()[:2])
@@ -206,11 +214,11 @@ def install_key(folder,m,password,run=subprocess.run):
 
 
 def detect(folder,m,run=subprocess.run):
-    out = remote(folder,m,DETECT,30,run=run)
+    out = remote(folder,m,DETECT,60,run=run)
     if "@@M end" not in out:
         raise MachineError("login")
     get = lambda key: [x[len("@@M "+key)+1:].strip()[:80] for x in out.splitlines() if x.startswith(f"@@M {key} ")]
-    known = ("files","network","http","systemd","docker","kubernetes","root","reboot")
+    known = ("files","network","http","systemd","docker","kubernetes","root","reboot",*platforms.CAPS,*platforms.LANGS)
     return dict(hostname=(get("hostname") or [""])[0],os=(get("os") or [""])[0],caps=[c for c in known if c in get("cap")],
                 reset=m.get("source")=="proxmox" or bool(get("reset")),seen=int(time.time()))
 
@@ -331,7 +339,9 @@ def main():
     cli.add_argument("--port",type=int,default=22)
     cli.add_argument("--source",choices=SOURCES,default="added")
     o = cli.parse_args()
-    folder = Path(os.getenv("STUDY_PROGRESS_DIR",Path(__file__).resolve().parents[1]/"progress"))/".machines"
+    import update
+    update.hop(__file__)
+    folder = Path(os.getenv("STUDY_PROGRESS_DIR",update.BASE/"progress"))/".machines"
     try:
         if o.action=="key":
             print(authorized_line(folder))

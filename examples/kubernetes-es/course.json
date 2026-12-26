@@ -1,0 +1,775 @@
+{
+  "title": "Kubernetes con k3s en la práctica",
+  "lang": "es",
+  "lab": "kubernetes",
+  "sources": {
+    "notes": {
+      "title": "Apuntes de Study Lab",
+      "kind": "notes",
+      "date": "2026"
+    }
+  },
+  "objectives": [
+    "Namespaces y Pods",
+    "Deployments y réplicas",
+    "Services y descubrimiento DNS",
+    "ConfigMaps y variables de entorno",
+    "Almacenamiento persistente con PVC",
+    "Sondas de salud y límites de recursos",
+    "Depurar selectores y Endpoints",
+    "Diagnosticar contenedores en CrashLoopBackOff",
+    "Aplicación web con RBAC"
+  ],
+  "labs": [
+    {
+      "id": "k8s-ns-pod",
+      "unit": "Namespaces y Pods",
+      "kind": "exercise",
+      "level": 1,
+      "minutes": 15,
+      "title": "Tu primer Namespace y Pod",
+      "statement": "Vas a aislar tu primera carga de trabajo dentro de un namespace propio y lanzarla a partir de un manifiesto YAML guardado en tu carpeta de prácticas.",
+      "tasks": [
+        "Crea el directorio ~/study-lab/k8s/basics y guarda el manifiesto en pod.yaml.",
+        "Declara el namespace lab-basics y el Pod hello-pod usando la imagen busybox:1.36 con la etiqueta app=hello.",
+        "Haz que el contenedor muestre ready y se mantenga en ejecución con sleep 3600.",
+        "Aplica el manifiesto con kubectl y espera a que el Pod quede en estado Ready."
+      ],
+      "hints": [
+        "Separa el Namespace y el Pod en el mismo archivo con --- o créalo primero con --dry-run=client.",
+        "Comprueba el estado con kubectl get pod -n lab-basics -l app=hello.",
+        "Preparar solo restablece los ficheros. Usa un clúster de prácticas limpio al repetir y aplica de nuevo el YAML."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "k8s/basics"
+        },
+        {
+          "type": "remove",
+          "path": "k8s/basics/pod.yaml"
+        }
+      ],
+      "checks": [
+        {
+          "id": "file",
+          "type": "path",
+          "label": "Existe el manifiesto pod.yaml",
+          "hint": "Guarda el YAML en ~/study-lab/k8s/basics/pod.yaml.",
+          "path": "k8s/basics/pod.yaml",
+          "kind": "file"
+        },
+        {
+          "id": "ns",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get ns lab-basics --no-headers",
+          "text": "lab-basics",
+          "label": "El namespace lab-basics existe",
+          "hint": "Crea lab-basics antes de aplicar el Pod."
+        },
+        {
+          "id": "pod",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get pod -n lab-basics --no-headers",
+          "line": [
+            "hello-pod",
+            "1/1",
+            "Running"
+          ],
+          "label": "hello-pod está en 1/1 Running",
+          "hint": "Asegúrate de que el proceso principal no termina de inmediato."
+        },
+        {
+          "id": "label",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get pod -n lab-basics -l app=hello --no-headers",
+          "text": "hello-pod",
+          "label": "hello-pod tiene la etiqueta app=hello",
+          "hint": "Revisa metadata.labels en pod.yaml."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/k8s/basics\ncat <<'EOF' > ~/study-lab/k8s/basics/pod.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: lab-basics\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: hello-pod\n  namespace: lab-basics\n  labels:\n    app: hello\nspec:\n  containers:\n    - name: hello\n      image: busybox:1.36\n      command: [\"sh\", \"-c\", \"echo ready && sleep 3600\"]\nEOF\nkubectl apply -f ~/study-lab/k8s/basics/pod.yaml\nkubectl -n lab-basics wait --for=condition=Ready pod/hello-pod --timeout=120s"
+    },
+    {
+      "id": "k8s-deploy-scale",
+      "unit": "Deployments y réplicas",
+      "kind": "exercise",
+      "level": 1,
+      "minutes": 15,
+      "title": "Desplegar y escalar una web con Deployment",
+      "statement": "En vez de crear Pods sueltos, necesitas un Deployment que mantenga tres réplicas activas de un servidor nginx ligero dentro del namespace lab-workloads.",
+      "tasks": [
+        "Guarda el manifiesto en ~/study-lab/k8s/workloads/deployment.yaml.",
+        "Crea el namespace lab-workloads y el Deployment web-app con 3 réplicas de nginx:alpine.",
+        "Asegura que tanto el selector como la plantilla incluyan la etiqueta app: web-app.",
+        "Aplica el manifiesto y espera a que el despliegue quede listo."
+      ],
+      "hints": [
+        "En un Deployment, spec.selector.matchLabels debe coincidir exactamente con spec.template.metadata.labels.",
+        "Verifica el avance con kubectl -n lab-workloads rollout status deploy/web-app --timeout=120s.",
+        "Preparar solo restablece los ficheros. Usa un clúster de prácticas limpio al repetir y aplica de nuevo el YAML."
+      ],
+      "setup": [
+        {
+          "type": "remove",
+          "path": "k8s/workloads/deployment.yaml"
+        },
+        {
+          "type": "dir",
+          "path": "k8s/workloads"
+        }
+      ],
+      "checks": [
+        {
+          "id": "file",
+          "type": "path",
+          "label": "Existe deployment.yaml",
+          "hint": "Guarda el archivo en ~/study-lab/k8s/workloads/deployment.yaml.",
+          "path": "k8s/workloads/deployment.yaml",
+          "kind": "file"
+        },
+        {
+          "id": "ns",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get ns lab-workloads --no-headers",
+          "text": "lab-workloads",
+          "label": "El namespace lab-workloads existe",
+          "hint": "Incluye el Namespace en el manifiesto o créalo con kubectl."
+        },
+        {
+          "id": "deploy",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy -n lab-workloads --no-headers",
+          "line": [
+            "web-app",
+            "3/3"
+          ],
+          "label": "web-app tiene 3/3 réplicas listas",
+          "hint": "Revisa replicas: 3 y que los Pods pasen a Running."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/k8s/workloads\ncat <<'EOF' > ~/study-lab/k8s/workloads/deployment.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: lab-workloads\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-app\n  namespace: lab-workloads\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: web-app\n  template:\n    metadata:\n      labels:\n        app: web-app\n    spec:\n      containers:\n        - name: web\n          image: nginx:alpine\n          ports:\n            - containerPort: 80\nEOF\nkubectl apply -f ~/study-lab/k8s/workloads/deployment.yaml\nkubectl -n lab-workloads rollout status deploy/web-app --timeout=120s"
+    },
+    {
+      "id": "k8s-service-dns",
+      "unit": "Services y descubrimiento DNS",
+      "kind": "exercise",
+      "level": 1,
+      "minutes": 15,
+      "title": "Publicar web-app con un Service ClusterIP",
+      "statement": "Los Pods del Deployment web-app cambian de IP cada vez que se reemplazan. Debes darles un nombre y puerto estables en el clúster usando un Service ClusterIP.",
+      "tasks": [
+        "Si lab-workloads o web-app no existen aún, créalos con 3 réplicas de nginx:alpine y etiqueta app: web-app.",
+        "Crea ~/study-lab/k8s/workloads/service.yaml con el Service web-svc de tipo ClusterIP.",
+        "Mapea el puerto 8080 del Service hacia el targetPort 80 de los Pods con selector app: web-app.",
+        "Aplica el Service y comprueba que sus Endpoints apuntan al puerto 80."
+      ],
+      "hints": [
+        "Un Service sin Endpoints casi siempre tiene un selector distinto al de los Pods.",
+        "Usa kubectl -n lab-workloads get endpoints web-svc para confirmarlo.",
+        "Preparar solo restablece los ficheros. Usa un clúster de prácticas limpio al repetir y aplica de nuevo el YAML."
+      ],
+      "setup": [
+        {
+          "type": "remove",
+          "path": "k8s/workloads/service.yaml"
+        },
+        {
+          "type": "dir",
+          "path": "k8s/workloads"
+        }
+      ],
+      "checks": [
+        {
+          "id": "file",
+          "type": "path",
+          "label": "Existe service.yaml",
+          "hint": "Guarda el Service en ~/study-lab/k8s/workloads/service.yaml.",
+          "path": "k8s/workloads/service.yaml",
+          "kind": "file"
+        },
+        {
+          "id": "svc",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get svc -n lab-workloads --no-headers",
+          "line": [
+            "web-svc",
+            "ClusterIP",
+            "8080/TCP"
+          ],
+          "label": "web-svc expone el puerto 8080/TCP como ClusterIP",
+          "hint": "Comprueba type: ClusterIP y ports[].port: 8080."
+        },
+        {
+          "id": "ep_port",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get endpoints web-svc -n lab-workloads -o jsonpath='[{.subsets[*].ports[*].port}]'",
+          "text": "[80]",
+          "label": "Los Endpoints de web-svc apuntan al puerto 80",
+          "hint": "Compara el puerto de destino del Service con el que escucha el contenedor."
+        },
+        {
+          "id": "ep_nonempty",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get endpoints -n lab-workloads web-svc -o jsonpath='{range .subsets[*].addresses[*]}ready{end}'",
+          "label": "El servicio tiene destinos disponibles",
+          "hint": "El selector del Service debe coincidir con app: web-app.",
+          "text": "ready"
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/k8s/workloads\nkubectl create namespace lab-workloads --dry-run=client -o yaml | kubectl apply -f -\nif [ ! -f ~/study-lab/k8s/workloads/deployment.yaml ]; then\ncat <<'EOF' > ~/study-lab/k8s/workloads/deployment.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web-app\n  namespace: lab-workloads\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: web-app\n  template:\n    metadata:\n      labels:\n        app: web-app\n    spec:\n      containers:\n        - name: web\n          image: nginx:alpine\n          ports:\n            - containerPort: 80\nEOF\nfi\nkubectl apply -f ~/study-lab/k8s/workloads/deployment.yaml\ncat <<'EOF' > ~/study-lab/k8s/workloads/service.yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: web-svc\n  namespace: lab-workloads\nspec:\n  type: ClusterIP\n  selector:\n    app: web-app\n  ports:\n    - port: 8080\n      targetPort: 80\nEOF\nkubectl apply -f ~/study-lab/k8s/workloads/service.yaml\nkubectl -n lab-workloads rollout status deploy/web-app --timeout=120s"
+    },
+    {
+      "id": "k8s-config-env",
+      "unit": "ConfigMaps y variables de entorno",
+      "kind": "exercise",
+      "level": 2,
+      "minutes": 15,
+      "title": "Separar configuración con un ConfigMap",
+      "statement": "Para no reconstruir imágenes cada vez que cambia un entorno, vas a inyectar variables desde un ConfigMap en un Deployment de trabajo.",
+      "tasks": [
+        "Crea ~/study-lab/k8s/config/app.yaml con el namespace lab-config.",
+        "Define el ConfigMap app-settings con APP_ENV: staging y APP_BANNER: study-ready.",
+        "Añade el Deployment cfg-worker con busybox:1.36 usando envFrom y configMapRef apuntando a app-settings.",
+        "Aplica el manifiesto y espera a que el despliegue quede listo.",
+        "Usa una réplica de cfg-worker."
+      ],
+      "hints": [
+        "Todas las claves de un ConfigMap deben ser texto (valores entre comillas si parecen números o booleanos).",
+        "Usa envFrom con configMapRef para cargar todas las claves a la vez.",
+        "Preparar solo restablece los ficheros. Usa un clúster de prácticas limpio al repetir y aplica de nuevo el YAML."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "k8s/config"
+        },
+        {
+          "type": "remove",
+          "path": "k8s/config/app.yaml"
+        }
+      ],
+      "checks": [
+        {
+          "id": "file",
+          "type": "path",
+          "label": "Existe app.yaml",
+          "hint": "Guarda el manifiesto en ~/study-lab/k8s/config/app.yaml.",
+          "path": "k8s/config/app.yaml",
+          "kind": "file"
+        },
+        {
+          "id": "cm_env",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get cm app-settings -n lab-config -o jsonpath='[{.data.APP_ENV}]'",
+          "text": "[staging]",
+          "label": "app-settings define APP_ENV: staging",
+          "hint": "Revisa data.APP_ENV en el ConfigMap."
+        },
+        {
+          "id": "cm_banner",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get cm app-settings -n lab-config -o jsonpath='[{.data.APP_BANNER}]'",
+          "text": "[study-ready]",
+          "label": "app-settings define APP_BANNER: study-ready",
+          "hint": "Revisa data.APP_BANNER en el ConfigMap."
+        },
+        {
+          "id": "deploy",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy -n lab-config --no-headers",
+          "line": [
+            "cfg-worker",
+            "1/1"
+          ],
+          "label": "cfg-worker tiene 1/1 réplica lista",
+          "hint": "Verifica que el contenedor mantiene un proceso vivo."
+        },
+        {
+          "id": "ref",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy cfg-worker -n lab-config -o jsonpath='[{.spec.template.spec.containers[*].envFrom[*].configMapRef.name}]'",
+          "text": "[app-settings]",
+          "label": "cfg-worker referencia el ConfigMap app-settings",
+          "hint": "Incluye configMapRef.name: app-settings dentro de envFrom."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/k8s/config\ncat <<'EOF' > ~/study-lab/k8s/config/app.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: lab-config\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: app-settings\n  namespace: lab-config\ndata:\n  APP_ENV: staging\n  APP_BANNER: study-ready\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: cfg-worker\n  namespace: lab-config\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: cfg-worker\n  template:\n    metadata:\n      labels:\n        app: cfg-worker\n    spec:\n      containers:\n        - name: worker\n          image: busybox:1.36\n          envFrom:\n            - configMapRef:\n                name: app-settings\n          command: [\"sh\", \"-c\", \"echo $APP_ENV:$APP_BANNER && sleep 3600\"]\nEOF\nkubectl apply -f ~/study-lab/k8s/config/app.yaml\nkubectl -n lab-config rollout status deploy/cfg-worker --timeout=120s"
+    },
+    {
+      "id": "k8s-storage-pvc",
+      "unit": "Almacenamiento persistente con PVC",
+      "kind": "exercise",
+      "level": 2,
+      "minutes": 20,
+      "title": "Montar un PersistentVolumeClaim en un Pod",
+      "statement": "Un proceso necesita conservar su estado aunque el Pod se borre o recree. Vas a pedir un volumen persistente de 100Mi y montarlo en /data.",
+      "tasks": [
+        "Crea ~/study-lab/k8s/storage/pvc-pod.yaml con el namespace lab-storage.",
+        "Define el PersistentVolumeClaim notes-data con acceso ReadWriteOnce y 100Mi.",
+        "Define el Pod notes-writer con busybox:1.36 que monte notes-data en /data y escriba un archivo de estado antes de dormir.",
+        "Aplica el manifiesto y espera a que el Pod quede Ready y la PVC en Bound."
+      ],
+      "hints": [
+        "En k3s el aprovisionador local-path suele esperar al primer Pod para pasar la PVC a Bound.",
+        "Comprueba ambos recursos con kubectl -n lab-storage get pvc,pod.",
+        "Preparar solo restablece los ficheros. Usa un clúster de prácticas limpio al repetir y aplica de nuevo el YAML."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "k8s/storage"
+        },
+        {
+          "type": "remove",
+          "path": "k8s/storage/pvc-pod.yaml"
+        }
+      ],
+      "checks": [
+        {
+          "id": "file",
+          "type": "path",
+          "label": "Existe pvc-pod.yaml",
+          "hint": "Guarda el manifiesto en ~/study-lab/k8s/storage/pvc-pod.yaml.",
+          "path": "k8s/storage/pvc-pod.yaml",
+          "kind": "file"
+        },
+        {
+          "id": "pvc",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get pvc -n lab-storage --no-headers",
+          "line": [
+            "notes-data",
+            "Bound"
+          ],
+          "label": "La PVC notes-data está en estado Bound",
+          "hint": "La PVC solo se enlaza cuando el Pod la monta en k3s."
+        },
+        {
+          "id": "pod",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get pod -n lab-storage --no-headers",
+          "line": [
+            "notes-writer",
+            "1/1",
+            "Running"
+          ],
+          "label": "notes-writer está en 1/1 Running",
+          "hint": "Revisa eventos con kubectl -n lab-storage describe pod notes-writer."
+        },
+        {
+          "id": "mount",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get pod -n lab-storage notes-writer -o yaml",
+          "text": "mountPath: /data",
+          "label": "El volumen está montado en /data",
+          "hint": "Comprueba volumeMounts[].mountPath en notes-writer."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/k8s/storage\ncat <<'EOF' > ~/study-lab/k8s/storage/pvc-pod.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: lab-storage\n---\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: notes-data\n  namespace: lab-storage\nspec:\n  accessModes:\n    - ReadWriteOnce\n  resources:\n    requests:\n      storage: 100Mi\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: notes-writer\n  namespace: lab-storage\nspec:\n  containers:\n    - name: writer\n      image: busybox:1.36\n      command: [\"sh\", \"-c\", \"echo ok > /data/status.txt && sleep 3600\"]\n      volumeMounts:\n        - name: data\n          mountPath: /data\n  volumes:\n    - name: data\n      persistentVolumeClaim:\n        claimName: notes-data\nEOF\nkubectl apply -f ~/study-lab/k8s/storage/pvc-pod.yaml\nkubectl -n lab-storage wait --for=condition=Ready pod/notes-writer --timeout=120s"
+    },
+    {
+      "id": "k8s-probes-limits",
+      "unit": "Sondas de salud y límites de recursos",
+      "kind": "exercise",
+      "level": 2,
+      "minutes": 20,
+      "title": "Añadir readinessProbe y límites de CPU y memoria",
+      "statement": "Un Pod sin sondas ni límites puede recibir tráfico antes de arrancar o acaparar recursos del nodo. Vas a proteger un Deployment web con ambos controles.",
+      "tasks": [
+        "Crea ~/study-lab/k8s/health/deployment.yaml con el namespace lab-health.",
+        "Define el Deployment health-web con 1 réplica de nginx:alpine.",
+        "Añade una readinessProbe httpGet en la ruta / y puerto 80.",
+        "Configura requests (cpu 50m, memory 32Mi) y limits (cpu 200m, memory 128Mi) y aplica el manifiesto."
+      ],
+      "hints": [
+        "La sonda de preparación controla si el Pod entra en los Endpoints del Service.",
+        "Revisa la especificación aplicada con kubectl -n lab-health get deploy health-web -o yaml.",
+        "Preparar solo restablece los ficheros. Usa un clúster de prácticas limpio al repetir y aplica de nuevo el YAML."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "k8s/health"
+        },
+        {
+          "type": "remove",
+          "path": "k8s/health/deployment.yaml"
+        }
+      ],
+      "checks": [
+        {
+          "id": "file",
+          "type": "path",
+          "label": "Existe deployment.yaml",
+          "hint": "Guarda el manifiesto en ~/study-lab/k8s/health/deployment.yaml.",
+          "path": "k8s/health/deployment.yaml",
+          "kind": "file"
+        },
+        {
+          "id": "deploy",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy -n lab-health --no-headers",
+          "line": [
+            "health-web",
+            "1/1"
+          ],
+          "label": "health-web está en 1/1 listo",
+          "hint": "Comprueba que la readinessProbe responde 200 en /."
+        },
+        {
+          "id": "probe",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy health-web -n lab-health -o jsonpath='[{.spec.template.spec.containers[0].readinessProbe.httpGet.path}|{.spec.template.spec.containers[0].readinessProbe.httpGet.port}]'",
+          "text": "[/|80]",
+          "label": "El Deployment define readinessProbe",
+          "hint": "Añade readinessProbe con httpGet en path / y port 80."
+        },
+        {
+          "id": "limit",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy health-web -n lab-health -o jsonpath='[{.spec.template.spec.containers[*].resources.limits.cpu}]'",
+          "text": "[200m]",
+          "label": "Los límites incluyen cpu: 200m",
+          "hint": "Revisa resources.limits.cpu en la plantilla."
+        },
+        {
+          "id": "resources",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy health-web -n lab-health -o jsonpath='[{.spec.template.spec.containers[0].resources.requests.cpu}|{.spec.template.spec.containers[0].resources.requests.memory}|{.spec.template.spec.containers[0].resources.limits.memory}]'",
+          "text": "[50m|32Mi|128Mi]",
+          "label": "El contenedor reserva CPU y memoria y limita la memoria",
+          "hint": "Distingue las reservas del contenedor de sus límites máximos."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/k8s/health\ncat <<'EOF' > ~/study-lab/k8s/health/deployment.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: lab-health\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: health-web\n  namespace: lab-health\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: health-web\n  template:\n    metadata:\n      labels:\n        app: health-web\n    spec:\n      containers:\n        - name: web\n          image: nginx:alpine\n          ports:\n            - containerPort: 80\n          readinessProbe:\n            httpGet:\n              path: /\n              port: 80\n            initialDelaySeconds: 2\n            periodSeconds: 5\n          resources:\n            requests:\n              cpu: 50m\n              memory: 32Mi\n            limits:\n              cpu: 200m\n              memory: 128Mi\nEOF\nkubectl apply -f ~/study-lab/k8s/health/deployment.yaml\nkubectl -n lab-health rollout status deploy/health-web --timeout=120s"
+    },
+    {
+      "id": "k8s-inc-selector",
+      "unit": "Depurar selectores y Endpoints",
+      "kind": "incident",
+      "level": 2,
+      "minutes": 20,
+      "title": "Incidente: portal-svc no tiene Endpoints",
+      "statement": "El fallo aparece al aplicar el YAML preparado. El equipo informa de que portal-svc en lab-inc-svc no enruta tráfico aunque el Deployment portal-web está activo. Revisa el manifiesto preparado en ~/study-lab/k8s/inc-selector/app.yaml y corrige el fallo.",
+      "tasks": [
+        "kubectl apply -f ~/study-lab/k8s/inc-selector/app.yaml antes de editar. Inspecciona los recursos.",
+        "Corrige el selector y el targetPort de portal-svc en ~/study-lab/k8s/inc-selector/app.yaml para que apunte a app: portal-web y al puerto 80.",
+        "Vuelve a aplicar el archivo y verifica que los Endpoints muestran una IP con puerto :80."
+      ],
+      "hints": [
+        "Compara spec.selector del Service con spec.template.metadata.labels del Deployment.",
+        "Revisa también targetPort frente a containerPort.",
+        "Preparar solo restablece los ficheros. Usa un clúster de prácticas limpio al repetir y aplica de nuevo el YAML."
+      ],
+      "setup": [
+        {
+          "type": "file",
+          "path": "k8s/inc-selector/app.yaml",
+          "text": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: lab-inc-svc\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: portal-web\n  namespace: lab-inc-svc\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: portal-web\n  template:\n    metadata:\n      labels:\n        app: portal-web\n    spec:\n      containers:\n        - name: web\n          image: nginx:alpine\n          ports:\n            - containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: portal-svc\n  namespace: lab-inc-svc\nspec:\n  selector:\n    app: portal-wrong\n  ports:\n    - port: 80\n      targetPort: 8080\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "deploy",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy -n lab-inc-svc --no-headers",
+          "line": [
+            "portal-web",
+            "1/1"
+          ],
+          "label": "portal-web está en 1/1 listo",
+          "hint": "Aplica el manifiesto y espera a que portal-web arranque."
+        },
+        {
+          "id": "ep_port",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get endpoints portal-svc -n lab-inc-svc -o jsonpath='[{.subsets[*].ports[*].port}]'",
+          "text": "[80]",
+          "label": "Los Endpoints apuntan al puerto 80",
+          "hint": "Compara el puerto de destino del Service con el que escucha el contenedor."
+        },
+        {
+          "id": "ep_nonempty",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get endpoints -n lab-inc-svc portal-svc -o jsonpath='{range .subsets[*].addresses[*]}ready{end}'",
+          "label": "El servicio tiene destinos disponibles",
+          "hint": "Comprueba que selector.app coincide con portal-web.",
+          "text": "ready"
+        }
+      ],
+      "solution": "kubectl apply -f ~/study-lab/k8s/inc-selector/app.yaml\nkubectl -n lab-inc-svc get endpoints portal-svc\nkubectl -n lab-inc-svc describe svc portal-svc\nkubectl -n lab-inc-svc get pods --show-labels\nsed -i 's/portal-wrong/portal-web/; s/targetPort: 8080/targetPort: 80/' ~/study-lab/k8s/inc-selector/app.yaml\nkubectl apply -f ~/study-lab/k8s/inc-selector/app.yaml\nkubectl -n lab-inc-svc rollout status deploy/portal-web --timeout=120s"
+    },
+    {
+      "id": "k8s-inc-crash",
+      "unit": "Diagnosticar contenedores en CrashLoopBackOff",
+      "kind": "incident",
+      "level": 2,
+      "minutes": 20,
+      "title": "Incidente: batch-worker cae en bucle",
+      "statement": "El fallo aparece al aplicar el YAML preparado. El Deployment batch-worker en lab-inc-crash intenta ejecutar un binario inexistente y entra en CrashLoopBackOff. El manifiesto está en ~/study-lab/k8s/inc-crash/worker.yaml.",
+      "tasks": [
+        "kubectl apply -f ~/study-lab/k8s/inc-crash/worker.yaml antes de editar. Inspecciona los recursos.",
+        "Sustituye el comando roto para que ejecute echo worker-ready && sleep 3600 con sh -c.",
+        "Aplica el archivo actualizado y espera a que las dos réplicas queden listas."
+      ],
+      "hints": [
+        "kubectl logs --previous y kubectl describe pod muestran el motivo exacto del fallo.",
+        "Asegúrate de eliminar toda referencia a missing_binary en worker.yaml.",
+        "Preparar solo restablece los ficheros. Usa un clúster de prácticas limpio al repetir y aplica de nuevo el YAML."
+      ],
+      "setup": [
+        {
+          "type": "file",
+          "path": "k8s/inc-crash/worker.yaml",
+          "text": "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: lab-inc-crash\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: batch-worker\n  namespace: lab-inc-crash\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: batch-worker\n  template:\n    metadata:\n      labels:\n        app: batch-worker\n    spec:\n      containers:\n        - name: worker\n          image: busybox:1.36\n          command: [\"sh\", \"-ec\", \"missing_binary && sleep 3600\"]\n"
+        }
+      ],
+      "checks": [
+        {
+          "id": "deploy",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy -n lab-inc-crash --no-headers",
+          "line": [
+            "batch-worker",
+            "2/2"
+          ],
+          "label": "batch-worker tiene 2/2 réplicas listas",
+          "hint": "Espera a que se sustituyan los Pods antiguos."
+        },
+        {
+          "id": "rollout",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy batch-worker -n lab-inc-crash -o jsonpath='[{.status.updatedReplicas}|{.status.readyReplicas}|{.status.availableReplicas}|{.status.replicas}]'",
+          "text": "[2|2|2|2]",
+          "label": "Dos réplicas actualizadas, listas y disponibles",
+          "hint": "Revisa kubectl -n lab-inc-crash get pods y describe."
+        },
+        {
+          "id": "cmd",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy batch-worker -n lab-inc-crash -o jsonpath='[{.spec.template.spec.containers[0].command[2]}]'",
+          "text": "[echo worker-ready && sleep 3600]",
+          "label": "El proceso anuncia que está listo y sigue activo",
+          "hint": "Revisa los argumentos que recibe el intérprete dentro del contenedor."
+        }
+      ],
+      "solution": "kubectl apply -f ~/study-lab/k8s/inc-crash/worker.yaml\nkubectl -n lab-inc-crash get pods\nkubectl -n lab-inc-crash describe pod -l app=batch-worker\nkubectl -n lab-inc-crash logs --previous -l app=batch-worker --pod-running-timeout=20s || kubectl -n lab-inc-crash get pods\nsed -i 's/\"-ec\", \"missing_binary && sleep 3600\"/\"-c\", \"echo worker-ready \\&\\& sleep 3600\"/' ~/study-lab/k8s/inc-crash/worker.yaml\nkubectl apply -f ~/study-lab/k8s/inc-crash/worker.yaml\nkubectl -n lab-inc-crash rollout status deploy/batch-worker --timeout=120s"
+    },
+    {
+      "id": "k8s-proj-app",
+      "unit": "Aplicación web con RBAC",
+      "kind": "project",
+      "level": 3,
+      "minutes": 30,
+      "title": "Proyecto final: sitio web con identidad mínima",
+      "statement": "Despliega una aplicación web completa en el namespace lab-project combinando identidad dedicada, permisos de lectura limitados, página servida desde ConfigMap, sondas, límites y un Service ClusterIP.",
+      "tasks": [
+        "Guarda todo el manifiesto en ~/study-lab/k8s/project/manifest.yaml.",
+        "Crea el namespace lab-project, la ServiceAccount app-reader, el Role pod-viewer (solo get/list sobre pods) y el RoleBinding app-reader-view.",
+        "Crea el ConfigMap site-html con index.html conteniendo <h1>Study Lab K8s</h1>.",
+        "Despliega site-web (nginx:alpine, 2 réplicas, serviceAccountName: app-reader, readinessProbe en / puerto 80, requests/limits) montando site-html en /usr/share/nginx/html, y expón todo con el Service site-svc en el puerto 80.",
+        "requests 50m/32Mi, limits 200m/128Mi, primer volumen y montaje html, verbs [get, list].",
+        "Usa una sola regla del grupo de API principal para pods. Vincula app-reader del mismo namespace al rol pod-viewer."
+      ],
+      "hints": [
+        "El Role solo necesita apiGroups: [\"\"], resources: [\"pods\"], verbs: [\"get\", \"list\"].",
+        "Comprueba que el ConfigMap se monta correctamente y que los dos Pods aparecen en Endpoints de site-svc.",
+        "Preparar solo restablece los ficheros. Usa un clúster de prácticas limpio al repetir y aplica de nuevo el YAML."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "k8s/project"
+        },
+        {
+          "type": "remove",
+          "path": "k8s/project/manifest.yaml"
+        }
+      ],
+      "checks": [
+        {
+          "id": "file",
+          "type": "path",
+          "label": "Existe manifest.yaml",
+          "hint": "Guarda los recursos en ~/study-lab/k8s/project/manifest.yaml.",
+          "path": "k8s/project/manifest.yaml",
+          "kind": "file"
+        },
+        {
+          "id": "sa",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get sa -n lab-project --no-headers",
+          "text": "app-reader",
+          "label": "Existe la ServiceAccount app-reader",
+          "hint": "Declara kind: ServiceAccount en lab-project."
+        },
+        {
+          "id": "deploy",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get deploy -n lab-project --no-headers",
+          "line": [
+            "site-web",
+            "2/2"
+          ],
+          "label": "site-web tiene 2/2 réplicas listas",
+          "hint": "Comprueba imagen, sondas y montaje de site-html."
+        },
+        {
+          "id": "ep_port",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get endpoints site-svc -n lab-project -o jsonpath='[{.subsets[*].ports[*].port}]'",
+          "text": "[80]",
+          "label": "site-svc tiene Endpoints en :80",
+          "hint": "Compara el puerto de destino del Service con el que escucha el contenedor."
+        },
+        {
+          "id": "ep_nonempty",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get endpoints -n lab-project site-svc -o jsonpath='{range .subsets[*].addresses[*]}ready{end}'",
+          "label": "El servicio tiene destinos disponibles",
+          "hint": "Comprueba que las sondas pasan y los selectores coinciden.",
+          "text": "ready"
+        },
+        {
+          "id": "cm",
+          "type": "look",
+          "on": "kubernetes",
+          "command": "get cm -n lab-project site-html -o yaml",
+          "text": "Study Lab K8s",
+          "label": "site-html contiene el encabezado esperado",
+          "hint": "Revisa data.index.html en el ConfigMap site-html."
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "rules",
+          "label": "El rol se limita a Pods y dos acciones",
+          "hint": "Revisa los recursos y los verbos de la regla del rol.",
+          "command": "get role pod-viewer -n lab-project -o jsonpath='[{.rules[*].resources[*]}|{.rules[0].verbs[2:]}]'",
+          "text": "[pods|]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "binding",
+          "label": "La cuenta de la aplicación está vinculada al rol de lectura",
+          "hint": "Comprueba el rol de destino y el namespace de la cuenta.",
+          "command": "get rolebinding app-reader-view -n lab-project -o jsonpath='[{.roleRef.kind}|{.roleRef.name}|{.subjects[*].kind}|{.subjects[*].name}|{.subjects[*].namespace}]'",
+          "text": "[Role|pod-viewer|ServiceAccount|app-reader|lab-project]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "identity",
+          "label": "Los Pods usan la cuenta de la aplicación",
+          "hint": "Busca la cuenta en la plantilla del Pod.",
+          "command": "get deploy site-web -n lab-project -o jsonpath='[{.spec.template.spec.serviceAccountName}]'",
+          "text": "[app-reader]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "limits",
+          "label": "El contenedor tiene límites de CPU y memoria",
+          "hint": "Revisa los máximos y las unidades de ambos recursos.",
+          "command": "get deploy site-web -n lab-project -o jsonpath='[{.spec.template.spec.containers[0].resources.limits.cpu}|{.spec.template.spec.containers[0].resources.limits.memory}]'",
+          "text": "[200m|128Mi]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "requests",
+          "label": "El contenedor reserva CPU y memoria",
+          "hint": "Comprueba qué recursos solicita al planificador.",
+          "command": "get deploy site-web -n lab-project -o jsonpath='[{.spec.template.spec.containers[0].resources.requests.cpu}|{.spec.template.spec.containers[0].resources.requests.memory}]'",
+          "text": "[50m|32Mi]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "mount",
+          "label": "El volumen html toma el contenido de site-html",
+          "hint": "Comprueba el origen del volumen en la plantilla.",
+          "command": "get deploy site-web -n lab-project -o jsonpath='[{.spec.template.spec.volumes[0].configMap.name}|{.spec.template.spec.volumes[0].name}]'",
+          "text": "[site-html|html]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "path",
+          "label": "Nginx sirve el contenido del volumen html",
+          "hint": "Compara el punto de montaje con el directorio web de nginx.",
+          "command": "get deploy site-web -n lab-project -o jsonpath='[{.spec.template.spec.containers[0].volumeMounts[0].name}|{.spec.template.spec.containers[0].volumeMounts[0].mountPath}]'",
+          "text": "[html|/usr/share/nginx/html]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "probe",
+          "label": "La sonda comprueba la página web",
+          "hint": "Revisa la ruta y el puerto de la petición HTTP.",
+          "command": "get deploy site-web -n lab-project -o jsonpath='[{.spec.template.spec.containers[0].readinessProbe.httpGet.path}|{.spec.template.spec.containers[0].readinessProbe.httpGet.port}]'",
+          "text": "[/|80]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "svc",
+          "label": "La aplicación tiene un servicio interno en el puerto 80",
+          "hint": "Distingue el puerto publicado del puerto de destino.",
+          "command": "get svc site-svc -n lab-project -o jsonpath='[{.spec.type}|{.spec.ports[0].port}]'",
+          "text": "[ClusterIP|80]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "get",
+          "label": "El rol permite consultar un Pod",
+          "hint": "Revisa los recursos y los verbos de la regla del rol.",
+          "command": "get role pod-viewer -n lab-project -o jsonpath='{range .rules[*].verbs[*]}[{@}]{end}'",
+          "text": "[get]"
+        },
+        {
+          "type": "look",
+          "on": "kubernetes",
+          "id": "list",
+          "label": "El rol permite listar Pods",
+          "hint": "Revisa los recursos y los verbos de la regla del rol.",
+          "command": "get role pod-viewer -n lab-project -o jsonpath='{range .rules[*].verbs[*]}[{@}]{end}'",
+          "text": "[list]"
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/k8s/project\ncat <<'EOF' > ~/study-lab/k8s/project/manifest.yaml\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: lab-project\n---\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: app-reader\n  namespace: lab-project\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: pod-viewer\n  namespace: lab-project\nrules:\n  - apiGroups: [\"\"]\n    resources: [\"pods\"]\n    verbs: [\"get\", \"list\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: app-reader-view\n  namespace: lab-project\nsubjects:\n  - kind: ServiceAccount\n    name: app-reader\n    namespace: lab-project\nroleRef:\n  kind: Role\n  name: pod-viewer\n  apiGroup: rbac.authorization.k8s.io\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: site-html\n  namespace: lab-project\ndata:\n  index.html: |\n    <h1>Study Lab K8s</h1>\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: site-web\n  namespace: lab-project\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: site-web\n  template:\n    metadata:\n      labels:\n        app: site-web\n    spec:\n      serviceAccountName: app-reader\n      containers:\n        - name: web\n          image: nginx:alpine\n          ports:\n            - containerPort: 80\n          readinessProbe:\n            httpGet:\n              path: /\n              port: 80\n            initialDelaySeconds: 2\n            periodSeconds: 5\n          resources:\n            requests:\n              cpu: 50m\n              memory: 32Mi\n            limits:\n              cpu: 200m\n              memory: 128Mi\n          volumeMounts:\n            - name: html\n              mountPath: /usr/share/nginx/html\n              readOnly: true\n      volumes:\n        - name: html\n          configMap:\n            name: site-html\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: site-svc\n  namespace: lab-project\nspec:\n  type: ClusterIP\n  selector:\n    app: site-web\n  ports:\n    - port: 80\n      targetPort: 80\nEOF\nkubectl apply -f ~/study-lab/k8s/project/manifest.yaml\nkubectl -n lab-project rollout status deploy/site-web --timeout=120s"
+    }
+  ]
+}

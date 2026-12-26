@@ -1,0 +1,461 @@
+/* Standalone Living Photo component. Radiant states in both dark and light themes. */
+::view-transition-old(course-photo),
+::view-transition-new(course-photo),
+::view-transition-old(chapter-photo),
+::view-transition-new(chapter-photo) {
+  animation-duration: 360ms;
+  animation-timing-function: cubic-bezier(.2, .8, .2, 1);
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.living {
+  --living-color: var(--course, #3b6fe0);
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: #f4f6f8;
+}
+
+.living-stage {
+  --living-px: 0px;
+  --living-py: 0px;
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  overflow: clip;
+  isolation: isolate;
+  border-radius: 14px;
+  background: #141923;
+}
+
+.living--hero .living-stage {
+  height: clamp(360px, 52vh, 560px);
+}
+
+.living--band .living-stage {
+  height: clamp(220px, 28vh, 300px);
+  border-radius: 0;
+}
+
+.living--mini .living-stage {
+  height: 96px;
+  border-radius: 10px;
+}
+
+.living-vt-course .living-stage {
+  view-transition-name: course-photo;
+}
+
+.living-vt-slice {
+  view-transition-name: chapter-photo;
+  z-index: 4;
+}
+
+.stage-vt-chapter {
+  view-transition-name: chapter-photo;
+}
+
+.living-outgoing,
+.living-incoming {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.living-outgoing { z-index: 1; }
+.living-incoming { z-index: 2; }
+
+.living-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+}
+
+.living--hero .living-img {
+  transform: translate3d(var(--living-px, 0px), var(--living-py, 0px), 0) scale(1.035);
+  transition: transform 280ms cubic-bezier(.2, .8, .2, 1), filter 420ms cubic-bezier(.2, .8, .2, 1);
+  will-change: transform;
+}
+
+.living-slice {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  overflow: clip;
+  transition: opacity 260ms ease;
+}
+
+.living-slice > .living-img {
+  filter: var(--living-filter, none);
+  transition: filter 420ms cubic-bezier(.2, .8, .2, 1), transform 280ms cubic-bezier(.2, .8, .2, 1);
+}
+
+/* Staggered entrance (~460ms total) */
+.living-stage.is-entering .living-slice {
+  animation: living-enter 250ms cubic-bezier(.2, .8, .2, 1) var(--slice-delay, 0ms) both;
+}
+
+@keyframes living-enter {
+  from { opacity: .25; transform: translateY(10px) scale(1.015); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Staggered slice-by-slice sweep when switching courses (~460ms total) */
+.living-stage.is-sweeping .living-incoming .living-slice {
+  animation: living-sweep-in 210ms cubic-bezier(.2, .8, .2, 1) var(--slice-delay, 0ms) both;
+}
+
+@keyframes living-sweep-in {
+  from { opacity: 0; transform: translateY(-12px) scale(1.02); }
+  to { opacity: 1; transform: none; }
+}
+
+.living-slice.is-active {
+  z-index: 2;
+}
+
+.living-slice.is-active > .living-img {
+  filter: saturate(1.16) brightness(1.08) contrast(1.04);
+}
+
+.living-slice.is-active.is-todo > .living-img {
+  filter: saturate(.55) brightness(.86) contrast(1);
+}
+
+.living-slice.is-active.is-fading > .living-img,
+.living-slice.is-active.is-updated > .living-img {
+  filter: saturate(1.04) brightness(1.02) contrast(1.03);
+}
+
+.living-slice.is-active.is-partial > .living-img {
+  filter: saturate(.48) brightness(.82) contrast(1);
+}
+
+.living.is-spotlight .living-slice:not(.is-current):not(.is-active) > .living-img {
+  filter: saturate(.22) brightness(.44) contrast(.95);
+}
+
+.living.is-spotlight .living-slice.is-current > .living-img,
+.living.is-spotlight .living-slice.is-active > .living-img {
+  filter: saturate(1.16) brightness(1.06) contrast(1.05);
+}
+
+.living.is-spotlight .living-slice.is-current .living-veil,
+.living.is-spotlight .living-slice.is-active .living-veil {
+  opacity: .12;
+}
+
+.living-slice.is-reveal-from > .living-img {
+  filter: saturate(.22) brightness(.66) contrast(.98) !important;
+  transition: none !important;
+}
+
+.living-slice.is-reveal-to > .living-img {
+  filter: var(--living-filter, saturate(1.16) brightness(1.06) contrast(1.05));
+  transition: filter 460ms cubic-bezier(.2, .8, .2, 1);
+}
+
+.living-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: clip-path 420ms cubic-bezier(.2, .8, .2, 1);
+}
+
+.living-img-lit {
+  filter: saturate(1.16) brightness(1.06) contrast(1.05);
+}
+
+.living-waterline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 3;
+  background: color-mix(in srgb, var(--living-color) 75%, #fff);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--living-color) 70%, transparent);
+  pointer-events: none;
+}
+
+.living-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  transition: opacity 320ms ease;
+}
+
+/* Pending stays atmospheric and readable with a subtle tint of the course color */
+.living-veil--pending {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--living-color) 16%, rgba(18, 22, 32, var(--living-veil, .22))) 0%,
+    color-mix(in srgb, var(--living-color) 10%, rgba(14, 18, 26, calc(var(--living-veil, .22) + .06))) 100%
+  );
+}
+
+:root[data-theme="light"] .living-veil--pending {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--living-color) 14%, rgba(28, 34, 46, var(--living-veil, .20))) 0%,
+    color-mix(in srgb, var(--living-color) 10%, rgba(22, 26, 36, var(--living-veil, .20))) 100%
+  );
+}
+
+/* Fading keeps completed chapters radiant (>=65% color & light) with only a warm top cue */
+.living-veil--fade {
+  background: linear-gradient(
+    180deg,
+    rgba(240, 178, 62, calc(var(--living-veil, .14) * 1.15)) 0%,
+    rgba(20, 22, 30, calc(var(--living-veil, .14) * .45)) 42%,
+    transparent 100%
+  );
+}
+
+.living-veil--invite {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--living-color) 24%, transparent) 0%,
+    rgba(10, 12, 18, .06) 100%
+  );
+}
+
+.living-slice.is-active .living-veil {
+  opacity: .28;
+}
+
+.living-empty-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(12, 16, 24, .28);
+}
+
+.living-slice-rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 3;
+  background: var(--living-color);
+  pointer-events: none;
+  opacity: .92;
+  transition: opacity 220ms ease, height 180ms ease;
+}
+
+.living-slice.is-fading .living-slice-rail,
+.living-slice.is-updated .living-slice-rail {
+  background: #f0b23e;
+  height: 4px;
+}
+
+.living-slice.is-current .living-slice-rail,
+.living-slice.is-invite .living-slice-rail,
+.living-slice.is-active .living-slice-rail {
+  height: 4px;
+  opacity: 1;
+}
+
+/* Gentle breathing light on the current/invited slice in hero view */
+.living-breath {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--living-color) 28%, #fff) 0%, transparent 38%);
+  opacity: .06;
+  animation: living-breathe 5.6s ease-in-out infinite;
+}
+
+@keyframes living-breathe {
+  0%, 100% { opacity: .04; }
+  50% { opacity: .20; }
+}
+
+.living-reveal-gleam {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--living-color) 48%, #fff) 0%, transparent 52%);
+}
+
+.living-slice.is-reveal-to .living-reveal-gleam {
+  animation: living-gleam 640ms cubic-bezier(.2, .8, .2, 1) forwards;
+}
+
+@keyframes living-gleam {
+  0% { opacity: .72; }
+  100% { opacity: 0; }
+}
+
+.living-seams {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.living-seam {
+  stroke: rgba(255, 255, 255, .28);
+  stroke-width: 1.25;
+  transition: stroke 180ms ease, stroke-width 180ms ease;
+}
+
+.living-seam.is-lit {
+  stroke: color-mix(in srgb, var(--living-color) 82%, #fff);
+  stroke-width: 2.2;
+}
+
+.living--mini .living-seam {
+  stroke: rgba(255, 255, 255, .22);
+  stroke-width: 1;
+}
+
+.living-hits {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: stretch;
+}
+
+.living-hit {
+  position: relative;
+  flex: 0 0 auto;
+  display: block;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: transparent;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.living-hit:hover,
+.living-hit:focus {
+  background: transparent;
+  box-shadow: none;
+  color: transparent;
+}
+
+.living-hit:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -4px;
+  box-shadow: inset 0 0 0 6px var(--living-color);
+  z-index: 2;
+}
+
+.living-caption {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 6;
+  display: grid;
+  gap: .18rem;
+  padding: 1.5rem 1.25rem .85rem;
+  background: linear-gradient(180deg, rgba(8, 10, 15, 0) 0%, rgba(8, 10, 15, .78) 42%, rgba(8, 10, 15, .92) 100%);
+  color: #f8fafc;
+  pointer-events: none;
+}
+
+.living--band .living-caption {
+  padding: 1.15rem 1.5rem .8rem;
+}
+
+.living-cap-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem .8rem;
+  font-size: .82rem;
+  font-weight: 660;
+  letter-spacing: .01em;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.living-cap-idx {
+  color: #f8fafc;
+  font-weight: 760;
+}
+
+.living-cap-state {
+  color: #f8fafc;
+  position: relative;
+  padding-left: .75rem;
+}
+
+.living-cap-state::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: .44em;
+  width: .42rem;
+  height: .42rem;
+  border-radius: 50%;
+  background: #cbd5e1;
+}
+
+.living-cap-state.is-done::before { background: #3fc380; }
+.living-cap-state.is-fading::before,
+.living-cap-state.is-updated::before { background: #f0b23e; }
+.living-cap-state.is-partial::before,
+.living-cap-state.is-invite::before { background: color-mix(in srgb, var(--living-color) 72%, #fff); }
+
+.living-cap-detail {
+  color: #d6dde8;
+  font-weight: 560;
+}
+
+.living-cap-title {
+  font-size: clamp(1rem, 1.35vw, 1.2rem);
+  font-weight: 720;
+  line-height: 1.24;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+@media (max-width: 720px) {
+  .living--hero .living-stage { height: 320px; }
+  .living--band .living-stage { height: 220px; }
+  .living--mini .living-stage { height: 84px; }
+  .living-caption { padding: 1.25rem .9rem .7rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .living-slice,
+  .living-slice > .living-img,
+  .living-img,
+  .living-fill,
+  .living-veil,
+  .living-slice-rail,
+  .living-seam,
+  .living-breath,
+  .living-reveal-gleam {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
+  ::view-transition-old(course-photo),
+  ::view-transition-new(course-photo),
+  ::view-transition-old(chapter-photo),
+  ::view-transition-new(chapter-photo) {
+    animation: none !important;
+  }
+}

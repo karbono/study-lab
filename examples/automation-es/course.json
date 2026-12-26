@@ -1,0 +1,643 @@
+{
+  "title": "Automatización con Ansible y OpenTofu",
+  "lang": "es",
+  "lab": "ssh",
+  "sources": {
+    "notes": {
+      "title": "Apuntes de Study Lab",
+      "kind": "notes",
+      "date": "2026"
+    }
+  },
+  "objectives": [
+    "Inventario local y primer playbook de Ansible",
+    "Variables y plantillas Jinja2 en Ansible",
+    "Handlers y servicios con systemd",
+    "Estructura de roles reutilizables",
+    "Depurar un playbook defectuoso",
+    "Recursos locales y estado con OpenTofu",
+    "Módulos locales y bucles for_each en OpenTofu",
+    "Corregir errores de configuración y deriva en OpenTofu",
+    "OpenTofu y Ansible juntos"
+  ],
+  "labs": [
+    {
+      "id": "auto-inventory-ad-hoc",
+      "unit": "Inventario local y primer playbook de Ansible",
+      "kind": "exercise",
+      "level": 1,
+      "minutes": 15,
+      "title": "Inventario local y primer playbook idempotente",
+      "statement": "Prepara un proyecto mínimo de Ansible que trabaje sobre la propia máquina mediante conexión local y genere un archivo de bienvenida con permisos claros.",
+      "tasks": [
+        "Crea ~/study-lab/automation/intro con inventory.ini apuntando a localhost con ansible_connection=local y ansible_python_interpreter=/usr/bin/python3.",
+        "Escribe site.yml con tareas para crear ~/study-lab/automation/intro/out y el archivo welcome.txt con el texto managed-by-ansible y modo 0644.",
+        "Ejecuta el playbook dos veces para comprobar que la segunda pasada no marca cambios."
+      ],
+      "hints": [
+        "Usa ansible.builtin.file con state: directory y ansible.builtin.copy con content y mode: '0644'.",
+        "Comprueba la conexión con ansible -i inventory.ini all -m ping."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "automation/intro"
+        },
+        {
+          "type": "remove",
+          "path": "automation/intro/inventory.ini"
+        },
+        {
+          "type": "remove",
+          "path": "automation/intro/out/welcome.txt"
+        }
+      ],
+      "checks": [
+        {
+          "id": "inv",
+          "type": "path",
+          "label": "Existe inventory.ini",
+          "hint": "Guarda el inventario en ~/study-lab/automation/intro/inventory.ini.",
+          "path": "automation/intro/inventory.ini",
+          "kind": "file"
+        },
+        {
+          "id": "text",
+          "type": "contains",
+          "label": "welcome.txt contiene managed-by-ansible",
+          "hint": "Revisa el campo content de la tarea copy.",
+          "path": "automation/intro/out/welcome.txt",
+          "text": "managed-by-ansible"
+        },
+        {
+          "id": "mode",
+          "type": "mode",
+          "label": "welcome.txt tiene permisos 0644",
+          "hint": "Comprueba cómo interpreta YAML un modo numérico sin comillas.",
+          "path": "automation/intro/out/welcome.txt",
+          "mode": "644"
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/automation/intro\ncat <<'EOF' > ~/study-lab/automation/intro/inventory.ini\n[local]\nlocalhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3\nEOF\ncat <<'EOF' > ~/study-lab/automation/intro/site.yml\n---\n- name: Prepare welcome file\n  hosts: local\n  gather_facts: false\n  tasks:\n    - name: Ensure output folder exists\n      ansible.builtin.file:\n        path: \"{{ playbook_dir }}/out\"\n        state: directory\n        mode: \"0755\"\n    - name: Write welcome marker\n      ansible.builtin.copy:\n        dest: \"{{ playbook_dir }}/out/welcome.txt\"\n        content: \"managed-by-ansible\\n\"\n        mode: \"0644\"\nEOF\nansible-playbook -i ~/study-lab/automation/intro/inventory.ini ~/study-lab/automation/intro/site.yml"
+    },
+    {
+      "id": "auto-vars-templates",
+      "unit": "Variables y plantillas Jinja2 en Ansible",
+      "kind": "exercise",
+      "level": 1,
+      "minutes": 20,
+      "title": "Renderizar configuración con variables y Jinja2",
+      "statement": "Separa los datos de la estructura del archivo creando un fichero de variables y una plantilla Jinja2 que produzca dist/app.conf con permisos 0640.",
+      "tasks": [
+        "Crea ~/study-lab/automation/templates/vars.yml con app_name: catalog, app_port: 8091 y app_env: production.",
+        "Crea app.conf.j2 con las líneas name={{ app_name }}, port={{ app_port }} y env={{ app_env }}.",
+        "Crea render.yml para generar dist/app.conf con modo 0640 y ejecútalo contra localhost."
+      ],
+      "hints": [
+        "Carga el archivo usando vars_files y usa el módulo ansible.builtin.template.",
+        "Asegúrate de crear dist/ antes de renderizar la plantilla."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "automation/templates"
+        },
+        {
+          "type": "remove",
+          "path": "automation/templates/dist/app.conf"
+        }
+      ],
+      "checks": [
+        {
+          "id": "name",
+          "type": "contains",
+          "label": "La configuración identifica la aplicación catalog",
+          "hint": "Comprueba que la plantilla usa la variable del nombre.",
+          "path": "automation/templates/dist/app.conf",
+          "text": "name=catalog"
+        },
+        {
+          "id": "port",
+          "type": "contains",
+          "label": "La aplicación usa el puerto 8091",
+          "hint": "Compara la variable del puerto con la plantilla.",
+          "path": "automation/templates/dist/app.conf",
+          "text": "port=8091"
+        },
+        {
+          "id": "env",
+          "type": "contains",
+          "label": "La configuración selecciona el entorno de producción",
+          "hint": "Revisa qué variables carga el playbook al generar el fichero.",
+          "path": "automation/templates/dist/app.conf",
+          "text": "env=production"
+        },
+        {
+          "id": "mode",
+          "type": "mode",
+          "label": "dist/app.conf tiene permisos 0640",
+          "hint": "Revisa los permisos de grupo y de otros usuarios tras ejecutar el playbook.",
+          "path": "automation/templates/dist/app.conf",
+          "mode": "640"
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/automation/templates\ncat <<'EOF' > ~/study-lab/automation/templates/inventory.ini\n[local]\nlocalhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3\nEOF\ncat <<'EOF' > ~/study-lab/automation/templates/vars.yml\n---\napp_name: catalog\napp_port: 8091\napp_env: production\nEOF\ncat <<'EOF' > ~/study-lab/automation/templates/app.conf.j2\nname={{ app_name }}\nport={{ app_port }}\nenv={{ app_env }}\nEOF\ncat <<'EOF' > ~/study-lab/automation/templates/render.yml\n---\n- name: Render app configuration\n  hosts: local\n  gather_facts: false\n  vars_files:\n    - vars.yml\n  tasks:\n    - name: Create dist folder\n      ansible.builtin.file:\n        path: \"{{ playbook_dir }}/dist\"\n        state: directory\n        mode: \"0755\"\n    - name: Render configuration file\n      ansible.builtin.template:\n        src: app.conf.j2\n        dest: \"{{ playbook_dir }}/dist/app.conf\"\n        mode: \"0640\"\nEOF\nansible-playbook -i ~/study-lab/automation/templates/inventory.ini ~/study-lab/automation/templates/render.yml"
+    },
+    {
+      "id": "auto-handlers-service",
+      "unit": "Handlers y servicios con systemd",
+      "kind": "exercise",
+      "level": 2,
+      "minutes": 20,
+      "title": "Publicar un servicio systemd con handler",
+      "statement": "Usa Ansible para desplegar study-worker en 127.0.0.1:8092. Ejecuta el servidor sin privilegios con DynamicUser=yes y recarga systemd mediante un handler cuando cambie la unidad.",
+      "tasks": [
+        "Crea /srv/auto-web/index.html con el texto automation-ok mediante become: true.",
+        "Instala /etc/systemd/system/study-worker.service ejecutando /usr/bin/python3 -m http.server 8092 --bind 127.0.0.1 --directory /srv/auto-web. DynamicUser=yes.",
+        "Notifica a un handler que ejecute systemd_service daemon_reload: true y reinicie study-worker.",
+        "Deja study-worker en estado started y enabled."
+      ],
+      "hints": [
+        "Añade flush_handlers si necesitas que daemon_reload ocurra antes de habilitar o arrancar el servicio en la misma pasada.",
+        "Comprueba la respuesta final con curl http://127.0.0.1:8092/.",
+        "Al repetir, la unidad puede seguir activa. Se retira solo la página."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "/srv/auto-web"
+        },
+        {
+          "type": "remove",
+          "path": "/srv/auto-web/index.html"
+        }
+      ],
+      "checks": [
+        {
+          "id": "index",
+          "type": "contains",
+          "label": "index.html contiene automation-ok",
+          "hint": "Crea /srv/auto-web/index.html con ansible.builtin.copy.",
+          "path": "/srv/auto-web/index.html",
+          "text": "automation-ok"
+        },
+        {
+          "id": "active",
+          "type": "service",
+          "label": "study-worker está en marcha",
+          "hint": "Revisa systemctl status study-worker.",
+          "name": "study-worker",
+          "state": "active"
+        },
+        {
+          "id": "enabled",
+          "type": "service",
+          "label": "study-worker arranca con el sistema",
+          "hint": "Distingue el arranque automático del estado actual del servicio.",
+          "name": "study-worker",
+          "state": "enabled"
+        },
+        {
+          "id": "http",
+          "type": "http",
+          "label": "http://127.0.0.1:8092/ responde 200 con automation-ok",
+          "hint": "Consulta la URL con curl -i. Revisa el estado HTTP y que el cuerpo incluya automation-ok.",
+          "url": "http://127.0.0.1:8092/",
+          "status": 200,
+          "text": "automation-ok"
+        },
+        {
+          "type": "contains",
+          "id": "dynamic",
+          "path": "/etc/systemd/system/study-worker.service",
+          "text": "DynamicUser=yes",
+          "label": "La unidad solicita una identidad temporal sin privilegios",
+          "hint": "Revisa la sección Service de la unidad instalada, además de la plantilla."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/automation/service\ncat <<'EOF' > ~/study-lab/automation/service/inventory.ini\n[local]\nlocalhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3\nEOF\ncat <<'EOF' > ~/study-lab/automation/service/deploy.yml\n---\n- name: Deploy study-worker systemd service\n  hosts: local\n  become: true\n  gather_facts: false\n  tasks:\n    - name: Ensure web folder exists\n      ansible.builtin.file:\n        path: /srv/auto-web\n        state: directory\n        mode: \"0755\"\n    - name: Write index page\n      ansible.builtin.copy:\n        dest: /srv/auto-web/index.html\n        content: \"automation-ok\\n\"\n        mode: \"0644\"\n    - name: Install systemd unit\n      ansible.builtin.copy:\n        dest: /etc/systemd/system/study-worker.service\n        mode: \"0644\"\n        content: |\n          [Unit]\n          Description=Study Lab HTTP worker\n          After=network.target\n\n          [Service]\n          Type=simple\n          DynamicUser=yes\n          ExecStart=/usr/bin/python3 -m http.server 8092 --bind 127.0.0.1 --directory /srv/auto-web\n          Restart=on-failure\n\n          [Install]\n          WantedBy=multi-user.target\n      notify: Reload and restart worker\n    - name: Apply unit reload before starting\n      ansible.builtin.meta: flush_handlers\n    - name: Ensure worker is running and enabled\n      ansible.builtin.systemd_service:\n        name: study-worker\n        state: started\n        enabled: true\n  handlers:\n    - name: Reload and restart worker\n      ansible.builtin.systemd_service:\n        name: study-worker\n        daemon_reload: true\n        state: restarted\nEOF\nansible-playbook -i ~/study-lab/automation/service/inventory.ini ~/study-lab/automation/service/deploy.yml"
+    },
+    {
+      "id": "auto-roles-structure",
+      "unit": "Estructura de roles reutilizables",
+      "kind": "exercise",
+      "level": 2,
+      "minutes": 20,
+      "title": "Encapsular tareas en un rol de Ansible",
+      "statement": "Organiza una configuración repetible en un rol llamado motd_card con valores por defecto y sobrescribe la variable del equipo desde el playbook principal.",
+      "tasks": [
+        "Crea ~/study-lab/automation/roles-lab/roles/motd_card con defaults/main.yml, tasks/main.yml y templates/banner.txt.j2.",
+        "Define team_name: default-team en defaults/main.yml.",
+        "Usa el módulo template con banner.txt.j2 en tasks/main.yml.",
+        "Desde site.yml, llama al rol motd_card sobrescribiendo team_name: ops-core para generar out/banner.txt."
+      ],
+      "hints": [
+        "La carpeta roles/ situada junto a site.yml se detecta automáticamente.",
+        "Las variables declaradas en el playbook tienen mayor precedencia que defaults/main.yml."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "automation/roles-lab"
+        },
+        {
+          "type": "remove",
+          "path": "automation/roles-lab/roles/motd_card/tasks/main.yml"
+        },
+        {
+          "type": "remove",
+          "path": "automation/roles-lab/out/banner.txt"
+        }
+      ],
+      "checks": [
+        {
+          "id": "role_task",
+          "type": "contains",
+          "label": "La tarea usa la plantilla del banner",
+          "hint": "Comprueba qué plantilla indica src en tasks/main.yml.",
+          "path": "automation/roles-lab/roles/motd_card/tasks/main.yml",
+          "text": "banner.txt.j2"
+        },
+        {
+          "id": "team",
+          "type": "contains",
+          "label": "banner.txt contiene ops-core",
+          "hint": "Revisa la precedencia entre los valores del rol y los del playbook.",
+          "path": "automation/roles-lab/out/banner.txt",
+          "text": "ops-core"
+        },
+        {
+          "id": "defaults",
+          "label": "El rol define el equipo predeterminado",
+          "hint": "Revisa el valor de team_name en defaults/main.yml antes de sobrescribirlo.",
+          "type": "contains",
+          "path": "automation/roles-lab/roles/motd_card/defaults/main.yml",
+          "text": "default-team"
+        },
+        {
+          "type": "contains",
+          "id": "template",
+          "path": "automation/roles-lab/roles/motd_card/tasks/main.yml",
+          "text": "template:",
+          "label": "El rol usa el módulo de plantillas",
+          "hint": "Revisa el módulo que genera el banner en tasks/main.yml."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/automation/roles-lab/roles/motd_card/{defaults,tasks,templates}\ncat <<'EOF' > ~/study-lab/automation/roles-lab/inventory.ini\n[local]\nlocalhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3\nEOF\ncat <<'EOF' > ~/study-lab/automation/roles-lab/roles/motd_card/defaults/main.yml\n---\nteam_name: default-team\nEOF\ncat <<'EOF' > ~/study-lab/automation/roles-lab/roles/motd_card/templates/banner.txt.j2\nManaged team: {{ team_name }}\nEOF\ncat <<'EOF' > ~/study-lab/automation/roles-lab/roles/motd_card/tasks/main.yml\n---\n- name: Ensure out directory exists\n  ansible.builtin.file:\n    path: \"{{ playbook_dir }}/out\"\n    state: directory\n    mode: \"0755\"\n- name: Render banner\n  ansible.builtin.template:\n    src: banner.txt.j2\n    dest: \"{{ playbook_dir }}/out/banner.txt\"\n    mode: \"0644\"\nEOF\ncat <<'EOF' > ~/study-lab/automation/roles-lab/site.yml\n---\n- name: Apply motd_card role\n  hosts: local\n  gather_facts: false\n  vars:\n    team_name: ops-core\n  roles:\n    - motd_card\nEOF\nansible-playbook -i ~/study-lab/automation/roles-lab/inventory.ini ~/study-lab/automation/roles-lab/site.yml"
+    },
+    {
+      "id": "auto-inc-playbook",
+      "unit": "Depurar un playbook defectuoso",
+      "kind": "incident",
+      "level": 2,
+      "minutes": 20,
+      "title": "Incidente: fix.yml falla y deja permisos inseguros",
+      "statement": "Un compañero dejó ~/study-lab/automation/inc-playbook/fix.yml a medias: usa una variable mal escrita, no crea la carpeta destino y asigna permisos 0666 a un archivo de entorno.",
+      "tasks": [
+        "Inspecciona fix.yml y ejecuta ansible-playbook --check para ver los fallos.",
+        "Corrige target_dir_wrong por target_dir, asegúrate de crear el directorio out y cambia los permisos de app.env a 0600.",
+        "Ejecuta fix.yml para generar out/app.env (APP_MODE=strict) y out/status.txt (ready)."
+      ],
+      "hints": [
+        "Comprueba la sintaxis antes con ansible-playbook --syntax-check.",
+        "Revisa tanto el nombre de la variable como mode: '0600'."
+      ],
+      "setup": [
+        {
+          "type": "file",
+          "path": "automation/inc-playbook/inventory.ini",
+          "text": "[local]\nlocalhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3\n"
+        },
+        {
+          "type": "file",
+          "path": "automation/inc-playbook/fix.yml",
+          "text": "---\n- name: Fix environment output\n  hosts: local\n  gather_facts: false\n  vars:\n    target_dir: \"{{ playbook_dir }}/out\"\n  tasks:\n    - name: Write app env\n      ansible.builtin.copy:\n        dest: \"{{ target_dir_wrong }}/app.env\"\n        content: \"APP_MODE=strict\\n\"\n        mode: \"0666\"\n    - name: Write status\n      ansible.builtin.copy:\n        dest: \"{{ target_dir }}/status.txt\"\n        content: \"ready\\n\"\n        mode: \"0644\"\n"
+        },
+        {
+          "type": "remove",
+          "path": "automation/inc-playbook/out/app.env"
+        },
+        {
+          "type": "remove",
+          "path": "automation/inc-playbook/out/status.txt"
+        }
+      ],
+      "checks": [
+        {
+          "id": "env",
+          "type": "contains",
+          "label": "out/app.env contiene APP_MODE=strict",
+          "hint": "Ejecuta fix.yml una vez corregido.",
+          "path": "automation/inc-playbook/out/app.env",
+          "text": "APP_MODE=strict"
+        },
+        {
+          "id": "status",
+          "type": "contains",
+          "label": "out/status.txt contiene ready",
+          "hint": "Revisa que ambas tareas terminan en ok o changed.",
+          "path": "automation/inc-playbook/out/status.txt",
+          "text": "ready"
+        },
+        {
+          "id": "mode",
+          "type": "mode",
+          "label": "out/app.env tiene permisos 0600",
+          "hint": "Comprueba que solo el propietario conserva acceso al fichero de entorno.",
+          "path": "automation/inc-playbook/out/app.env",
+          "mode": "600"
+        },
+        {
+          "id": "variable",
+          "label": "El playbook ya no usa la variable errónea",
+          "hint": "Revisa las variables de las rutas de destino en fix.yml.",
+          "type": "absent",
+          "path": "automation/inc-playbook/fix.yml",
+          "text": "target_dir_wrong"
+        }
+      ],
+      "solution": "cat <<'EOF' > ~/study-lab/automation/inc-playbook/fix.yml\n---\n- name: Fix environment output\n  hosts: local\n  gather_facts: false\n  vars:\n    target_dir: \"{{ playbook_dir }}/out\"\n  tasks:\n    - name: Ensure output directory exists\n      ansible.builtin.file:\n        path: \"{{ target_dir }}\"\n        state: directory\n        mode: \"0755\"\n    - name: Write app env\n      ansible.builtin.copy:\n        dest: \"{{ target_dir }}/app.env\"\n        content: \"APP_MODE=strict\\n\"\n        mode: \"0600\"\n    - name: Write status\n      ansible.builtin.copy:\n        dest: \"{{ target_dir }}/status.txt\"\n        content: \"ready\\n\"\n        mode: \"0644\"\nEOF\nansible-playbook -i ~/study-lab/automation/inc-playbook/inventory.ini ~/study-lab/automation/inc-playbook/fix.yml"
+    },
+    {
+      "id": "auto-tofu-basics",
+      "unit": "Recursos locales y estado con OpenTofu",
+      "kind": "exercise",
+      "level": 1,
+      "minutes": 20,
+      "title": "Primer proyecto y estado en OpenTofu",
+      "statement": "Declara tu primer estado reproducible con OpenTofu sin depender de ninguna nube: usa terraform_data y el proveedor local para generar generated/release.txt.",
+      "tasks": [
+        "Crea ~/study-lab/automation/tofu-basics/main.tf declarando el proveedor hashicorp/local.",
+        "Añade terraform_data \"release\" con input = \"v1.0\", local_file \"manifest\" escribiendo generated/release.txt con release=v1.0 y output \"release_version\".",
+        "Ejecuta tofu init y tofu apply dentro de ~/study-lab/automation/tofu-basics."
+      ],
+      "hints": [
+        "Con path.module puedes fijar rutas relativas reproducibles.",
+        "Revisa el estado generado con tofu state list y tofu output release_version."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "automation/tofu-basics"
+        },
+        {
+          "type": "remove",
+          "path": "automation/tofu-basics/generated/release.txt"
+        }
+      ],
+      "checks": [
+        {
+          "id": "text",
+          "type": "contains",
+          "label": "release.txt contiene release=v1.0",
+          "hint": "Comprueba content en local_file.manifest.",
+          "path": "automation/tofu-basics/generated/release.txt",
+          "text": "release=v1.0"
+        },
+        {
+          "id": "state",
+          "type": "look",
+          "on": "tofu",
+          "dir": "automation/tofu-basics",
+          "command": "state list",
+          "text": "terraform_data.release",
+          "label": "El estado registra terraform_data.release",
+          "hint": "Comprueba tofu state list dentro de automation/tofu-basics."
+        },
+        {
+          "id": "output",
+          "type": "look",
+          "on": "tofu",
+          "dir": "automation/tofu-basics",
+          "command": "output release_version",
+          "text": "v1.0",
+          "label": "La salida release_version vale v1.0",
+          "hint": "Comprueba qué valor del recurso exporta el módulo raíz."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/automation/tofu-basics\ncat <<'EOF' > ~/study-lab/automation/tofu-basics/main.tf\nterraform {\n  required_providers {\n    local = {\n      source = \"hashicorp/local\"\n    }\n  }\n}\n\nresource \"terraform_data\" \"release\" {\n  input = \"v1.0\"\n}\n\nresource \"local_file\" \"manifest\" {\n  filename = \"${path.module}/generated/release.txt\"\n  content  = \"release=${terraform_data.release.output}\\n\"\n}\n\noutput \"release_version\" {\n  value = terraform_data.release.output\n}\nEOF\ncd ~/study-lab/automation/tofu-basics\ntofu init -input=false\ntofu apply -auto-approve -input=false"
+    },
+    {
+      "id": "auto-tofu-modules",
+      "unit": "Módulos locales y bucles for_each en OpenTofu",
+      "kind": "exercise",
+      "level": 2,
+      "minutes": 20,
+      "title": "Reutilizar un módulo local con for_each",
+      "statement": "Evita duplicar bloques declarando un módulo local en modules/service_cfg y llamándolo con for_each para generar la configuración de api y worker.",
+      "tasks": [
+        "Crea el módulo ~/study-lab/automation/tofu-modules/modules/service_cfg/main.tf que reciba service_name y escriba out/<service_name>.conf con service=<service_name>. Pasa out_dir desde la raíz del proyecto, no desde el directorio del módulo.",
+        "En main.tf llama al módulo como module \"svc\" con for_each = toset([\"api\", \"worker\"]).",
+        "Expón output \"services\" con los nombres ordenados y aplica con tofu init y tofu apply."
+      ],
+      "hints": [
+        "for_each da claves estables por nombre (module.svc[\"api\"]), más seguras que count por índice.",
+        "No olvides ejecutar tofu init tras añadir o cambiar la ruta de un módulo."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "automation/tofu-modules"
+        },
+        {
+          "type": "remove",
+          "path": "automation/tofu-modules/out/api.conf"
+        },
+        {
+          "type": "remove",
+          "path": "automation/tofu-modules/out/worker.conf"
+        }
+      ],
+      "checks": [
+        {
+          "id": "api_text",
+          "type": "contains",
+          "label": "api.conf contiene service=api",
+          "hint": "Comprueba la plantilla del módulo service_cfg.",
+          "path": "automation/tofu-modules/out/api.conf",
+          "text": "service=api"
+        },
+        {
+          "id": "worker_text",
+          "type": "contains",
+          "label": "worker.conf contiene service=worker",
+          "hint": "Revisa la ruta de out/worker.conf y comprueba que el módulo escribe el nombre del servicio tras service=.",
+          "path": "automation/tofu-modules/out/worker.conf",
+          "text": "service=worker"
+        },
+        {
+          "id": "state",
+          "type": "look",
+          "on": "tofu",
+          "dir": "automation/tofu-modules",
+          "command": "state list",
+          "text": "module.svc",
+          "label": "El estado contiene instancias de module.svc",
+          "hint": "Busca en el estado las dos instancias del módulo, una por servicio."
+        },
+        {
+          "id": "output",
+          "type": "look",
+          "on": "tofu",
+          "dir": "automation/tofu-modules",
+          "command": "output services",
+          "text": "worker",
+          "label": "La salida services incluye worker",
+          "hint": "Compara las claves de las instancias creadas con la lista de servicios exportada."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/automation/tofu-modules/modules/service_cfg\ncat <<'EOF' > ~/study-lab/automation/tofu-modules/modules/service_cfg/main.tf\nvariable \"service_name\" {\n  type = string\n}\n\nvariable \"out_dir\" {\n  type = string\n}\n\nresource \"local_file\" \"cfg\" {\n  filename = \"${var.out_dir}/${var.service_name}.conf\"\n  content  = \"service=${var.service_name}\\n\"\n}\n\noutput \"service_name\" {\n  value = var.service_name\n}\nEOF\ncat <<'EOF' > ~/study-lab/automation/tofu-modules/main.tf\nterraform {\n  required_providers {\n    local = {\n      source = \"hashicorp/local\"\n    }\n  }\n}\n\nmodule \"svc\" {\n  source       = \"./modules/service_cfg\"\n  for_each     = toset([\"api\", \"worker\"])\n  service_name = each.value\n  out_dir      = \"${path.module}/out\"\n}\n\noutput \"services\" {\n  value = sort(keys(module.svc))\n}\nEOF\ncd ~/study-lab/automation/tofu-modules\ntofu init -input=false\ntofu apply -auto-approve -input=false"
+    },
+    {
+      "id": "auto-inc-drift",
+      "unit": "Corregir errores de configuración y deriva en OpenTofu",
+      "kind": "incident",
+      "level": 2,
+      "minutes": 20,
+      "title": "Incidente: configuración rota en OpenTofu",
+      "statement": "Alguien subió un cambio con una errata en ~/study-lab/automation/inc-drift/main.tf que referencia var.env_name_typo en vez de var.env_name, bloqueando el plan. Recupera env=staging en out/env.conf, el estado terraform_data.env_state y la salida active_env.",
+      "tasks": [
+        "En ~/study-lab/automation/inc-drift ejecuta tofu init -input=false y luego tofu validate para reproducir el error.",
+        "Corrige var.env_name_typo por var.env_name.",
+        "Aplica, cambia out/env.conf a env=test, detecta la desviación con tofu plan y vuelve a aplicar para recuperar staging."
+      ],
+      "hints": [
+        "tofu validate detecta referencias inexistentes antes de ejecutar ningún cambio.",
+        "Revisa el valor final con tofu state show terraform_data.env_state."
+      ],
+      "setup": [
+        {
+          "type": "file",
+          "path": "automation/inc-drift/main.tf",
+          "text": "terraform {\n  required_providers {\n    local = {\n      source = \"hashicorp/local\"\n    }\n  }\n}\n\nvariable \"env_name\" {\n  type    = string\n  default = \"staging\"\n}\n\nresource \"terraform_data\" \"env_state\" {\n  input = var.env_name_typo\n}\n\nresource \"local_file\" \"env_file\" {\n  filename = \"${path.module}/out/env.conf\"\n  content  = \"env=${terraform_data.env_state.output}\\n\"\n}\n\noutput \"active_env\" {\n  value = terraform_data.env_state.output\n}\n"
+        },
+        {
+          "type": "remove",
+          "path": "automation/inc-drift/out/env.conf"
+        }
+      ],
+      "checks": [
+        {
+          "id": "file",
+          "type": "contains",
+          "label": "out/env.conf contiene env=staging",
+          "hint": "Aplica el proyecto tras corregir main.tf.",
+          "path": "automation/inc-drift/out/env.conf",
+          "text": "env=staging"
+        },
+        {
+          "id": "state",
+          "type": "look",
+          "on": "tofu",
+          "dir": "automation/inc-drift",
+          "command": "state show terraform_data.env_state",
+          "text": "staging",
+          "label": "El estado guarda staging en env_state",
+          "hint": "Comprueba terraform_data.env_state con tofu state show."
+        },
+        {
+          "id": "output",
+          "type": "look",
+          "on": "tofu",
+          "dir": "automation/inc-drift",
+          "command": "output active_env",
+          "text": "staging",
+          "label": "La salida active_env devuelve staging",
+          "hint": "Ejecuta tofu apply para actualizar las salidas."
+        }
+      ],
+      "solution": "cd ~/study-lab/automation/inc-drift\ntofu init -input=false\ntofu validate || echo var.env_name_typo\nsed -i 's/var.env_name_typo/var.env_name/' main.tf\ntofu validate\ntofu apply -auto-approve -input=false\necho env=test > out/env.conf\ntofu plan -input=false\ntofu apply -auto-approve -input=false"
+    },
+    {
+      "id": "auto-proj-stack",
+      "unit": "OpenTofu y Ansible juntos",
+      "kind": "project",
+      "level": 3,
+      "minutes": 30,
+      "title": "Proyecto final: inventario con OpenTofu y configuración con Ansible",
+      "statement": "Encadena las dos herramientas como en producción: OpenTofu declara la pila portal-v2 y genera el inventario y las variables; Ansible consume esos artefactos para dejar desplegada la configuración final.",
+      "tasks": [
+        "En ~/study-lab/automation/project/infra/main.tf declara terraform_data \"stack\" (input = \"portal-v2\"), genera ../generated/inventory.ini y ../generated/vars.yml (release: portal-v2, service_port: 8093) y expón output \"stack_release\".",
+        "Ejecuta tofu init y tofu apply dentro de infra/.",
+        "En playbooks/configure.yml consume ../generated/vars.yml y genera deployed/release.conf con release=portal-v2 y port=8093 (modo 0640) usando ../generated/inventory.ini."
+      ],
+      "hints": [
+        "Mantén OpenTofu en infra/ y Ansible en playbooks/ para separar responsabilidades con claridad.",
+        "Si cambias la versión en OpenTofu y reaplicas, Ansible recoge el nuevo valor sin tocar el playbook."
+      ],
+      "setup": [
+        {
+          "type": "dir",
+          "path": "automation/project/infra"
+        },
+        {
+          "type": "dir",
+          "path": "automation/project/playbooks"
+        },
+        {
+          "type": "remove",
+          "path": "automation/project/generated/inventory.ini"
+        },
+        {
+          "type": "remove",
+          "path": "automation/project/deployed/release.conf"
+        }
+      ],
+      "checks": [
+        {
+          "id": "inv",
+          "type": "path",
+          "label": "OpenTofu generó generated/inventory.ini",
+          "hint": "Verifica local_file para ../generated/inventory.ini.",
+          "path": "automation/project/generated/inventory.ini",
+          "kind": "file"
+        },
+        {
+          "id": "rel",
+          "type": "contains",
+          "label": "release.conf contiene release=portal-v2",
+          "hint": "Lee release desde generated/vars.yml.",
+          "path": "automation/project/deployed/release.conf",
+          "text": "release=portal-v2"
+        },
+        {
+          "id": "port",
+          "type": "contains",
+          "label": "release.conf contiene port=8093",
+          "hint": "Lee service_port desde generated/vars.yml.",
+          "path": "automation/project/deployed/release.conf",
+          "text": "port=8093"
+        },
+        {
+          "id": "mode",
+          "type": "mode",
+          "label": "release.conf tiene permisos 0640",
+          "hint": "Revisa los permisos de grupo y de otros usuarios tras ejecutar el playbook.",
+          "path": "automation/project/deployed/release.conf",
+          "mode": "640"
+        },
+        {
+          "id": "state",
+          "type": "look",
+          "on": "tofu",
+          "dir": "automation/project/infra",
+          "command": "state list",
+          "text": "terraform_data.stack",
+          "label": "El estado de OpenTofu contiene terraform_data.stack",
+          "hint": "Aplica infra/main.tf con tofu apply."
+        },
+        {
+          "id": "output",
+          "type": "look",
+          "on": "tofu",
+          "dir": "automation/project/infra",
+          "command": "output stack_release",
+          "text": "portal-v2",
+          "label": "La salida stack_release devuelve portal-v2",
+          "hint": "Revisa si la salida refleja el valor almacenado tras aplicar los cambios."
+        }
+      ],
+      "solution": "mkdir -p ~/study-lab/automation/project/{infra,playbooks}\ncat <<'EOF' > ~/study-lab/automation/project/infra/main.tf\nterraform {\n  required_providers {\n    local = {\n      source = \"hashicorp/local\"\n    }\n  }\n}\n\nresource \"terraform_data\" \"stack\" {\n  input = \"portal-v2\"\n}\n\nresource \"local_file\" \"inventory\" {\n  filename = \"${path.module}/../generated/inventory.ini\"\n  content  = \"[local]\\nlocalhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3\\n\"\n}\n\nresource \"local_file\" \"vars\" {\n  filename = \"${path.module}/../generated/vars.yml\"\n  content  = \"release: ${terraform_data.stack.output}\\nservice_port: 8093\\n\"\n}\n\noutput \"stack_release\" {\n  value = terraform_data.stack.output\n}\nEOF\ncd ~/study-lab/automation/project/infra\ntofu init -input=false\ntofu apply -auto-approve -input=false\ncat <<'EOF' > ~/study-lab/automation/project/playbooks/configure.yml\n---\n- name: Configure release output\n  hosts: local\n  gather_facts: false\n  vars_files:\n    - \"{{ playbook_dir }}/../generated/vars.yml\"\n  tasks:\n    - name: Create deployed folder\n      ansible.builtin.file:\n        path: \"{{ playbook_dir }}/../deployed\"\n        state: directory\n        mode: \"0755\"\n    - name: Write release configuration\n      ansible.builtin.copy:\n        dest: \"{{ playbook_dir }}/../deployed/release.conf\"\n        content: \"release={{ release }}\\nport={{ service_port }}\\n\"\n        mode: \"0640\"\nEOF\nansible-playbook -i ~/study-lab/automation/project/generated/inventory.ini ~/study-lab/automation/project/playbooks/configure.yml"
+    }
+  ]
+}
