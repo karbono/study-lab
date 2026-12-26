@@ -39,7 +39,7 @@ window.StudyAcademy = (() => {
   // ---- the menu ----
   // [group, view, icon, colour, label, subtitle]. Every course uses this list and hides what it lacks.
   function nav(own = {}) {
-    const study = t("Study", "Estudio"), practise = t("Practice", "Práctica"), exam = t("Exam", "Examen"), you = t("You", "Tú");
+    const study = t("Study", "Estudiar"), practise = t("Practise", "Practicar"), you = t("Progress", "Progreso"), rest = t("Course", "Curso");
     return [
       [study, "plan", "today", "#f0564e", t("Today", "Hoy"), t("One thing at a time.", "Una cosa cada vez.")],
       [study, "path", "chapters", "#4f9cf0", t("Topics", "Temas"), t("Each topic explained once, with examples and practice.", "Cada tema explicado una vez, con ejemplos y práctica.")],
@@ -52,14 +52,14 @@ window.StudyAcademy = (() => {
       [practise, "practice", "practice", "#e8a93c", t("Drills", "Ejercicios"), t("Short command practice.", "Práctica corta de comandos.")],
       [practise, "recall", "recall", "#c56cf0", t("Recall", "Repaso"), t("Answer from memory, then look.", "Responde de memoria y luego mira.")],
       [practise, "target", "server", "#36a3c9", t("Machines", "Máquinas"), t("Where you practise and what it can do.", "Dónde practicas y qué permite.")],
-      [exam, "exam", "exam", "#ee5f8b", t("Exam simulator", "Simulador de examen"), t("A new exam every time, prepared and graded on your VM.", "Un examen nuevo cada vez, preparado y corregido en tu VM.")],
-      [exam, "mock", "mocks", "#ef6060", t("Mock exams", "Simulacros"), t("Timed, with a score at the end.", "Con reloj y nota al final.")],
-      [exam, "coverage", "coverage", "#2fbf88", t("Objectives map", "Mapa de objetivos"), t("What each objective has and what it lacks.", "Qué tiene cada objetivo y qué le falta.")],
+      [practise, "exam", "exam", "#ee5f8b", t("Exam simulator", "Simulador de examen"), t("A new exam every time, prepared and graded on your VM.", "Un examen nuevo cada vez, preparado y corregido en tu VM.")],
+      [practise, "mock", "mocks", "#ef6060", t("Mock exams", "Simulacros"), t("Timed, with a score at the end.", "Con reloj y nota al final.")],
+      [you, "coverage", "coverage", "#2fbf88", t("Objectives map", "Mapa de objetivos"), t("What each objective has and what it lacks.", "Qué tiene cada objetivo y qué le falta.")],
       [you, "weak", "weak", "#e8a93c", t("Weak points", "Puntos débiles"), t("What was hard, until it is not.", "Lo que cuesta, hasta que deje de costar.")],
       [you, "notes", "notebook", "#c56cf0", t("Notebook", "Cuaderno"), t("Your notes and copies.", "Tus notas y copias.")],
       [you, "sessions", "sessions", "#4f9cf0", t("Sessions", "Sesiones"), t("Your study log.", "Tu registro de estudio.")],
-      [you, "settings", "settings", "#95a1b8", t("Settings", "Ajustes"), t("Cover, time, content and export.", "Portada, tiempo, contenido y exportación.")],
-      [you, "help", "howto", "#95a1b8", t("How to", "Guía"), t("How it works.", "Cómo funciona.")],
+      [rest, "settings", "settings", "#95a1b8", t("Settings", "Ajustes"), t("Cover, time, content and export.", "Portada, tiempo, contenido y exportación.")],
+      [rest, "help", "howto", "#95a1b8", t("How to", "Guía"), t("How it works.", "Cómo funciona.")],
     ];
   }
 
@@ -208,7 +208,6 @@ window.StudyAcademy = (() => {
     const head = document.getElementById("page-title");
     const line = document.getElementById("page-sub");
     const extra = document.getElementById("stage-more");
-    document.body.classList.toggle("hide-desktop-top", !!(livingOpts && window.living && !back));
 
     if (livingOpts && window.living) {
       for (const img of node.querySelectorAll(":scope > img")) img.remove();
@@ -304,8 +303,7 @@ window.StudyAcademy = (() => {
     if (quiz) return upper(quiz) + t(" so it stays.", " para no olvidarlo.");
     return c.total ? t("Nothing pending. Come back whenever you like.", "Nada pendiente. Vuelve cuando quieras.") : t("This course has no chapters yet.", "Este curso no tiene capítulos todavía.");
   }
-  let step = null, keysBound = false, coverHandle = null, coverState = { revealed: false, answered: 0, hits: 0, status: "", busy: false, progressCache: new Map(), openerDone: false };
-  const minis = [];
+  let step = null, refit = null, keysBound = false, coverState = { revealed: false, answered: 0, hits: 0, status: "", busy: false, progressCache: new Map(), openerDone: false };
   const freshCard = () => Object.assign(coverState, { revealed: false, answered: 0, hits: 0, status: "", openerDone: false });
   const cardInterval = level => [0, 1, 3, 7, 16, 35][level] * 86400000;
   function saveGlanceCache() {
@@ -490,131 +488,115 @@ window.StudyAcademy = (() => {
 
     // The cover has no way back, whatever page was here before.
     way = null;
-    document.body.classList.remove("hide-desktop-top");
     paintHome();
     let at = Math.max(0, all.findIndex(c => c.id === shown));
     if (coverState.course !== all[at].id) freshCard();
-    const shell = el("div", "ac-cover");
-    const heroHost = el("div", "ac-photo-bg living-vt-course");
-    const scrimTop = el("div", "ac-scrim-top");
-    const scrimBot = el("div", "ac-scrim-bot");
-    scrimTop.setAttribute("aria-hidden", "true");
-    scrimBot.setAttribute("aria-hidden", "true");
-
-    const overlay = el("div", "ac-overlay");
-    const leadHost = el("header", "ac-lead");
-    const sliceReadout = el("div", "ac-slice-readout");
-    sliceReadout.setAttribute("aria-live", "polite");
-    const studyHost = el("aside", "ac-card");
-    const othersHost = all.length > 1 ? el("nav", "ac-others") : null;
-    if (othersHost) othersHost.setAttribute("aria-label", t("Other courses", "Otros cursos"));
-    const quietHost = el("div", "ac-quiet");
-
-    overlay.append(...[leadHost, studyHost, othersHost, quietHost].filter(Boolean));
-    shell.append(heroHost, scrimTop, scrimBot, overlay);
-
-    const updateReadout = (slice, _idx, info) => {
-      if (!slice || !info) return;
-      const parts = [info.posLabel, slice.title, info.stateText, info.detailText].filter(Boolean);
-      sliceReadout.replaceChildren(
-        el("span", `ac-slice-dot is-${info.vis.kind}${info.vis.invite ? " is-invite" : ""}`),
-        el("span", "ac-slice-text", parts.join(" · "))
-      );
+    const shell = el("div", "ac-cover"), front = el("section", "ac-front"), art = el("div", "ac-photo-bg"), leadHost = el("header", "ac-lead"), studyHost = el("aside", "ac-card");
+    front.append(art, leadHost);
+    shell.append(front, studyHost);
+    const top = document.getElementById("top-course"), tabs = el("nav", "ac-others");
+    tabs.setAttribute("aria-label", t("Courses", "Cursos"));
+    const every = button("ac-all", () => choose(ctx.catalog(), all[at].id, true), icon("academy"), el("span", ""));
+    const create = plain("ac-create", "/portable/index.html?view=create", icon("create"), el("span", "", t("Create course", "Crear curso")));
+    top.replaceChildren(tabs, every, create);
+    // Every name is whole: the courses that do not fit wait behind one button. The one on screen always shows.
+    const fit = () => {
+      const list = [...tabs.children];
+      for (const x of list) x.hidden = false;
+      every.hidden = true;
+      if (!wide()) return;
+      if (tabs.scrollWidth <= tabs.clientWidth + 1) return;
+      every.hidden = false;
+      every.lastChild.textContent = t("All ", "Los ") + list.length;
+      every.setAttribute("aria-label", t("All the courses: ", "Todos los cursos: ") + list.length);
+      const size = list.map(x => x.offsetWidth);
+      let left = tabs.clientWidth - size[at];
+      list.forEach((x, i) => { if (i === at) return; if (size[i] <= left) left -= size[i]; else x.hidden = true; });
     };
+    refit = fit;
 
-    const renderQuiet = () => {
-      const activeDays = w.bars.filter(x => x.on).length;
-      const weekStr = t(`This week · ${time(w.minutes)} (${activeDays}/7 days)`, `Esta semana · ${time(w.minutes)} (${activeDays}/7 días)`);
-      quietHost.replaceChildren(
-        el("span", "ac-quiet-week", weekStr),
-        el("span", "ac-quiet-sep", "·"),
-        plain("ac-quiet-create", "/portable/index.html?view=create", icon("create"), t("Create course", "Crear curso")),
-        ...aside.map(bringAside)
-      );
+    const pick = (n, focus) => {
+      if (n === at) return;
+      at = n;
+      freshCard();
+      paintAll();
+      if (focus) tabs.children[at]?.focus({ preventScroll: true });
     };
-
     const renderOthers = () => {
-      if (!othersHost) return;
-      const cur = all[at];
-      const rest = all.filter(x => x !== cur);
-      minis.splice(0).forEach(x => x?.destroy?.());
-      othersHost.replaceChildren(...rest.map(x => {
-        const idx = all.indexOf(x);
-        const miniHost = el("div", "ac-other-photo");
-        if (window.living) {
-          minis.push(window.living(miniHost, {
-            photo: StudyPhotos.cover(x),
-            color: style(x).color,
-            title: x.title,
-            pieces: piecesOf(x),
-            current: x.next?.item,
-            size: "mini",
-            interactive: false,
-            caption: false,
-            lang: ctx.lang(),
-          }));
-        }
-        const metaText = finished(x)
-          ? (x.due ? many(x.due, t("review", "repaso"), t("reviews", "repasos")) : t("All lit", "A color"))
-          : !started(x) ? t("Not started", "Sin empezar")
-          : `${x.done}/${x.total}` + (x.due ? " · " + many(x.due, t("review", "repaso"), t("reviews", "repasos")) : "");
-        const tab = button("ac-other", () => {
-          at = idx;
-          freshCard();
-          paintAll("sweep");
-          document.getElementById("go-on")?.focus({ preventScroll: true });
-        },
-          miniHost,
-          el("span", "ac-other-scrim"),
-          el("span", "ac-other-body",
-            el("span", "ac-other-title", x.title),
-            el("span", "ac-other-meta", metaText)));
+      tabs.replaceChildren(...all.map((x, i) => {
+        const text = named(x), due = x.due ? many(x.due, t("review", "repaso"), t("reviews", "repasos")) : "";
+        const tab = button("ac-other", () => pick(i, true), el("i"), el("span", "ac-other-title", text), x.total ? el("small", "ac-other-meta", x.done + "/" + x.total) : null);
         studyPaint(style(x).color, tab);
         tab.dataset.course = x.id;
-        tab.setAttribute("aria-label", `${x.title} · ${metaText}`);
+        tab.setAttribute("aria-pressed", String(i === at));
+        tab.setAttribute("aria-label", [text, x.total ? t(`${x.done} of ${x.total} chapters`, `${x.done} de ${x.total} capítulos`) : "", due].filter(Boolean).join(" · "));
         return tab;
       }));
+      fit();
+      if (!wide()) tabs.children[at]?.scrollIntoView?.({ block: "nearest", inline: "center" });
     };
 
+    // The label over the photo says something true of this course, or is not there.
+    const KIND = { exercise: t("Next practice", "Siguiente práctica"), incident: t("Next incident", "Siguiente incidente"), project: t("Next project", "Siguiente proyecto") };
+    const pin = c => {
+      const x = c.spot, machine = c.machine && (c.machine.source === "lab" && c.machine.name === "Practice machine" ? t("Practice machine", "Máquina de prácticas") : c.machine.name);
+      const card = (view, kicker, main, foot) => anchor("ac-pin", c, view, el("small", "", kicker), el("b", main.length > 26 ? "is-long" : "", main), foot ? el("em", "", foot, " →") : null);
+      if (x?.state === "next") return machine
+        ? card({ view: "labs", item: x.id }, t("Connected machine", "Máquina conectada"), machine, x.title)
+        : card({ view: "labs", item: x.id }, KIND[x.kind] || KIND.exercise, x.title, x.minutes ? x.minutes + " min" : t("Open", "Abrir"));
+      if (x?.state === "checked") return card({ view: "labs", item: x.id }, t("Last check", "Última comprobación"), x.title, t("Right", "Correcta") + (x.at ? " · " + when(x.at) : ""));
+      const left = c.exam ? gap(day, c.exam) : -1;
+      if (left >= 0) return card({ view: "plan" }, c.plan && c.plan.goal !== "exam" && !c.native ? t("Goal", "Meta") : t("Exam", "Examen"), nice(c.exam), left ? t(left === 1 ? "1 day left" : left + " days left", left === 1 ? "Queda 1 día" : "Quedan " + left + " días") : t("Today", "Hoy"));
+      if (c.labs[1]) return card({ view: "labs" }, t("Labs", "Laboratorios"), c.labs[0] + t(" of ", " de ") + c.labs[1], t("Practise", "Practicar"));
+      return null;
+    };
+    const renderArt = c => {
+      const picture = StudyPhotos.img(StudyPhotos.cover(c), { big: true }), grid = el("div", "ac-grid"), label = pin(c);
+      grid.setAttribute("aria-hidden", "true");
+      art.style.setProperty("--lit", percent(c) / 100);
+      // The new photo is there before the old one leaves.
+      const old = [...art.querySelectorAll("img")].at(-1);
+      art.replaceChildren(...[old, picture, grid].filter(Boolean));
+      front.querySelector(".ac-pin")?.remove();
+      if (label) front.append(label);
+      const clear = () => old?.remove();
+      if (!old || StudyFlow.calm()) return clear();
+      picture.style.opacity = 0;
+      const show = () => { picture.style.opacity = ""; picture.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" }).finished.then(clear, clear); };
+      picture.decode().then(show, show);
+    };
+
+    // The first words in white and the rest in the colour of the course.
+    const twoTone = title => {
+      const words = whole(title).split(" ");
+      let n = 1;
+      while (n < words.length - 1 && words.slice(0, n).join(" ").length < 4) n++;
+      return [words.slice(0, n).join(" "), words.slice(n).join(" ")];
+    };
     const renderLead = c => {
-      const go = anchor("btn ac-go", c, { start: 1 }, icon("play"), started(c) ? t("Continue", "Seguir") : t("Start", "Empezar"));
+      const go = anchor("btn ac-go", c, { start: 1 }, started(c) ? t("Continue", "Continuar") : t("Start", "Empezar"), el("span", "", "→"));
       go.id = "go-on";
-      const syllabus = anchor("ac-lead-link", c, c.native ? { view: "chapters" } : { view: "path" }, icon("chapters"), t("Topics", "Temas"));
-      const goal = target(c);
-      const longTitle = c.title.length > 20;
-      const h1 = el("h1", "ac-display" + (longTitle ? " is-long" : ""), whole(c.title));
-      const line = el("p", "ac-sentence", heroSentence(c) + (goal ? " · " + goal : ""));
-      leadHost.replaceChildren(
-        h1,
-        line,
+      const syllabus = anchor("ac-lead-link", c, c.native ? { view: "chapters" } : { view: "path" }, t("See the topics", "Ver temario"));
+      const [first, rest] = twoTone(c.title), n = c.title.length;
+      const h1 = el("h1", "ac-display" + (n > 44 ? " is-vast" : n > 22 ? " is-long" : ""), first, rest ? " " : null, rest ? el("span", "", rest) : null);
+      const pieces = piecesOf(c), at = pieces.find(p => p.id === c.next?.item) || pieces.find(p => p.title === c.next?.title);
+      const bar = pieces.length ? el("nav", "ac-segs" + (pieces.length > 60 ? " is-many" : pieces.length > 16 ? " is-tight" : ""), pieces.map((p, i) => {
+        const a = plain("", p.href, el("i"));
+        a.style.setProperty("--read", Math.round(100 * (p.done || 0)) + "%");
+        a.title = (c.native ? "" : i + 1 + ". ") + p.title;
+        a.setAttribute("aria-label", a.title + (p.done >= .99 ? " · " + (p.fading ? t("asks for review", "pide repaso") : t("done", "hecho")) : ""));
+        a.className = p === at ? "now" : p.fading ? "fading" : "";
+        return a;
+      })) : null;
+      bar?.setAttribute("aria-label", t("Chapters", "Capítulos"));
+      const minutes = c.next && at?.minutes, active = w.bars.filter(x => x.on).length, goal = target(c);
+      leadHost.replaceChildren(...[
+        el("p", "ac-eyebrow", c.total ? t(`${c.done} of ${c.total} ${c.total === 1 ? "chapter" : "chapters"}`, `${c.done} de ${c.total} ${c.total === 1 ? "capítulo" : "capítulos"}`) : t("No chapters yet", "Sin capítulos todavía"), goal ? el("span", "", goal) : null),
+        h1, bar,
+        el("p", "ac-sentence", next(c), minutes ? el("small", "", minutes + " min") : null),
         el("div", "ac-lead-row", go, syllabus),
-        sliceReadout
-      );
-    };
-
-    const renderHero = (c, mode = "initial", revealIds = []) => {
-      const pieces = piecesOf(c);
-      const heroOpts = {
-        photo: StudyPhotos.cover(c),
-        color: style(c).color,
-        title: c.title,
-        pieces,
-        current: c.next?.item,
-        size: "hero",
-        caption: false,
-        parallaxHost: shell,
-        onActive: updateReadout,
-        lang: ctx.lang(),
-        reveal: revealIds,
-      };
-      if (mode === "initial" || !coverHandle) {
-        coverHandle?.destroy?.();
-        coverHandle = window.living ? window.living(heroHost, heroOpts) : null;
-      } else if (mode === "sweep" && typeof coverHandle.sweepTo === "function") {
-        coverHandle.sweepTo(heroOpts);
-      } else {
-        coverHandle.update(heroOpts);
-      }
+        el("p", "ac-quiet", t(`This week: ${time(w.minutes)}, ${active} of 7 days`, `Esta semana: ${time(w.minutes)}, ${active} de 7 días`)),
+        aside.length ? el("div", "ac-aside", aside.map(bringAside)) : null].filter(Boolean));
     };
 
     const handleGrade = async (c, item, isDue, ok) => {
@@ -629,7 +611,6 @@ window.StudyAcademy = (() => {
         coverState.status = ok
           ? (res.savedRemote ? t(`Saved · back in ${days === 1 ? "1 day" : days + " days"}`, `Guardado · vuelve en ${days === 1 ? "1 día" : days + " días"}`) : t(`Saved here · back in ${days === 1 ? "1 day" : days + " days"}`, `Guardado aquí · vuelve en ${days === 1 ? "1 día" : days + " días"}`))
           : t("Saved · comes back today", "Guardado · vuelve hoy");
-        const revealIds = [];
         if (isDue) {
           c.prompts = (c.prompts || []).filter(p => p.key !== item.key);
           if (ok) {
@@ -641,10 +622,8 @@ window.StudyAcademy = (() => {
                 if (targetPiece.due === 0 && targetPiece.done >= 0.99) {
                   targetPiece.fading = 0;
                   targetPiece.state = "done";
-                  revealIds.push(targetPiece.id);
                 } else if (targetPiece.done >= 0.99 && targetPiece.fading > 0) {
                   targetPiece.fading = Math.max(0.22, Math.round((targetPiece.fading * 0.65) * 100) / 100);
-                  revealIds.push(targetPiece.id);
                 }
               }
             }
@@ -655,7 +634,6 @@ window.StudyAcademy = (() => {
           coverState.openerDone = true;
           // Answered once: going to another course and back must not ask it again.
           c.opener = null;
-          if (ok && item.unitId) revealIds.push(item.unitId);
         }
         c.last = day;
         c.days = c.days || {};
@@ -665,7 +643,6 @@ window.StudyAcademy = (() => {
         if (all[at] !== c) { coverState.answered = coverState.hits = 0; coverState.status = ""; return renderOthers(); }
         coverState.revealed = false;
         renderLead(c);
-        renderHero(c, "update", revealIds);
         renderOthers();
       } catch {
         coverState.status = t("Could not save it. Try again.", "No se pudo guardar. Vuelve a intentarlo.");
@@ -759,26 +736,21 @@ window.StudyAcademy = (() => {
       ].filter(Boolean));
     };
 
-    const paintAll = (mode = "initial") => {
+    const paintAll = () => {
       const c = all[at];
       shown = c.id;
       studyPaint(style(c).color);
       renderLead(c);
-      renderHero(c, mode);
+      renderArt(c);
       renderStudy(c);
       renderOthers();
-      renderQuiet();
       coverState.course = c.id;
       step = all.length > 1 ? n => {
-        const next = (at + n + all.length) % all.length;
-        if (next === at) return;
-        at = next;
-        freshCard();
-        paintAll("sweep");
+        pick((at + n + all.length) % all.length);
       } : null;
     };
 
-    if (all.length > 1) StudyFlow.swipe(overlay, { left: () => step?.(1), right: () => step?.(-1) });
+    if (all.length > 1) StudyFlow.swipe(front, { left: () => step?.(1), right: () => step?.(-1) });
     if (!keysBound) {
       keysBound = true;
       document.addEventListener("keydown", e => {
@@ -796,14 +768,14 @@ window.StudyAcademy = (() => {
           if (e.key === "1") { e.preventDefault(); document.getElementById("ac-grade-no")?.click(); return; }
           if (e.key === "2") { e.preventDefault(); document.getElementById("ac-grade-yes")?.click(); return; }
         }
-        if (!e.target.closest?.(".living-hits")) {
-          if (e.key === "ArrowLeft" && step) { e.preventDefault(); step(-1); }
-          else if (e.key === "ArrowRight" && step) { e.preventDefault(); step(1); }
-        }
+        // The tabs are painted again: the keyboard stays on the one that is open.
+        const move = by => { const mine = document.activeElement?.closest(".ac-others"); step(by); if (mine) document.querySelector('.ac-other[aria-pressed="true"]')?.focus({ preventScroll: true }); };
+        if (e.key === "ArrowLeft" && step) { e.preventDefault(); move(-1); }
+        else if (e.key === "ArrowRight" && step) { e.preventDefault(); move(1); }
       });
     }
 
-    paintAll("initial");
+    paintAll();
     return [shell];
   }
   // Around 25 seconds a card, never more than a quarter of an hour in one sitting.
@@ -815,14 +787,14 @@ window.StudyAcademy = (() => {
 
   // ---- the switcher ----
   let sheet = null;
-  async function choose(catalog, current) {
+  async function choose(catalog, current, front = false) {
     if (sheet) return;
     const close = () => sheet?.close();
     const grid = el("div", "course-grid small");
     const x = button("icon-btn", close, icon("close"));
     x.setAttribute("aria-label", t("Close", "Cerrar"));
     const all = plain("btn quiet wide academy-link", "/portable/index.html", icon("academy"), t("See the whole academy", "Ver toda la academia"));
-    const title = el("h2", "", t("Switch course", "Cambiar de curso"));
+    const title = el("h2", "", front ? t("All the courses", "Todos los cursos") : t("Switch course", "Cambiar de curso"));
     title.id = "switcher-title";
     sheet = el("dialog", "switcher", el("div", "hd", title, x));
     sheet.id = "switcher";
@@ -840,7 +812,7 @@ window.StudyAcademy = (() => {
       find.oninput = () => paint(list, q = find.value);
       sheet.append(find);
     }
-    sheet.append(grid, all);
+    sheet.append(grid, ...(front ? [] : [all]));
     sheet.addEventListener("click", e => { if (e.target === sheet) close(); });
     sheet.addEventListener("close", () => { sheet.remove(); sheet = null; });
     day = iso();
@@ -927,7 +899,7 @@ window.StudyAcademy = (() => {
   }));
   const section = (title, ...children) => el("section", "sec", el("h2", "", title), ...children);
 
-  // Theme, language and the quiet actions, at the foot of the menu.
+  // Theme, language and the quiet actions: «More» on a desk, the foot of the menu on a phone.
   // Asked once per page. It only shows up when there is something to install.
   let version;
   function news(node, row) {
@@ -995,17 +967,11 @@ window.StudyAcademy = (() => {
       } catch { alert(t("Could not sign out. Check your connection.", "No se pudo cerrar la sesión. Comprueba la conexión.")); }
     }, el("span", "nav-ic", icon("power")), el("span", "nav-label", t("Sign out", "Salir")));
     out.id = "btn-signout";
-    // What is used now and then waits behind one button, above it.
-    const slot = el("div", "foot-install"), open = !!node.querySelector(".foot-more[open]");
+    const slot = el("div", "foot-install");
     slot.id = "foot-install";
     const row = (view, name, text) => plain("foot-row", "/portable/index.html?view=" + view, el("span", "nav-ic", icon(name)), el("span", "nav-label", text));
-    const more = el("details", "foot-more", el("summary", "foot-row", el("span", "nav-ic", icon("settings")), el("span", "nav-label", t("More", "Más"))),
-      el("div", "foot-panel", ctx.catalog().offline ? null : [row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("credits", "reference", t("Credits", "Créditos"))], slot));
-    more.open = open;
-    more.querySelector("summary").dataset.tip = t("More", "Más");
-    more.addEventListener("keydown", e => { if (e.key === "Escape" && more.open) { e.stopPropagation(); more.open = false; more.firstChild.focus(); } });
-    more.addEventListener("focusout", e => { if (e.relatedTarget && !more.contains(e.relatedTarget)) more.open = false; });
-    node.replaceChildren(...[extra, el("div", "foot-line foot-picks", themePick, langPick), el("div", "foot-line", more, out)].filter(Boolean));
+    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("credits", "reference", t("Credits", "Créditos"))], slot, out);
+    node.replaceChildren(...[el("div", "foot-picks", themePick, langPick), extra, more].filter(Boolean));
     news(node, row);
     if (focusId) node.querySelector("#" + (window.CSS && CSS.escape ? CSS.escape(focusId) : focusId))?.focus({ preventScroll: true });
   }
@@ -1097,7 +1063,12 @@ window.StudyAcademy = (() => {
   function mount({ catalog, current, bar: side, top }) {
     const c = catalog.courses.find(x => x.id === current);
     paintHome();
-    if (!c) return side.replaceChildren(), top.replaceChildren();
+    if (!c) {
+      side.replaceChildren();
+      // The front page keeps its courses up there.
+      if (document.body.dataset.page !== "academy") top.replaceChildren();
+      return;
+    }
     const make = (cls, id, ...children) => {
       const b = button(cls, () => choose(catalog, current), ...children);
       b.id = id;
@@ -1163,8 +1134,11 @@ window.StudyAcademy = (() => {
   function setTheme(choice) { keep("study-theme", choice); return paintTheme(choice); }
   const wide = () => matchMedia("(min-width: 1100px)").matches, folded = () => document.documentElement.dataset.nav === "icons", at = id => document.getElementById(id);
   function openMenu(open) {
-    document.body.classList.toggle("nav-open", open);
+    document.body.classList.toggle("nav-open", open && !wide());
+    document.body.classList.toggle("more-open", open && wide());
     at("btn-menu").setAttribute("aria-expanded", String(open));
+    // The same button may have been painted on another page.
+    for (const b of document.querySelectorAll("#foot [data-view]")) b.dataset.view === document.body.dataset.page ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   }
   function fold(icons, store = true) {
     document.documentElement.dataset.nav = icons ? "icons" : "wide";
@@ -1178,8 +1152,8 @@ window.StudyAcademy = (() => {
   // Called with every change of language.
   function sideNames() {
     at("side").setAttribute("aria-label", t("Main menu", "Menú principal"));
-    at("btn-menu").setAttribute("aria-label", t("Open the menu", "Abrir el menú"));
-    at("btn-menu").replaceChildren(icon("menu"));
+    at("btn-menu").setAttribute("aria-label", wide() ? t("More: theme, language and account", "Más: tema, idioma y cuenta") : t("Open the menu", "Abrir el menú"));
+    at("btn-menu").replaceChildren(icon("menu"), el("span", "menu-word", t("More", "Más")));
     fold(folded(), false);
   }
   function sidebar(repaint) {
@@ -1190,7 +1164,7 @@ window.StudyAcademy = (() => {
     tip.hidden = true;
     document.body.append(tip);
     const show = host => {
-      if (!host || !wide() || !folded()) return hide();
+      if (!host || !wide() || !folded() || host.closest("#foot")) return hide();
       const text = (host.dataset.tip || host.querySelector(".nav-label, .nav-name, .choice-label, .side-title")?.textContent || host.getAttribute("aria-label") || host.title || "").replace(/\s+/g, " ").trim();
       if (!text) return hide();
       const r = host.getBoundingClientRect();
@@ -1203,11 +1177,22 @@ window.StudyAcademy = (() => {
     side.addEventListener("pointerout", e => { if (rowOf(e.target) !== rowOf(e.relatedTarget)) hide(); });
     side.addEventListener("focusin", e => show(rowOf(e.target)));
     side.addEventListener("focusout", hide);
-    at("btn-menu").onclick = () => openMenu(!document.body.classList.contains("nav-open"));
+    // On a desk the menu of a course only has the course. The rest opens from the top right.
+    const pop = el("div", "more-pop"), home = side.querySelector(".side-foot"), shut = () => openMenu(false), isOpen = () => ["nav-open", "more-open"].some(x => document.body.classList.contains(x));
+    pop.id = "more";
+    at("btn-menu").after(pop);
+    const place = () => { openMenu(false); (wide() ? pop : home).append(at("foot")); at("btn-menu").setAttribute("aria-controls", wide() ? "more" : "side"); sideNames(); refit?.(); };
+    place();
+    matchMedia("(min-width: 1100px)").addEventListener("change", place);
+    addEventListener("resize", () => refit?.());
+    document.fonts?.ready.then(() => refit?.());
+    document.addEventListener("pointerdown", e => { if (document.body.classList.contains("more-open") && !e.target.closest("#more, #btn-menu")) shut(); });
+    for (const x of [pop, at("btn-menu")]) x.addEventListener("focusout", e => { if (document.body.classList.contains("more-open") && e.relatedTarget && !e.relatedTarget.closest("#more, #btn-menu")) shut(); });
+    at("btn-menu").onclick = () => openMenu(!isOpen());
     at("btn-side").onclick = () => fold(!folded());
     at("scrim").onclick = () => openMenu(false);
     document.addEventListener("keydown", e => {
-      if (e.key === "Escape") openMenu(false);
+      if (e.key === "Escape" && isOpen()) { shut(); at("btn-menu").focus({ preventScroll: true }); }
       const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || e.target.isContentEditable;
       if (!typing && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "m" && wide()) { e.preventDefault(); fold(!folded()); }
     });

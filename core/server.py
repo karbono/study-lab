@@ -686,6 +686,17 @@ def course_labs(ident,body=None):
                 "labs":{x["id"]:labs.availability(x,config) for x in rows}}
 
 
+def front_machine(ident):
+    """The machine this course practises on, by name. The front page works without it."""
+    if catalog.metadata[ident].get("native") or ident not in catalog.courses:
+        return None
+    try:
+        machine = lab_target(ident)[1]
+    except (OSError,ValueError,KeyError,TypeError):
+        return None
+    return {k:machine.get(k) for k in ("name","source")} if machine else None
+
+
 class Handler(SimpleHTTPRequestHandler):
     requested_course = None
     timeout = 20
@@ -1011,7 +1022,7 @@ class Handler(SimpleHTTPRequestHandler):
             for ident in list(catalog.metadata):
                 file = PROGRESS/(ident+".json")
                 state,saved = read_progress(file)
-                rows.append(dict(academy.glance(ident,state,day,file.stat().st_mtime if saved else None),cover=covers.load(shelf(),ident)))
+                rows.append(dict(academy.glance(ident,state,day,file.stat().st_mtime if saved else None),cover=covers.load(shelf(),ident),machine=front_machine(ident)))
             return self.send_json({"courses":rows,"today":day.isoformat()})
         if self.path == "/api/progress":
             if not progress_writable(self.course):

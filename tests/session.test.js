@@ -118,3 +118,22 @@ test("today's pieces are the ones that gained light, and the hook is a real next
   ]).question, "Why does a service answer locally and not from outside?");
   assert.equal(hook([{ id: "a", done: 1, questions: ["x"] }, { id: "b", done: 0, questions: [] }]), null);
 });
+
+test("the chapter lights only words that are in its own example", () => {
+  const { shared, cut, says } = window.StudySession;
+  const text = "The service listens on port 8080. Use `ss` to list the ports.\n\nOSPF needs an area.";
+  const words = shared(text, "# port in a comment\nss -tlnp | grep 8080\nrouter ospf 1");
+  const has = w => words.some(x => String(x.word || x).toLowerCase() === w);
+  assert.ok(has("8080"));
+  assert.ok(has("ospf"), "capitals in the text match the order");
+  assert.ok(!has("comment") && !has("area"), "nothing that is not in both");
+  same(shared("Copy with -r, never mind the rest.", "chmod -R 750 /srv"), [], "-r is not -R");
+  same(shared("Read [the guide](https://example.org/systemctl).", "systemctl status"), [], "an address is not an explanation");
+  same(shared("", "ls"), []);
+  same(shared("text", ""), []);
+  const list = words.map(x => x.word || x), pieces = cut(text, list);
+  assert.equal(pieces.map(x => x.text).join(""), text, "cutting never loses a letter");
+  assert.ok(pieces.some(x => x.word && x.text === "8080"));
+  assert.match(says(text, list.find(x => x.toLowerCase() === "8080")), /listens on port 8080/);
+  assert.equal(says(text, "nothing"), "");
+});

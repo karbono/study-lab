@@ -498,6 +498,7 @@ function chrome() {
   let prefs;
   try { prefs = JSON.parse(read("cover:"+id)); } catch {}
   document.body.dataset.page = page;
+  document.body.classList.toggle("no-side", !inside());
   if (page !== "academy") appearance = studyStyle(id ? courseMeta : null, id ? prefs : null);
   document.documentElement.lang = lang;
   $("skip").textContent = t("Skip to the content", "Saltar al contenido");
@@ -506,6 +507,13 @@ function chrome() {
   if (inside() && key && state) paintSync();
   const foot = $("foot");
   StudyAcademy.foot(foot, { language: lang, theme: StudyAcademy.theme(),
+    extra: inside() ? el("div", "foot-more", NAV().filter(x => ABOUT.includes(x[1])).map(([, k, ic, , label]) => {
+      const b = btn("", () => { show(k); setMenu(false); });
+      b.className = "foot-row";
+      b.dataset.view = k;
+      b.append(el("span", "nav-ic", icon(ic)), el("span", "nav-label", label));
+      return b;
+    })) : null,
     setLanguage: l => {
       lang = l;
       write("study-language", lang);
@@ -521,6 +529,7 @@ function chrome() {
 const cover = () => StudyPhotos.cover(courseMeta);
 // The four places of a course. A place with a single page opens it, and one with none is left out.
 const PLACES = { practise: ["labs", "scenarios", "practice", "recall"], exams: ["mock", "coverage", "weak"] };
+const ABOUT = ["settings", "help"];
 const inPlace = k => PLACES[k].filter(shown);
 function places(current) {
   const at = current === "plan" ? "plan" : ["path", "lessons", "videos"].includes(current) ? "path" : ["practise", ...PLACES.practise, "target"].includes(current) ? "practise" : ["exams", ...PLACES.exams].includes(current) ? "exams" : "";
@@ -541,7 +550,20 @@ function navigation(current) {
     recall: due().length || "", weak: misses().length || "",
   };
   let group = "";
-  for (const [g, k, ic, color, label] of modulesOf().filter(x => shown(x[1]))) {
+  const add = [];
+  if (courseMeta) {
+    const b = btn("", () => location.assign("index.html?course=" + encodeURIComponent(id) + "&view=add"), false, { id: "add-material" });
+    const added = t("Add material", "Añadir material");
+    b.append(el("span", "nav-ic", icon("create")), el("span", "nav-label", added));
+    b.dataset.tip = added;
+    b.style.setProperty("--c", "#2fbf88");
+    if (current === "create" && placeAdd) b.setAttribute("aria-current", "true");
+    add.push(b);
+  }
+  // Settings and help open from «More», like the theme.
+  for (const [g, k, ic, color, label] of modulesOf().filter(x => shown(x[1]) && !ABOUT.includes(x[1]))) {
+    // What you study ends with a way to bring more of it.
+    if (g !== group && group) out.push(...add.splice(0));
     if (g !== group) out.push(el("div", "nav-group", group = g));
     const mark = el("span", "nav-ic", icon(ic)), b = btn("", () => { show(k, k === "path" ? "" : undefined); setMenu(false); });
     mark.setAttribute("aria-hidden", "true");
@@ -557,16 +579,7 @@ function navigation(current) {
     if (k === current) b.setAttribute("aria-current", "true");
     out.push(b);
   }
-  if (courseMeta) {
-    const b = btn("", () => location.assign("index.html?course=" + encodeURIComponent(id) + "&view=add"), false, { id: "add-material" });
-    const added = t("Add material", "Añadir material");
-    b.append(el("span", "nav-ic", icon("create")), el("span", "nav-label", added));
-    b.dataset.tip = added;
-    b.style.setProperty("--c", "#2fbf88");
-    if (current === "create" && placeAdd) b.setAttribute("aria-current", "true");
-    out.push(b);
-  }
-  $("nav").replaceChildren(...out);
+  $("nav").replaceChildren(...out, ...add);
 }
 // The menu outside any course.
 function academyMenu(current) {
@@ -595,7 +608,6 @@ async function academy() {
     await StudyAcademy.load(catalog);
     if (page !== "academy") return;
     view.replaceChildren(...StudyAcademy.view());
-    $("top-course").replaceChildren();
     academyMenu("academy");
   } catch {
     if (!view.querySelector(".course-card, .pan")) view.replaceChildren(info(retry()), btn(t("Retry", "Reintentar"), academy));
@@ -613,7 +625,7 @@ const SCENES = { labs: "servers", scenarios: "cables", practice: "keyboard", rec
 const HANDS = new Set(["labs", "scenarios", "practice", "target"]);
 const scene = k => SCENES[k] && (!HANDS.has(k) || StudyPhotos.subject(courseMeta)) ? { id: SCENES[k] } : cover();
 // The address of the page. A tab, a filter or typing never reaches here.
-let placeItem = "", placeQuery = "", placeAdd = false;
+let placeItem = "", placeLab = "", placeQuery = "", placeAdd = false;
 let historyReady = false, historyQuiet = false, navigating = false, ignorePop = false, overlayWas = false;
 let restoreScroll = false, restoreY = 0, heldAside = false, asideTitle = "";
 function holdNav() {
@@ -625,7 +637,7 @@ function layerOpen() {
 }
 function destination(next, q) {
   const viewName = next === "create" && placeAdd ? "add" : next === "academy" ? "" : (next || "");
-  const item = viewName === "path" ? (q === undefined ? placeItem : String(q || "")) : "";
+  const item = viewName === "path" ? (q === undefined ? placeItem : String(q || "")) : viewName === "labs" ? placeLab : "";
   const query = viewName === "find" ? (q === undefined ? placeQuery : String(q || "")) : "";
   const loose = !id && ["create", "add", "credits", "backup", "updates", ""].includes(viewName);
   return StudyPlaces.place({ course: loose ? "" : (id || ""), view: viewName, item, q: query });
@@ -669,8 +681,9 @@ function applyHistory() {
   restoreY = Number(st.y) || 0;
   historyQuiet = true;
   const next = dest.view === "add" ? "create" : (dest.view || (id ? "plan" : "create"));
-  const arg = dest.view === "path" ? dest.item : dest.view === "find" ? dest.q : undefined;
+  const arg = ["path", "labs"].includes(dest.view) ? dest.item || "" : dest.view === "find" ? dest.q : undefined;
   show(next, arg, true);
+  if (page === "labs" && arg && course?.labs?.some(l => l.id === arg)) modules.openLab(arg);
   historyQuiet = false;
 }
 function bindHistory() {
@@ -723,6 +736,11 @@ function show(next, q, still = false) {
     if (q !== undefined) placeItem = String(q || "");
     else if (!still) placeItem = "";
   }
+  // The exercise that was opened by its address stays in it until another page is opened.
+  if (next === "labs") {
+    if (q !== undefined) placeLab = String(q || "");
+    else if (!still && page !== "labs") placeLab = "";
+  }
   if (next === "find") {
     if (q !== undefined) placeQuery = String(q || "");
     else if (!still) placeQuery = "";
@@ -741,7 +759,7 @@ function show(next, q, still = false) {
   // The same page painted again, once its data arrives, leaves an open menu alone.
   if (page !== next) setMenu(false);
   page = next;
-  document.body.classList.remove("academy-live", "hide-desktop-top");
+  document.body.classList.remove("academy-live");
   if (createState.busy && page !== "create") StudyAcademy.watch(() => page === "create");
   view.replaceChildren();
   $("notice").textContent = "";
@@ -790,7 +808,7 @@ function refresh() {
   const y = window.scrollY, same = "button,input,select,textarea,summary", at = document.activeElement;
   const label = x => x.id || x.getAttribute("aria-label") || x.textContent, name = view.contains(at) ? label(at) : "";
   const nth = name ? [...view.querySelectorAll(same)].filter(x => label(x) === name).indexOf(at) : -1;
-  const menu = document.body.classList.contains("nav-open");
+  const menu = ["nav-open", "more-open"].some(x => document.body.classList.contains(x));
   show(page, undefined, true);
   setMenu(menu);
   window.scrollTo(0, y);
@@ -980,6 +998,10 @@ const flow = () => ({
     if (units.length) return units.find(u => unitDeck(u).some(c => c.key === item?.key))?.id || "";
     const lesson = (course.lessons || []).find(l => (l.sources || []).includes(item?.source));
     return lesson ? lessonKey(lesson) : "";
+  },
+  photoOf: item => {
+    const u = (course.units || []).find(u => u && !u.hidden && unitDeck(u).some(c => c.key === item?.key));
+    return u ? modules.photo(u) : cover();
   },
   chapterTitle: item => {
     const units = (course.units || []).filter(u => u && !u.hidden);
@@ -2969,7 +2991,7 @@ async function boot() {
     window.addEventListener("focus", refreshFromServer);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFromServer(); });
     const q = (params.get("q") || "").slice(0, 2000);
-    const itemParam = reqView === "path" ? (params.get("item") || "").slice(0, 200) : "";
+    const itemParam = ["path", "labs"].includes(reqView) ? (params.get("item") || "").slice(0, 200) : "";
     // The academy starts the session itself. Once taken, a reload does not start another one.
     const begin = params.has("start");
     if (begin) {
@@ -2977,7 +2999,8 @@ async function boot() {
       history.replaceState(null, "", "?" + params);
     }
     StudyFlow.setup(flow());
-    show(["add","create"].includes(reqView) ? "create" : reqView || (q ? "find" : "plan"), itemParam || q);
+    show(["add","create"].includes(reqView) ? "create" : reqView || (q ? "find" : "plan"), itemParam || (reqView === "labs" ? undefined : q));
+    if (page === "labs" && course.labs?.some(l => l.id === itemParam)) modules.openLab(itemParam);
     if (begin && agenda(0).length) StudyFlow.start();
   } catch {
     view.replaceChildren(info(retry()), btn(t("Retry", "Reintentar"), boot));

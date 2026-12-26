@@ -121,6 +121,19 @@ body.session-on .flow { visibility: hidden; }
   transition: width 260ms cubic-bezier(.2, .8, .2, 1);
 }
 
+/* The question on the photo of its chapter. Dark in both themes. */
+.session-study {
+  --text: #f4f6f8; --muted: #cbd3da; --field: #070b0e; --panel-2: #141b20; --panel-3: #263038; --control: #8693a0; --line: #38434b;
+  --accent: var(--glow-dark); --signal: var(--glow-dark); --fill: var(--course); --on-fill: var(--on-course); --warn: #f0b23e; --focus: #a9c8ff;
+  background: var(--field); color: var(--text); color-scheme: dark;
+}
+.session-study .session-bg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(.75) brightness(.72); transition: filter .28s ease; }
+.session-study .session-scrim { transition: opacity .28s ease; background: linear-gradient(90deg, rgba(5, 8, 11, .93) 0%, rgba(5, 8, 11, .84) 42%, rgba(5, 8, 11, .30) 82%), linear-gradient(180deg, rgba(5, 8, 11, .72) 0%, rgba(5, 8, 11, 0) 20%); }
+/* Right: the photo gets its light back for a moment. The shade behind the words stays. */
+.session-study.is-hit .session-bg img { filter: saturate(1.1) brightness(1.05); }
+.session-study .session-top { padding-inline: 5vw; min-height: 62px; }
+.session-study .session-line i { background: var(--signal); }
+
 .session-center {
   position: relative;
   z-index: 3;
@@ -128,187 +141,60 @@ body.session-on .flow { visibility: hidden; }
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  place-items: center;
-  padding: clamp(1rem, 3vh, 2rem) 1.25rem;
+  align-items: center;
+  padding: clamp(1.6rem, 6vh, 4rem) 5vw;
 }
-
-/* Solid opaque centered study panel (~760px, no glassmorphism) */
-.session-panel {
-  display: grid;
-  gap: 1.15rem;
-  width: min(760px, 100%);
-  padding: clamp(1.5rem, 3vw, 2.25rem) clamp(1.4rem, 3.2vw, 2.5rem);
-  border-radius: 16px;
-  background: var(--panel);
-  color: var(--text);
-  border-top: 4px solid var(--course);
-  box-shadow: 0 28px 70px rgba(0, 0, 0, .48);
-  transition: border-color 220ms ease;
-}
-:root[data-theme="light"] .session-panel {
-  background: #ffffff;
-  box-shadow: 0 28px 72px rgba(15, 23, 42, .30), 0 0 0 1px rgba(15, 23, 42, .08);
-}
-.session-panel.is-missed {
-  border-top-color: var(--warn);
-}
-
-.session-kicker-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: .35rem 1rem;
-}
-.session-kicker {
-  margin: 0;
-  font-size: .8rem;
-  font-weight: 820;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  color: var(--accent);
-}
-.session-chapter {
-  font-size: .9rem;
-  font-weight: 620;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.session-q {
-  margin: 0;
-  font-size: clamp(1.45rem, 2.35vw, 2.15rem);
-  font-weight: 800;
-  letter-spacing: -.025em;
-  line-height: 1.2;
-  text-wrap: pretty;
-  overflow-wrap: anywhere;
-  color: var(--text);
-}
-
+.session-panel { display: grid; justify-items: start; gap: 1.35rem; width: min(900px, 100%); min-width: 0; }
+.session-panel > * { max-width: 100%; }
+.session-kicker-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .9rem; font: 600 .86rem/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.session-kicker { margin: 0; font: 600 .86rem/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--signal); }
+.session-chapter { color: var(--text); overflow-wrap: anywhere; }
+.session-kicker + .session-chapter::before { content: "/"; margin-right: .9rem; opacity: .6; }
+.session-q { margin: 0; max-width: 24ch; font-size: clamp(1.75rem, 3.7vw, 3.7rem); font-weight: 760; letter-spacing: -.035em; line-height: 1.08; text-wrap: balance; overflow-wrap: anywhere; color: var(--text); }
+/* A long question is still read at a glance. */
+.session-q.is-long { max-width: 38ch; font-size: clamp(1.45rem, 2.4vw, 2.4rem); line-height: 1.18; letter-spacing: -.022em; }
 .session-a {
-  padding: 1rem 1.2rem;
-  border-left: 3px solid var(--course);
-  border-radius: 0 10px 10px 0;
-  background: var(--panel-2);
+  padding: 1.05rem 1.4rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--signal);
+  border-radius: 6px;
+  background: var(--field);
   color: var(--text);
-  font-size: clamp(1.04rem, 1.35vw, 1.22rem);
-  font-weight: 560;
+  font-size: clamp(1.08rem, 1.45vw, 1.35rem);
+  font-weight: 500;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 36vh;
+  max-height: 38vh;
   overflow-y: auto;
   animation: session-unfold 220ms cubic-bezier(.2, .8, .2, 1) both;
 }
-.session-a.is-code {
-  font-family: var(--mono);
-  font-size: clamp(.94rem, 1.15vw, 1.06rem);
-  font-weight: 520;
-}
+.session-a.is-code { font-family: var(--mono); font-size: clamp(.98rem, 1.2vw, 1.15rem); }
 @keyframes session-unfold {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: none; }
 }
+.session-later { margin: 0; padding-left: 1rem; border-left: 4px solid var(--warn); color: var(--warn); font-size: 1.02rem; font-weight: 640; }
+.session-end-stat { margin: 0; font-size: 1.3rem; font-weight: 640; color: var(--muted); }
+.session-actions { display: flex; flex-wrap: wrap; gap: .8rem; }
+.session-reveal, .session-actions .btn, .session-grade { display: inline-flex; align-items: center; justify-content: center; gap: .7rem; min-height: 54px; padding: 0 1.6rem; border: 1px solid transparent; border-radius: 6px; font-size: 1.06rem; font-weight: 720; }
+.session-grade.is-no, .session-grade.is-no:hover { background: var(--field); border-color: var(--warn); color: var(--text); box-shadow: none; }
+.session-grade.is-no:hover { background: #2a2110; }
+.session-grade.is-yes, .session-grade.is-yes:hover { background: var(--fill); color: var(--on-fill); border-color: transparent; box-shadow: none; }
+.session-grade.is-yes:hover { filter: brightness(1.12); }
+.session-grade.is-yes kbd { border-color: color-mix(in srgb, var(--on-fill) 50%, transparent); color: inherit; background: none; }
+.session-keys { margin: 0; font-size: .88rem; color: var(--muted); }
+@media (hover: none) { .session-keys { display: none; } }
 
-.session-later {
-  margin: 0;
-  padding: .55rem .85rem;
-  border-radius: 10px;
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-size: .94rem;
-  font-weight: 680;
-}
-
-.session-end-stat {
-  margin: 0;
-  font-size: 1.3rem;
-  font-weight: 720;
-  color: var(--muted);
-}
-
-.session-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .7rem;
-  margin-top: .15rem;
-}
-.session-actions.is-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: .7rem;
-}
-.session-reveal,
-.session-actions .btn {
-  min-height: 52px;
-  padding: 0 1.4rem;
-  font-size: 1rem;
-  font-weight: 760;
-}
-.session-reveal { width: 100%; justify-content: center; }
-.session-grade {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .6rem;
-  min-height: 52px;
-  padding: .55rem 1rem;
-  border-radius: 12px;
-  font-size: 1rem;
-  font-weight: 760;
-  border: 1.5px solid var(--control);
-  background: var(--panel-2);
-  color: var(--text);
-}
-.session-grade.is-no {
-  border-color: color-mix(in srgb, var(--warn) 65%, var(--control));
-}
-.session-grade.is-no:hover {
-  background: var(--warn-soft);
-  border-color: var(--warn);
-  box-shadow: none;
-  color: var(--text);
-}
-.session-grade.is-yes {
-  background: var(--fill);
-  color: var(--on-fill);
-  border-color: transparent;
-}
-.session-grade.is-yes:hover {
-  background: var(--fill);
-  color: var(--on-fill);
-  filter: brightness(1.06);
-  border-color: transparent;
-  box-shadow: none;
-}
-.session-grade.is-yes kbd {
-  border-color: color-mix(in srgb, var(--on-fill) 45%, transparent);
-  color: var(--on-fill);
-  background: transparent;
-}
-
-.session-keys {
-  margin: 0;
-  font-size: .82rem;
-  color: var(--muted);
-}
-
-/* Course-color edge flash on hit */
-.session-rim { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
-.session-rim i { position: absolute; background: var(--course); }
-.session-rim i:nth-child(1) { top: 0; left: 0; right: 0; height: 4px; transform: scaleX(0); transform-origin: left center; }
-.session-rim i:nth-child(2) { top: 0; right: 0; bottom: 0; width: 4px; transform: scaleY(0); transform-origin: center top; }
-.session-rim i:nth-child(3) { left: 0; right: 0; bottom: 0; height: 4px; transform: scaleX(0); transform-origin: right center; }
-.session-rim i:nth-child(4) { top: 0; left: 0; bottom: 0; width: 4px; transform: scaleY(0); transform-origin: center bottom; }
-@media (prefers-reduced-motion: no-preference) {
-  .session.is-hit .session-rim i:nth-child(1) { animation: rim-x 85ms linear forwards; }
-  .session.is-hit .session-rim i:nth-child(2) { animation: rim-y 85ms linear 85ms forwards; }
-  .session.is-hit .session-rim i:nth-child(3) { animation: rim-x 85ms linear 170ms forwards; }
-  .session.is-hit .session-rim i:nth-child(4) { animation: rim-y 85ms linear 255ms forwards; }
-}
-@keyframes rim-x { to { transform: scaleX(1); } }
-@keyframes rim-y { to { transform: scaleY(1); } }
+/* The frame: four corners that close for a moment on a hit. */
+.session-rim { position: absolute; inset: 78px 22px 22px; z-index: 2; pointer-events: none; transition: inset .22s ease; }
+.session-rim i { position: absolute; width: 22px; height: 22px; border: 0 solid var(--signal, var(--course)); }
+.session-rim i:nth-child(1) { top: 0; left: 0; border-width: 2px 0 0 2px; }
+.session-rim i:nth-child(2) { top: 0; right: 0; border-width: 2px 2px 0 0; }
+.session-rim i:nth-child(3) { bottom: 0; right: 0; border-width: 0 2px 2px 0; }
+.session-rim i:nth-child(4) { bottom: 0; left: 0; border-width: 0 0 2px 2px; }
+.session.is-hit .session-rim { inset: 90px 34px 34px; }
+.session.is-hit .session-rim i { border-color: #fff; }
 
 /* ---- Fullscreen Closing Reveal ---- */
 .session-end-overlay {
@@ -368,7 +254,7 @@ body.session-on .flow { visibility: hidden; }
   justify-self: end;
   width: min(560px, 100%);
   padding: clamp(1.25rem, 2.4vw, 1.75rem);
-  border-radius: 16px;
+  border-radius:var(--radius);
   background: var(--panel);
   color: var(--text);
   border-top: 4px solid var(--course);
@@ -428,7 +314,7 @@ body.session-on .flow { visibility: hidden; }
 .session-rest {
   max-width: 760px;
   padding: 1.5rem 1.6rem;
-  border-radius: 16px;
+  border-radius:var(--radius);
   background: var(--panel);
   border: 1px solid var(--line);
   border-top: 3px solid var(--course);
@@ -456,9 +342,11 @@ body.session-on .flow { visibility: hidden; }
 }
 @media (max-width: 720px) {
   .session-top { padding: .35rem 1rem; gap: .75rem; }
-  .session-center { padding: 1rem .75rem; align-items: end; }
-  .session-panel { padding: 1.25rem 1.15rem; }
-  .session-actions.is-pair { grid-template-columns: 1fr; }
+  .session-center { padding: 1.4rem 2rem 2.6rem; align-items: end; }
+  .session-study .session-top { padding-inline: 1rem; }
+  .session-rim { inset: 72px 12px 12px; }
+  .session-actions { width: 100%; }
+  .session-reveal, .session-grade { flex: 1 1 100%; }
   .session-end-overlay { padding: 1rem 1rem 1.4rem; }
   .session-hook-card { justify-self: stretch; }
   .session-keys { display: none; }
@@ -474,5 +362,21 @@ body.session-on .flow { visibility: hidden; }
     transition: none !important;
     animation: none !important;
   }
-  .session.is-hit .session-rim i { transform: none; }
+  .session-rim, .session-study .session-bg img, .session-study .session-scrim { transition: none !important; }
 }
+
+/* A round of command cards: the same screen, with something to write. */
+body.recall-on { overflow: hidden; }
+.session.recall-run { max-width: none; margin: 0; }
+.recall-run .session-center { align-items: safe center; }
+.recall-run .session-panel { width: min(980px, 100%); gap: 1rem; }
+.recall-run .session-panel > :is(.recall-back, .recall-yours, .recall-grades, .recall-picture, textarea) { width: 100%; }
+.recall-run .recall-front { font-size: clamp(1.5rem, 2.9vw, 2.9rem); line-height: 1.12; font-weight: 740; margin: 0; }
+.recall-run .recall-front.is-long { font-size: clamp(1.25rem, 2vw, 2rem); line-height: 1.22; }
+.recall-run textarea { padding: .9rem 1.1rem; background: var(--field); font: 500 1.12rem/1.5 var(--mono); }
+.recall-run :is(.recall-back, .recall-yours) { padding: 1rem 1.3rem; border: 1px solid var(--line); border-left: 4px solid var(--signal); border-radius: 6px; background: var(--field); }
+.recall-run .recall-yours { border-left-color: var(--control); }
+.recall-run .contextual-tutor { margin: 0; padding: 0 1rem; background: var(--field); border-color: var(--line); }
+.recall-run .contextual-tutor[open] { width: 100%; padding-bottom: 1rem; }
+.recall-run .recall-grades .grade { background: var(--field); color: var(--text); }
+.recall-run .recall-grades .grade:hover { background: var(--panel-3); }

@@ -30,7 +30,7 @@ window.studyPaint = function(color, node = document.documentElement) {
   for (const [name,value] of Object.entries({
     "--course": fillColor, "--on-course": onCourse,
     // Same surfaces as the tokens in style.css: the lightest panel, and the empty meter track.
-    "--tone-dark": tone([50,56,72],255,4.8), "--tone-light": tone([255,255,255],0,4.8),
+    "--tone-dark": tone([41,51,58],255,4.7), "--glow-dark": tone([24,32,37],255,4.6), "--tone-light": tone([230,234,241],0,4.6),
     "--bar-dark": tone([16,19,26],255,3), "--bar-light": tone([230,234,241],0,3),
   })) node.style.setProperty(name,value);
   return fillColor;

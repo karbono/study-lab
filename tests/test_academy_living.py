@@ -81,6 +81,21 @@ class AcademyLiving(unittest.TestCase):
         self.assertEqual(row["pieces"][0]["state"],"next")
         self.assertEqual(row["opener"]["unitId"],"u1")
 
+    def test_the_front_page_shows_the_next_practice_or_the_last_one_checked(self):
+        self._register("fresh")
+        labs = [dict(id="a",title="Primera",unit="u1",kind="exercise",minutes=10),dict(id="b",title="Segunda",unit="u2",kind="incident",minutes=25)]
+        self.assertIsNone(academy._spot([],{}))
+        self.assertIsNone(academy.glance("fresh",{},date.today())["spot"],"a course without practice shows none")
+        self.assertEqual(academy._spot(labs,{},"u2"),dict(state="next",id="b",title="Segunda",kind="incident",minutes=25),"the chapter that comes next goes first")
+        self.assertEqual(academy._spot(labs,{},"u9")["id"],"a")
+        self.assertEqual(academy._spot(labs,{"b":dict(done="checked",at=1)},"u2")["id"],"a","what is done is not proposed again")
+        done = {"a":dict(done="checked",at=time.time()*1000-86400000),"b":dict(done="checked",at=time.time()*1000)}
+        spot = academy._spot(labs,done)
+        self.assertEqual((spot["state"],spot["id"]),("checked","b"))
+        self.assertTrue(spot["at"])
+        self.assertIsNone(academy._spot(labs,{"a":dict(done="self",at=1),"b":dict(done="self",at=1)}),"only what the machine checked is shown as checked")
+        self.assertEqual(academy._spot(labs,{"a":"broken","b":None})["id"],"a")
+
     def test_real_questions_beat_templates_and_truncated_text_is_rewritten(self):
         units = [
             dict(id="u1",title="Persistencia de datos",rev=1,hidden=False,minutes=20,chunks=["c1"],cards=[],examples=[],alternatives=[],nuances=[],theory=dict(text="Un volumen mantiene los datos fuera del contenedor.")),

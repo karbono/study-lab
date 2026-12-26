@@ -300,7 +300,20 @@ def _generic(ident,state):
                           unitTitle=owner["title"] if owner else "",isOpener=True)
     return dict(done=len(done),total=total,next=step,due=due,weak=weak,need=need,
                 labs=[sum(bool(_dict(solved.get(x["id"])).get("done")) for x in labs),len(labs)],
-                pieces=pieces,prompts=prompts,opener=opener)
+                pieces=pieces,prompts=prompts,opener=opener,spot=_spot(labs,solved,following["id"] if units and following else None))
+
+
+def _spot(labs,solved,following=None):
+    """The one practice worth showing on the front page: the next one or, with nothing left, the last one checked."""
+    left = [x for x in labs if not _dict(solved.get(x["id"])).get("done")]
+    if left:
+        x = next((x for x in left if following and x.get("unit")==following),left[0])
+        return dict(state="next",id=x["id"],title=x["title"],kind=x.get("kind") or "exercise",minutes=int(_number(x.get("minutes"))))
+    checked = [(int(_number(_dict(solved.get(x["id"])).get("at"))),x) for x in labs if _dict(solved.get(x["id"])).get("done")=="checked"]
+    if not checked:
+        return None
+    at,x = max(checked,key=lambda pair:pair[0])
+    return dict(state="checked",id=x["id"],title=x["title"],kind=x.get("kind") or "exercise",at=_day(at) if at else None)
 
 
 def _key(text):
@@ -377,7 +390,7 @@ def glance(ident,state,day,changed=None):
     meta = catalog.metadata[ident]
     result = {k:meta.get(k) for k in ("id","title","examCode","lang","labProvider","native","appearance")}
     result["plan"] = meta.get("plan")
-    result.update(need=0,done=0,total=0,due=0,weak=0,labs=[0,0],next=None,exam=None,last=None,days={},pieces=[],prompts=[],opener=None)
+    result.update(need=0,done=0,total=0,due=0,weak=0,labs=[0,0],next=None,exam=None,last=None,days={},pieces=[],prompts=[],opener=None,spot=None)
     try:
         state = _dict(state)
         result.update(_tracks(meta,state,day.isoformat()) if meta["native"] else _generic(ident,state))

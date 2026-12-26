@@ -301,10 +301,72 @@ window.StudyModules = ctx => {
     };
     document.addEventListener("keydown", chKey);
   }
+  // The examples of the chapter beside its text. A word that is in both lights up in both, with what the chapter says of it.
+  function bench(u) {
+    const list = [...u.examples, ...u.alternatives].filter(e => e.code);
+    if (!list.length) return null;
+    const node = el("section", "pb"), say = el("p", "pb-say"), now = el("p", "pb-now"), code = el("div", "pb-code"), head = el("div", "pb-head"), rack = el("div", "pb-rack", now);
+    rack.prepend(StudyPhotos.img(photo(u), { big: false }));
+    say.setAttribute("role", "status");
+    let at = Math.min(ui.bench?.[u.id] || 0, list.length - 1), word = "";
+    const mark = () => {
+      for (const x of document.querySelectorAll(".pb-word")) x.setAttribute("aria-pressed", String(x.dataset.word === word));
+      now.replaceChildren(word || list[at].title);
+      node.classList.toggle("no-word", !word);
+      now.classList.toggle("is-long", word.length > 16);
+      const line = word ? StudySession.says(u.theory.text, word) : list[at].text || "";
+      say.replaceChildren(...StudySession.cut(line, word ? [word] : []).map(x => x.word ? el("b", "", x.text) : x.text));
+      say.hidden = !line;
+    };
+    const token = x => {
+      const b = el("span", "pb-word", x.text), go = () => { word = word === x.word ? "" : x.word; mark(); };
+      b.dataset.word = x.word;
+      b.setAttribute("role", "button");
+      b.tabIndex = 0;
+      b.onclick = go;
+      b.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); go(); } };
+      return b;
+    };
+    const light = (root, words) => {
+      for (const x of root.querySelectorAll(".pb-word")) x.replaceWith(x.textContent);
+      root.normalize();
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement.closest("a, button, .cmd") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT }), texts = [];
+      while (walk.nextNode()) texts.push(walk.currentNode);
+      for (const n of texts) {
+        const bits = StudySession.cut(n.nodeValue, words);
+        if (bits.some(x => x.word)) n.replaceWith(...bits.map(x => x.word ? token(x) : x.text));
+      }
+    };
+    const draw = () => {
+      const e = list[at], words = StudySession.shared(u.theory.text, e.code), wide = /\n[ \t]+\S/.test(e.code);
+      word = words[0] || "";
+      const pre = el("pre", wide ? "wide" : "", StudySession.cut(e.code, words).map(x => x.word ? token(x) : x.text));
+      if (wide) pre.tabIndex = 0;
+      const copy = btn(t("Copy", "Copiar"), async () => {
+        try { await navigator.clipboard.writeText(e.code); copy.textContent = t("Copied", "Copiado"); } catch { getSelection().selectAllChildren(pre); copy.textContent = t("Selected", "Seleccionado"); }
+      });
+      head.replaceChildren(el("span", "pb-mark", ">_"), el("strong", "", e.title), copy);
+      code.replaceChildren(...[list.length > 1 ? el("div", "pb-tabs", list.map((x, i) => {
+        const b = btn(String(i + 1), () => { at = i; (ui.bench ||= {})[u.id] = i; draw(); code.querySelectorAll(".pb-tabs button")[i]?.focus({ preventScroll: true }); });
+        b.setAttribute("aria-pressed", String(i === at));
+        b.setAttribute("aria-label", x.title);
+        b.title = x.title;
+        return b;
+      })) : null, pre].filter(Boolean));
+      const text = document.querySelector(".reading > .rich");
+      if (text) light(text, words);
+      mark();
+    };
+    node.append(rack, say, el("div", "pb-screen", head, code));
+    // The text beside it is on the page by then.
+    queueMicrotask(draw);
+    return node;
+  }
   // Right workbench beside theory: live practice (or first example), quick recall card, and sources.
   function sideOf(u, mine, redraw = () => ctx.refresh()) {
     const unitLabs = ["exercise", "incident", "project"].flatMap(mine);
     const activeLab = unitLabs.find(l => l.id === ui.sideLab) || unitLabs[0];
+    const probe = bench(u);
     let workbench = null;
     if (activeLab) {
       ui.sideLab = activeLab.id;
@@ -320,9 +382,10 @@ window.StudyModules = ctx => {
       workbench = el("section", "pan ch-workbench",
         el("div", "hd ch-wb-head", el("h2", "", icon("practice"), " ", t("Practice alongside", "Práctica del capítulo")), expand),
         picker,
+        where(activeLab),
         el("div", "ch-wb-title", el("span", "fh-mark" + (st.done ? " ok" : ""), st.done ? "✓" : ""), el("strong", "", activeLab.title), pill(activeLab.minutes + " min")),
         el("div", "stack ch-wb-body", ...labBody(activeLab, stateOf(activeLab), redraw)));
-    } else if (u.examples.length) {
+    } else if (u.examples.length && !probe) {
       const ex = u.examples[0], seeAll = btn(t("All examples", "Ver todos"), () => document.querySelector(`[data-tab="examples"]`)?.click());
       seeAll.className = "small ch-expand";
       workbench = el("section", "pan ch-workbench",
@@ -344,11 +407,19 @@ window.StudyModules = ctx => {
       quiz.replaceChildren(el("h2", "", t("Do you have it?", "¿Lo tienes?")), el("p", "", qText), btn(t("Answer it", "Responder"), () => ctx.ask(ordered), true));
     }
     const from = u.matrix.length ? u.matrix.map(m => [sourceName(m.source), m.role === "canonical"]) : [...new Set([u.theory.source].filter(Boolean))].map(k => [sourceName(k), true]);
-    const none = unitLabs.length || u.examples.length ? null : el("section", "pan", el("h2", "", t("Practice", "Práctica")), el("p", "", t("Your sources bring no practice for this chapter.", "Tus fuentes no traen práctica para este capítulo.")),
+    const none = probe || unitLabs.length || u.examples.length ? null : el("section", "pan", el("h2", "", t("Practice", "Práctica")), el("p", "", t("Your sources bring no practice for this chapter.", "Tus fuentes no traen práctica para este capítulo.")),
       row(btn(t("Add material", "Añadir material"), () => location.assign("index.html?course=" + encodeURIComponent(ctx.id()) + "&view=add"))));
     const sourcesCard = from.length ? el("details", "card ch-sources-fold", el("summary", "", t("Where it comes from", "De dónde sale") + " · " + from.length), el("ul", "fu", from.map(([k, main]) => el("li", main ? "main" : "", el("span", "", k))))) : null;
-    const all = [workbench, deck.length && ctx.ask ? quiz : null, none, sourcesCard].filter(Boolean);
+    const all = [probe, workbench, deck.length && ctx.ask ? quiz : null, none, sourcesCard].filter(Boolean);
     return all.length ? el("aside", "lat", all) : null;
+  }
+  // From here to the machine that answers, and what it said last. Without one, how to get it.
+  function where(l) {
+    if (!env?.canConnect || !l.checks.length) return null;
+    const r = ui.result[l.id], name = env.machine && machines.named(env.machine), good = r?.steps.filter(s => s.state === "pass").length;
+    if (!name) return el("div", "wire is-off", el("span", "", t("No machine", "Sin máquina")), el("i"), btn(t("Connect one", "Conectar una"), () => ctx.show("target")));
+    return el("div", "wire" + (r ? r.result === "passed" ? " is-ok" : " is-half" : ""), el("span", "", "Study Lab"), el("i"), el("b", "", name),
+      r ? el("small", "", t(`${good} of ${r.steps.length} right`, `${good} de ${r.steps.length} bien`)) : null);
   }
   const talksTab = u => [box(el("h3", "", t("Recorded lessons", "Clases grabadas")), info(t("What the teacher says, minute by minute.", "Lo que cuenta el profesor, minuto a minuto.")),
     el("div", "stack talks", u.talks.map(x => {
@@ -911,7 +982,7 @@ window.StudyModules = ctx => {
   function openLab(id) {
     ui.kind = "";
     ui.open.add(id);
-    ctx.show("labs");
+    ctx.show("labs", id);
     ctx.view.querySelector(`[data-lab="${id}"]`)?.scrollIntoView({ block: "center" });
   }
 

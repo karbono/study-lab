@@ -120,7 +120,7 @@ window.StudyFlow = (() => {
   function dismiss() { if (layer) unmount("leave"); }
   function trap(e) {
     if (e.key !== "Tab" || !layer) return;
-    const list = [...layer.querySelectorAll("button, input, textarea, a")].filter(x => !x.disabled && x.getClientRects().length);
+    const list = [...layer.querySelectorAll("button, input, textarea, a, summary")].filter(x => !x.disabled && x.getClientRects().length);
     if (!list.length) return;
     const first = list[0], last = list.at(-1);
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -157,7 +157,18 @@ window.StudyFlow = (() => {
     const made = draw(host, opts);
     livingCtl = made && typeof made.update === "function" ? made : null;
   }
-  // Review and chapter questions: full-bleed living photo with one solid centered panel.
+  // Review and chapter questions: the photo of the chapter fills the screen and the question is written on it.
+  function paintShot(host, item) {
+    const picture = app?.photoOf?.(item) || app?.picture?.();
+    if (!picture || !window.StudyPhotos) return host.replaceChildren();
+    const shot = StudyPhotos.img(picture, { big: true }), old = host.lastElementChild;
+    if (old && old.dataset.shot === shot.src) return;
+    shot.dataset.shot = shot.src;
+    for (const x of [...host.children]) if (x !== old) x.remove();
+    host.append(shot);
+    if (!old || calm()) return old?.remove();
+    shot.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" }).finished.catch(() => {}).then(() => old.remove());
+  }
   const looksCommand = text => {
     const s = String(text || "").trim();
     if (!s) return false;
@@ -258,7 +269,6 @@ window.StudyFlow = (() => {
     const mark = ok => {
       if (!revealed || ended || missed || advanceTimer) return;
       const item = items[pending[0]];
-      const chId = app?.chapterOf?.(item) || "";
       opts.grade?.(item, ok);
       graded++;
       if (ok) hits++;
@@ -268,19 +278,8 @@ window.StudyFlow = (() => {
       liveText.textContent = ok ? t("Knew it", "Lo sabía") : t("It will come back in a bit.", "Volverá en un rato.");
       if (ok) {
         node.classList.add("is-hit");
-        // Immediately illuminate the chapter slice behind the panel.
-        paintLiving(photoHost, {
-          size: "hero",
-          caption: false,
-          interactive: false,
-          spotlight: true,
-          parallax: false,
-          current: chId,
-          pieces: app?.pieces?.() || [],
-          reveal: chId ? [chId] : [],
-        });
         if (reduce) { advanceNow(false); return; }
-        advanceTimer = setTimeout(() => advanceNow(false), 360);
+        advanceTimer = setTimeout(() => advanceNow(false), 520);
       } else {
         missed = true;
         missedItem = item;
@@ -315,16 +314,8 @@ window.StudyFlow = (() => {
       if (!missedItem) paintLine();
       const item = missedItem || items[pending[0]];
       if (!item) return end(false);
-      const chId = app?.chapterOf?.(item) || "";
       const chTitle = app?.chapterTitle?.(item) || "";
-      paintLiving(photoHost, {
-        size: "hero",
-        caption: false,
-        interactive: false,
-        spotlight: true,
-        parallax: false,
-        current: chId,
-      });
+      paintShot(photoHost, item);
       const kickerRow = el("div", "session-kicker-row",
         opts.label ? el("span", "session-kicker", opts.label) : null,
         chTitle ? el("span", "session-chapter", chTitle) : null);
@@ -342,7 +333,7 @@ window.StudyFlow = (() => {
       } else if (revealed) {
         const missBtn = button("session-grade is-no", () => mark(false), el("span", "", t("Missed it", "No me salía")), el("kbd", "", "1"));
         const hitBtn = button("session-grade is-yes", () => mark(true), el("span", "", t("Knew it", "Lo sabía")), el("kbd", "", "2"));
-        actions = el("div", "session-actions is-pair", missBtn, hitBtn);
+        actions = el("div", "session-actions is-pair", hitBtn, missBtn);
         focusTarget = hitBtn;
       } else {
         const showBtn = button("btn session-reveal", reveal, t("Show answer", "Ver respuesta"));
@@ -355,7 +346,7 @@ window.StudyFlow = (() => {
           " · ", el("kbd", "", "1"), " " + t("missed it", "no me salía"),
           " · ", el("kbd", "", "2"), " " + t("knew it", "lo sabía"));
       panel.classList.toggle("is-missed", missed);
-      panel.replaceChildren(...nodes(kickerRow, el("h2", "session-q", displayQuestion(item, chTitle)), ansNode, laterNote, actions, hints));
+      panel.replaceChildren(...nodes(kickerRow, el("h2", "session-q" + (displayQuestion(item, chTitle).length > 90 ? " is-long" : ""), displayQuestion(item, chTitle)), ansNode, laterNote, actions, hints));
       focusTarget.focus({ preventScroll: true });
     }
     mount(node, () => { stopClock(); opts.onLeave?.(pending.map(i => items[i])); }, stopClock);

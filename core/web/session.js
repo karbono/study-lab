@@ -94,5 +94,65 @@ window.StudySession = (() => {
     return null;
   }
 
-  return { fade, light, progress, step, won, gained, hook, clamp };
+  // Words the explanation shares with an example of its chapter: «640», «-n», /srv/shop, chmod.
+  // Nothing is added by hand: with nothing in common, there is nothing to point at.
+  const PLAIN = new Set("from with this that then else when while each into only have your more para como sobre entre desde hasta cada esta este esto cuando donde porque pero solo true false none null echo print return import name nombre".split(" "));
+  const WORD = /--?[A-Za-z][\w-]*|\/?[\p{L}\d_][\p{L}\d_.\/:@+-]*/gu;
+  const trim = w => w.replace(/[.:,;\/+-]+$/, "");
+  const words = text => [...String(text || "").matchAll(WORD)].map(m => ({ word: trim(m[0]), at: m.index })).filter(x => x.word.length > 1);
+  // A path or a pair is also its parts, each one where it is.
+  function parts({ word, at }) {
+    const out = [{ word, at }];
+    if (/[\/:@.]/.test(word)) for (const m of word.matchAll(/[^\/:@.]+/g)) if (m[0].length > 1 && m[0] !== word) out.push({ word: m[0], at: at + m.index });
+    return out;
+  }
+  const technical = w => /[\d_\/]/.test(w) || /^--?[a-z]/i.test(w) || /[a-z][A-Z]/.test(w) || /\w\.\w/.test(w);
+  // -r and -R are not the same option. The rest is, whatever its case.
+  const key = w => /^--?[A-Za-z]/.test(w) ? w : w.toLowerCase();
+  function shared(text, code, most = 7) {
+    const said = new Map(), clean = String(text || "").replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+    const loud = new Set();
+    for (const { word } of words(clean)) {
+      const k = key(word);
+      said.set(k, (said.get(k) || 0) + 1);
+      // OSPF in the text is ospf in the order.
+      if (/^[\p{Lu}\d-]{2,}$/u.test(word) && /\p{Lu}/u.test(word)) loud.add(k);
+    }
+    const found = new Map();
+    String(code || "").split("\n").forEach(line => {
+      if (/^\s*(#|--\s|\/\/)/.test(line)) return;
+      const order = line.replace(/^\s*(?:\$ )?(?:sudo )?/, "").match(/^[a-z][\w.-]*/)?.[0];
+      for (const x of words(line)) for (const p of parts(x)) {
+        const w = p.word, k = key(w);
+        if (!said.has(k) || PLAIN.has(k)) continue;
+        const rank = technical(w) || loud.has(k) ? 3 : w === order ? 2 : w.length > 3 ? 1 : 0;
+        if (!rank) continue;
+        if (!found.has(k)) found.set(k, { word: w, rank, at: (k === w ? clean : clean.toLowerCase()).indexOf(k) });
+      }
+    });
+    // A word said everywhere explains nothing.
+    return [...found.values()].filter(x => said.get(key(x.word)) < 9).sort((a, b) => b.rank - a.rank || a.at - b.at).slice(0, most).map(x => x.word);
+  }
+  // The text cut where those words are: [{text}, {text, word}].
+  function cut(text, list) {
+    const s = String(text), out = [], known = new Map(list.map(w => [key(w), w]));
+    let from = 0;
+    for (const x of words(s)) for (const p of known.has(key(x.word)) ? [x] : parts(x).slice(1)) {
+      const word = known.get(key(p.word));
+      if (!word || p.at < from) continue;
+      if (p.at > from) out.push({ text: s.slice(from, p.at) });
+      out.push({ text: p.word, word });
+      from = p.at + p.word.length;
+    }
+    if (from < s.length) out.push({ text: s.slice(from) });
+    return out;
+  }
+  // What the chapter says about a word, in its own sentence.
+  function says(text, word) {
+    const flat = String(text || "").replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*]/g, "");
+    const all = flat.split(/\n{2,}/).flatMap(p => p.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+(?=[\p{Lu}¿¡\d«“])/u));
+    return all.find(x => cut(x, [word]).some(y => y.word)) || "";
+  }
+
+  return { shared, cut, says, fade, light, progress, step, won, gained, hook, clamp };
 })();
