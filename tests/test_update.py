@@ -178,6 +178,24 @@ class Updates(unittest.TestCase):
                         server.change_version(action)
                 self.assertEqual(update._state["step"],"")
 
+    def test_two_windows_do_not_change_it_at_once(self):
+        import server,threading
+        update._state.update(step="",error="")
+        started,said = [],[]
+        gate = threading.Barrier(6)
+        def go(action):
+            gate.wait()
+            try:
+                server.change_version(action); said.append("yes")
+            except update.UpdateError as error:
+                said.append(str(error))
+        with patch.dict(os.environ,{"STUDY_LAUNCHER":"1","STUDY_UPDATES":"1"}),patch.object(server,"machine_folder",return_value=self.progress/".machines"), \
+             patch.object(update,"install",side_effect=lambda done:started.append(1)),patch.object(update,"back",side_effect=lambda:update._step("restart")),patch.object(server,"restart",lambda:started.append(1)):
+            crowd = [threading.Thread(target=go,args=(a,)) for a in ("install","back")*3]
+            [t.start() for t in crowd]; [t.join() for t in crowd]
+        self.assertEqual(sorted(said),["busy"]*5+["yes"])
+        update._state.update(step="",error="")
+
     def test_terminal_and_image(self):
         place = self.progress/".app"
         for name in ("1.1.0","1.5.0"):

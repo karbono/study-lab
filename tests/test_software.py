@@ -113,6 +113,9 @@ class Catalogue(unittest.TestCase):
         aws = inner(software.steps(software.order({"software": ["aws"]}), "study", {})[-1][2])
         self.assertIn("endpoint_url = http://127.0.0.1:5000", aws)
         self.assertIn("motoserver/moto:latest", aws)
+        # Some versions of mv say yes and move nothing: what matters is that the file left.
+        for name in ("config", "credentials"):
+            self.assertIn(f'"$home/.aws/{name}" && [ ! -e "$t/{name}" ]; then', aws)
         self.assertIn("MOTO_IAM_LOAD_MANAGED_POLICIES=true", aws)
         self.assertIn("aws_access_key_id = testing", aws)
         self.assertIn("left untouched", aws)

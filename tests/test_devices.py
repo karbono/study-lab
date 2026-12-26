@@ -239,6 +239,30 @@ class Store(unittest.TestCase):
             devices._held(["sh", "-c", "echo antes; exec sleep 9"], timeout=.5)
         self.assertEqual(why.exception.stdout, "antes\n")
 
+    def test_a_large_table_of_postgresql_does_not_come_whole(self):
+        for order in ("select a from t", " WITH x as (select 1) select * from x", "values (1)", "table t"):
+            self.assertEqual(devices._portion(order), "declare study_portion no scroll cursor for "+order)
+        for order in ("show server_version", "explain select 1", "selection"):
+            self.assertEqual(devices._portion(order), "")
+        import types
+        sent = []
+        class Cursor:
+            description = [("a",)]
+            def execute(self, order): sent.append(order)
+            def fetchmany(self, n): return [(1,)]
+        link = types.SimpleNamespace(cursor=Cursor, rollback=lambda: None, commit=lambda: None, close=lambda: None)
+        driver = types.ModuleType("pg8000.dbapi"); driver.connect = lambda **k: link; driver.InterfaceError = driver.DatabaseError = RuntimeError
+        package = types.ModuleType("pg8000"); package.dbapi = driver
+        row = dict(id="db", platform="postgresql", host="192.0.2.20", port=5432, user="postgres", context="")
+        with patch.dict(sys.modules, {"pg8000": package, "pg8000.dbapi": driver}):
+            self.assertEqual(devices._sql(row, "", ["select a from t"], ""), [["1"]])
+            self.assertEqual(sent[-2:], ["declare study_portion no scroll cursor for select a from t", "fetch forward 2000 from study_portion"])
+            devices._sql(row, "", ["show server_version"], "")
+            self.assertEqual(sent[-1], "show server_version")
+            # What prepares an exercise is sent as it is.
+            devices._sql(row, "", ["select 1"], "", write=True)
+            self.assertEqual(sent[-1], "select 1")
+
     def test_an_endless_answer_of_redis_is_refused(self):
         import socket
         for said in (b"*1\r\n"*50, b"*5000\r\n"+b":1\r\n"*5000):
@@ -401,6 +425,11 @@ class Cli(unittest.TestCase):
         listed = self.run_lab("device", "list")
         self.assertIn("r1", listed)
         self.assertNotIn(secret, listed)
+
+    def test_without_a_terminal_the_identity_is_needed(self):
+        with patch.object(devices, "scan", return_value={"hostkey": KEY, "fingerprint": "SHA256:test"}), patch.object(devices, "add", side_effect=AssertionError("connected")), \
+             patch.object(sys, "stdin", io.StringIO("y\n")):
+            self.assertIn("repeat it with --fingerprint", self.run_lab("device", "add", "--platform", "cisco-ios", "--host", "192.0.2.10", "--yes"))
 
     def test_add_shows_the_block_once(self):
         captured, made_box = {}, {}

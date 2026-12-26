@@ -20,6 +20,13 @@ jobs:
       - run: python -m pip install 'numpy>=2,<3' 'Pillow>=11,<14'
       - run: python -m unittest discover -s tests
       - run: node --test tests/*.test.js
+      - name: The usual path in Safari
+        run: |
+          sudo safaridriver --enable
+          python tests/webdriver.py safari shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: safari, path: shots, if-no-files-found: ignore, retention-days: 5 }
   windows:
     runs-on: windows-latest
     timeout-minutes: 25

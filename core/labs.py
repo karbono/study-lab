@@ -227,7 +227,7 @@ def _gear_check(row):
         clean["sql"] = platforms.command(platform,row.get("sql"))
         if "database" in row:
             # In Redis they are numbers.
-            if not isinstance(row["database"],str) or not (re.fullmatch(r"\d{1,4}",row["database"]) if row["on"]=="redis" else _DB.fullmatch(row["database"])):
+            if not isinstance(row["database"],str) or not (re.fullmatch(r"[0-9]{1,4}",row["database"]) if row["on"]=="redis" else _DB.fullmatch(row["database"])):
                 raise ValueError("Invalid database")
             platforms.own_base(platform,row["database"])
             clean["database"] = row["database"]
@@ -750,7 +750,9 @@ def _program_probe(c,given=False):
         '    [ -n "$held" ] || '+("" if given else f'{{ [ ! -e /var/lib/study-lab/{_GIVEN} ] && [ ! -e "$_home/{_GIVEN}" ]; }} || ')+"code=given",
         f'    if [ "$code" != given ]; then printf %s {stdin} | as "$who" "${{hold[@]}}" {launch} >"$_out" 2>/dev/null',
         "    code=${PIPESTATUS[1]}; fi; fi",
-        '    size=$(wc -c < "$_out" 2>/dev/null || echo 0); body=$(head -c 100000 "$_out" 2>/dev/null || true); rm -f "$_out"',
+        '    size=$(wc -c < "$_out" 2>/dev/null || echo 0); body=$(head -c 100000 "$_out" 2>/dev/null | tr -d "\\0" || true)',
+        # Bash drops the empty bytes on its own: an output with them is another output.
+        '    whole=$(tr -d "\\0" < "$_out" 2>/dev/null | wc -c || echo 0); rm -f "$_out"',
         f'    want=$(printf %s {want})',
         '    got=$(printf \'%s\' "$body" | awk \'{ sub(/[ \\t\\r]+$/, ""); printf "%s\\n", $0 }\'; printf X)',
         '    exp=$(printf \'%s\' "$want" | awk \'{ sub(/[ \\t\\r]+$/, ""); printf "%s\\n", $0 }\'; printf X)',
@@ -760,7 +762,7 @@ def _program_probe(c,given=False):
         '    elif [ "$code" = 137 ]; then rc=1; seen=timeout',
         '    elif [ "$code" = notool ]; then rc=3; seen=missing',
         '    elif [ "$size" -gt 100000 ]; then rc=1; seen=too-long',
-        '    elif [ "$got" = "$exp" ] && [ "$code" = 0 ]; then rc=0; seen=',
+        '    elif [ "$got" = "$exp" ] && [ "$size" = "$whole" ] && [ "$code" = 0 ]; then rc=0; seen=',
         "    else rc=1; seen=mismatch; fi",
         "  fi",
         "fi",
@@ -1017,6 +1019,27 @@ def _is_rule(line):
     return bool(text) and "-" in text and re.fullmatch(r"[+\-| ]+",text)
 
 
+_BOX = re.compile(r"\s*\+-[-+]*\+\s*")
+
+
+def _rules(lines):
+    """One mark per line: whether it draws the table. A value may also be a dash, so its place counts and not only its look."""
+    if any(_BOX.fullmatch(line) for line in lines):
+        return [bool(_BOX.fullmatch(line)) for line in lines]
+    marks,header,top,wait = [],False,False,True
+    for n,line in enumerate(lines):
+        # Without a header, it is the line on top of it, or the header was left out when copying.
+        rule = wait and _is_rule(line) and (header or not top and any(x.strip() and not _TABLE_FOOT.match(x) for x in lines[n+1:]))
+        marks.append(bool(rule))
+        if _TABLE_FOOT.match(line):
+            header,top,wait = False,False,True
+        elif rule:
+            top,wait = True,not header
+        elif line.strip():
+            header = True
+    return marks
+
+
 def _cells(line,bars=False):
     raw = line.strip()
     if len(raw)>=2 and raw[0]=="|" and raw[-1]=="|":
@@ -1039,13 +1062,15 @@ def _parse_rows(text):
 
 
 def _table_rows(lines):
-    if any(_is_rule(line) for line in lines):
+    marks = _rules(lines)
+    if any(marks):
         pending,data,passed = [],[],False
         # Between bars, the header ends at the second rule. Without rows there is nothing after it.
-        if sum(1 for x in lines if _is_rule(x))>1 and _is_rule(next((x for x in lines if x.strip()),"")):
-            lines = lines[next(n for n,x in enumerate(lines) if _is_rule(x))+1:]
-        for line in lines:
-            if _is_rule(line) or _TABLE_FOOT.match(line):
+        first = next(n for n,x in enumerate(lines) if x.strip())
+        if sum(marks)>1 and marks[first]:
+            lines,marks = lines[first+1:],marks[first+1:]
+        for line,rule in zip(lines,marks):
+            if rule or _TABLE_FOOT.match(line):
                 said = re.match(r"\s*\((\d+) ",line)
                 # An empty value is a line without anything. The foot says how many rows there were.
                 while pending and not pending[-1].strip() and not (said and int(said[1])==len(pending)):
@@ -1060,7 +1085,7 @@ def _table_rows(lines):
         if pending:
             data = pending
         # psql draws no bars at the edges.
-        bars = any(_is_rule(line) and "+" in line for line in lines)
+        bars = any(rule and "+" in line for line,rule in zip(lines,marks))
         return [_cells(line,bars) for line in data]
     return [_cells(line) for line in lines if line.strip() and not _TABLE_FOOT.match(line)]
 

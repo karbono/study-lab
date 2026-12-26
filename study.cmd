@@ -8,6 +8,9 @@ if /I "%~1"=="-h" set "ask=1"
 if "%~1"=="/?" set "ask=1"
 docker info >nul 2>&1
 if errorlevel 1 goto nodocker
+rem Docker says here what is wrong with the settings of this folder.
+docker compose ps -q >nul
+if errorlevel 1 exit /b 1
 for /f %%i in ('docker compose ps -q --status running study') do goto run
 if defined ask goto help
 echo Study Lab is not running. Start it with: docker compose up -d

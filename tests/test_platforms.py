@@ -41,7 +41,7 @@ SAFE = {
     "gcloud": ("projects list", "compute instances describe web --zone z", "compute networks subnets list"),
     "docker": ("ps", "images", "inspect web", "inspect -f '{{.State.Running}} {{ json .NetworkSettings.Ports }}' web", "volume inspect --format={{.Mountpoint}} data", "network ls", "network inspect web", "volume ls", "volume inspect data", "compose ls", "port web 80", "top web"),
     "git": ("log --oneline -n 5", "show HEAD --stat", "branch -a", "branch --list", "tag -l", "status -s", "status --short", "remote -v", "diff --stat", "ls-files", "rev-parse --abbrev-ref HEAD", "cat-file -t HEAD"),
-    "helm": ("list", "list --date", "status demo", "history demo"),
+    "helm": ("list", "list -n web", "status demo -n web", "list --date", "status demo", "history demo"),
     "tofu": ("version", "output", "state list", "state show web", "state show aws_instance.web[0]", "state show aws_instance.my-web"),
     "storage": ("lsblk", "blkid", "df -h", "findmnt", "mdadm --detail /dev/md0", "zpool list", "zpool status", "zpool get health", "zfs list", "zfs get all", "exportfs -v", "showmount -e localhost", "iscsiadm -m session", "lvs", "vgs", "pvs", "swapon --show"),
 }
@@ -79,7 +79,7 @@ HARMFUL = {
     "azure": ("vm delete", "group delete", "vm delete list", "keyvault secret show --name x"),
     "gcloud": ("compute instances delete", "projects delete", "compute instances delete list prod --zone z", "compute instances stop list prod", "projects delete describe", "scheduler jobs run list"),
     "docker": ("run -it web sh", "exec web id", "ps -H tcp://127.0.0.1:1", "ps --context other", "compose -f /tmp/x.yml ls", "cp web:/etc/passwd .", "inspect -f {{.Config.Env}} web", "inspect --format={{json .}} web", "inspect -f '{{range .Config.Env}}{{.}}{{end}}' web", "inspect -f '{{.Name}} {{json .Config}}' web", "volume inspect -f {{.Options}} data", "-s inspect web", "inspect --format=json web", "inspect -f json web", "inspect web --format=", "inspect web -f ''", "inspect --format= web", "inspect -f=json web", "inspect -f {{{{.Name}} web"),
-    "git": ("-c core.pager=sh log", "log --output=/tmp/out", "diff --ext-diff", "show --textconv HEAD", "alias", "status --git-dir=/tmp/x", "-p log -p", "branch feature", "tag v1.0", "diff /etc/passwd"),
+    "git": ("-c core.pager=sh log", "log --output=/tmp/out", "diff --ext-diff", "show --textconv HEAD", "alias", "status --git-dir=/tmp/x", "-p log -p", "branch feature", "tag v1.0", "tag -n release", "log -n x", "diff /etc/passwd"),
     "helm": ("install demo chart", "list --kubeconfig /tmp/k", "list --kube-context other", "uninstall demo", "get values demo"),
     "tofu": ("-no-color output token", "output a[0]", "output -json", "output -raw token", "output token -raw", "output -json=true", "output --json", "output -raw=true token", "state show -json web", "apply", "destroy", "console", "-chdir=/tmp state list", "state pull"),
     "storage": ("swapon /dev/sda", "zfs destroy tank", "zpool create tank /dev/sda", "mdadm --create /dev/md0", "exportfs -u", "iscsiadm -m node --op delete", "zfs set mountpoint=/ tank"),
@@ -92,12 +92,13 @@ class Orders(unittest.TestCase):
         import subprocess, tempfile, os
         with tempfile.TemporaryDirectory() as box:
             fake = Path(box)/"tofu"
-            fake.write_text('#!/bin/sh\n[ "$2" = -no-color ] && { echo "token = <sensitive>"; echo \'port = "80"\'; exit; }\necho "value of $2"\n')
+            fake.write_text('#!/bin/sh\n[ "$2" = -no-color ] && { echo "token = <sensitive>"; echo \'port = "80"\'; exit; }\necho "$2" >> "$0.asked"\necho "value of $2"\n')
             fake.chmod(0o755)
             ask = lambda text:subprocess.run(["bash","-c",platforms.shell("tofu",text)],env=dict(os.environ,PATH=box+":"+os.environ["PATH"]),capture_output=True,text=True).stdout
             self.assertEqual(ask("output port"),"value of port\n")
             self.assertEqual(ask("output token"),"")
             self.assertEqual(ask("output other"),"")
+            self.assertEqual(Path(box,"tofu.asked").read_text().split(),["port"])
             # If the list fails, nobody knows whether it is sensitive: it is not asked.
             fake.write_text('#!/bin/sh\n[ "$2" = -no-color ] && { echo "port = 1"; exit 1; }\necho "value of $2"\n')
             self.assertEqual(ask("output port"),"")
@@ -245,6 +246,11 @@ class Orders(unittest.TestCase):
             done = subprocess.run(["bash","-c",platforms.shell("git","remote -v")],cwd=box,env=env,capture_output=True,text=True)
             self.assertEqual((done.returncode,done.stdout.splitlines()[0]),(0,"origin\thttps://example.com/a.git (fetch)"))
             self.assertNotEqual(subprocess.run(["bash","-c",platforms.shell("git","remote -v",directory="none")],cwd=box,env=env,capture_output=True).returncode,0)
+            # A link does not take it to a repository out of the exercises.
+            with tempfile.TemporaryDirectory() as home:
+                os.symlink(box,Path(home)/"away"); subprocess.run(["git","clone","-q",box,str(Path(home)/"own")],check=True,env=env,capture_output=True)
+                seen = {where:subprocess.run(["bash","-c",platforms.shell("git","status --short --branch",directory=where)],cwd=home,env=env,capture_output=True,text=True) for where in ("own","away")}
+                self.assertEqual((seen["own"].returncode,seen["away"].returncode==0,seen["away"].stdout),(0,False,""))
 
     def test_windows_gets_an_account_without_rights(self):
         text = platforms.PLATFORMS["windows"]["enrol"]

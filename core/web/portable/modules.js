@@ -654,7 +654,7 @@ window.StudyModules = ctx => {
         const r = await labApi(body);
         ended?.();
         if (last()) finish(r); else if (ended) redraw();
-      } catch (e) { ended?.(); if (last()) fail(e); else if (ended) redraw(); }
+      } catch (e) { ended?.(); if (last()) { delete ui.result[l.id]; fail(e); } else if (ended) redraw(); }
     };
     area.append(el("h3", "", t("Check the result", "Comprobar el resultado")));
     if (ui.result[l.id]) area.append(results(ui.result[l.id]));
@@ -663,11 +663,13 @@ window.StudyModules = ctx => {
     const byHand = ["ssh", "vm", "container"].includes(env?.config?.mode) && !env?.machine;
     const linked = !!(env?.machine || byHand || (env?.devices && Object.keys(env.devices).length));
     if (env?.direct && env.config.configured && (env.config.mode !== "theory" || gearLabs) && linked) {
-      const where = env.machine && machines.named(env.machine) || byHand && (env.config.guest || env.config.container) || t("the equipment", "el equipo");
+      const gear = l.checks.filter(c => c.type !== "manual").map(c => c.type === "look" || c.type === "query" ? env.devices?.[c.on]?.name : "");
+      const onlyGear = gear.length > 0 && gear.every(Boolean), names = [...new Set(gear)];
+      const where = onlyGear ? names.length === 1 ? names[0] : t("the equipment", "el equipo") : env.machine && machines.named(env.machine) || byHand && (env.config.guest || env.config.container) || t("the equipment", "el equipo");
       area.append(btn(t("Check on ", "Comprobar en ") + where, async e => {
         const button = e.currentTarget;
         // A machine or a piece of equipment connected for this needs no second question: the checks only read.
-        if (byHand && !confirm(t("Run the read-only checks on ", "¿Ejecutar las comprobaciones de solo lectura en ") + where + (runs ? t(", and your program?", " y tu programa?") : "?"))) return;
+        if (byHand && !onlyGear && !confirm(t("Run the read-only checks on ", "¿Ejecutar las comprobaciones de solo lectura en ") + where + (runs ? t(", and your program?", " y tu programa?") : "?"))) return;
         button.disabled = true;
         status.textContent = t("Checking…", "Comprobando…");
         running.add(l.id);

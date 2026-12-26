@@ -161,6 +161,8 @@ def device_cmd(o):
         raise SystemExit("That is not its identity: nothing was connected.")
     # A password must not reach an impostor: without the identity, somebody has to look.
     if not o.yes or (kind["reach"]=="ssh" and not o.fingerprint):
+        if kind["reach"]=="ssh" and not o.fingerprint and not sys.stdin.isatty():
+            raise SystemExit("Nobody is here to look at its identity: nothing was connected. If it is the one above, repeat it with --fingerprint.")
         try:
             said = input("Press Enter when it is ready"+(" and the identity is the same one" if kind["reach"]=="ssh" else "")+"… ")
         except EOFError:

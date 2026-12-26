@@ -103,7 +103,7 @@ def admit_look(check):
         raise AssertionError(f"look command {command!r}")
     if check["on"] in ("git", "tofu"):
         folder = check.get("dir")
-        if not isinstance(folder, str) or folder.startswith("/") or not _PATH.fullmatch(folder):
+        if not isinstance(folder, str) or folder.startswith("/") or not _PATH.fullmatch(folder) or ".." in folder.split("/"):
             raise AssertionError("look dir")
     elif "dir" in check:
         raise AssertionError("look dir")
@@ -341,7 +341,7 @@ class Examples(unittest.TestCase):
                             text=True,
                             capture_output=True,
                             cwd=root,
-                            env={**os.environ, "HOME": str(home)},
+                            env={"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": str(home)},
                             timeout=20,
                             check=False,
                         )

@@ -397,14 +397,15 @@ userdel() {{ touch {gone}; }}
         for given in (True, False):
             with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory(dir=Path.home()) as out:
                 other = subprocess.Popen(["sleep", "60"]); self.addCleanup(other.wait); self.addCleanup(other.kill)
-                self.addCleanup(Path("/tmp/study-odd").unlink, missing_ok=True); self.addCleanup(Path("/dev/shm/study-odd").unlink, missing_ok=True)
+                odd = "study-odd-"+Path(out).name
+                self.addCleanup(Path("/tmp", odd).unlink, missing_ok=True); self.addCleanup(Path("/dev/shm", odd).unlink, missing_ok=True)
                 key = Path(out)/"key"; key.write_text("k"); key.chmod(0o600)
                 (Path(home)/"a.py").write_text(f"""import os, socket, subprocess, sys, tempfile
 def can(do):
     try: do(); return 'yes'
     except OSError: return 'no'
 print(can(lambda: open({out!r}+'/x', 'w')), can(lambda: open({str(key)!r})), can(lambda: socket.socket(socket.AF_UNIX)), can(lambda: socket.socket(socket.AF_INET)), can(lambda: os.chmod({str(key)!r}, 0o644)), can(lambda: os.kill(os.getpid(), 0)),
-      can(lambda: open('/proc/{other.pid}/environ').read()), can(lambda: open('/proc/{other.pid}/cmdline').read()), 'STUDY_ODD' in os.environ, can(lambda: open('/tmp/study-odd', 'w')), can(lambda: open('/dev/shm/study-odd', 'w')), can(lambda: open('/dev/null', 'w')))
+      can(lambda: open('/proc/{other.pid}/environ').read()), can(lambda: open('/proc/{other.pid}/cmdline').read()), 'STUDY_ODD' in os.environ, can(lambda: open('/tmp/{odd}', 'w')), can(lambda: open('/dev/shm/{odd}', 'w')), can(lambda: open('/dev/null', 'w')))
 open('tmp', 'w').write(tempfile.mkdtemp())
 open('here', 'w').write('x')
 left = subprocess.Popen(['sleep', '77'], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -529,6 +530,17 @@ open('pid', 'w').write(str(left.pid))
         # Without rows, its header is not one.
         bare = "+-------------+\n| destino     |\n+-------------+\n+-------------+\n"
         self.assertEqual(labs._parse_rows(bare), [])
+        # A dash is also a value: only its place says that a line draws the table.
+        for text, rows in (
+                ("+------+\n| sign |\n+------+\n| -    |\n| ---  |\n| +    |\n+------+\n3 rows in set (0.00 sec)\n", [["-"], ["---"], ["+"]]),
+                (" sign \n------\n -\n ---\n a\n(3 rows)\n", [["-"], ["---"], ["a"]]),
+                (" a | b \n---+---\n - | -\n(1 row)\n", [["-", "-"]]),
+                ("-----\nsign\n-----\n-\n", [["-"]]),
+                ("------+-----\n    1 | ana\n(1 row)\n", [["1", "ana"]]),
+                ("------\n -\n(1 row)\n", [["-"]]),
+                ("-\n", [["-"]])):
+            with self.subTest(text=text):
+                self.assertEqual(labs._parse_rows(text), rows)
         table = "+-------------+\n| destino     |\n+-------------+\n| 10.8.0.0/16 |\n+-------------+\n1 row in set (0.00 sec)\n\n"
         for prompt in ("mysql> ", "MariaDB [(none)]> ", "MariaDB [study_lab]> "):
             with self.subTest(prompt=prompt):
@@ -644,6 +656,10 @@ class Program(unittest.TestCase):
             step = labs.grade(row, out.stdout)["steps"][0]
             self.assertEqual(step["state"], "fail")
             self.assertNotIn("secret", step["seen"])
+            # Bash drops the empty bytes: with them it is another output.
+            (Path(d)/"hello.py").write_text("print('hello' + chr(0) + ' Ada')\n")
+            out = subprocess.run(["bash", "-s"], input=script, text=True, capture_output=True, env=dict(os.environ, STUDY_LAB_DIR=d), timeout=30)
+            self.assertEqual(labs.grade(row, out.stdout)["steps"][0]["state"], "fail", out.stdout + out.stderr)
         with tempfile.TemporaryDirectory() as d:
             binary = Path(d)/"bin"
             binary.mkdir()

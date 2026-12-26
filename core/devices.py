@@ -336,6 +336,11 @@ def _cell(value):
     return "" if value is None else ("true" if value else "false") if isinstance(value,bool) else value.decode(errors="replace") if isinstance(value,(bytes,bytearray)) else str(value)
 
 
+def _portion(order):
+    """The same question of PostgreSQL behind a cursor, or nothing when it is an order that has none, like «show»."""
+    return "declare study_portion no scroll cursor for "+order if re.match(r"(?i)\s*(?:select|with|values|table)\b",order) else ""
+
+
 def _sql(d,password,orders,database,write=False):
     """The rows of the last order. The drivers are only loaded when somebody connects a database of that kind."""
     kind,host,port,user = d["platform"],d["host"],d["port"],d["user"]
@@ -386,6 +391,10 @@ def _sql(d,password,orders,database,write=False):
             cursor.execute("set transaction read only")
         # The first one that fails raises, and nothing after it is sent. A preparation begins with the one that checks (platforms.pointed).
         for order in orders:
+            if kind=="postgresql" and not write and (asked := _portion(order)):
+                # Its driver brings the whole answer before giving the first row. With a cursor the server only sends these.
+                cursor.execute(asked)
+                order = "fetch forward 2000 from study_portion"
             cursor.execute(order)
         found = [[_cell(x) for x in row] for row in cursor.fetchmany(2000)] if cursor.description else []
         if write:

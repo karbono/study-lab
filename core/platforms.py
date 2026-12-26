@@ -379,6 +379,9 @@ def _git(text):
         base = w.split("=",1)[0]
         if w=="-c" or (w.startswith("-c") and not w.startswith("--")) or base in ("--output","--ext-diff","--textconv","--exec-path","--git-dir","--work-tree","-C","--namespace","--super-prefix","--upload-pack","--follow-symlinks","--filters","--filter","--config","--config-env","--exec") or base.startswith("--config") or w=="alias" or base.startswith("--output"):
             raise ValueError("Only orders that show something")
+    # In tag the number of -n goes attached: a loose word there would be the name of a tag.
+    if any(a=="-n" and not re.fullmatch(r"[0-9]{1,4}",b) for a,b in zip(words,words[1:])):
+        raise ValueError("Only orders that show something")
     # The addresses of `remote -v` come without their user and password: shell() takes them out before anything is compared.
     pos = _take(words,{"-v","--verbose","--",*set().union(*flags.values())}|{f"-{n}" for n in range(1,100)},valued)
     if pos==["remote"]:
@@ -912,7 +915,8 @@ def shell(platform,text,database="",directory=""):
             # An address may carry its user and password.
             body = f"seen=$({body}) && printf '%s\\n' \"$seen\" | sed 's#://[^/[:space:]]*@#://#g'"
         if directory:
-            body = f"(cd -- {q(_folder(directory))} && {body})"
+            # A link would take it out of the folder of the exercises.
+            body = f'(_in=$(pwd -P) && cd -- {q(_folder(directory))} && case "$(pwd -P)/" in "$_in"/*) ;; *) false;; esac && {body})'
         return body
     return "timeout 25 "+_BIN[platform]+" "+" ".join(map(q,shlex.split(text)))
 

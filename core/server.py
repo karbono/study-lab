@@ -590,18 +590,28 @@ def restart():
     os._exit(update.RESTART)
 
 
+_changing = threading.Lock()
+
+
 def change_version(action):
     if action=="check":
         update.check(True)
-    elif action in ("install","back"):
+        return update.status()
+    # Two windows at once: the second one finds the step of the first.
+    with _changing:
+        return _change_version(action)
+
+
+def _change_version(action):
+    if action in ("install","back"):
         # What takes minutes on another machine would be cut in half.
         if proxmox.current(machine_folder()).get("state")=="running" or (catalog.job or {}).get("state")=="working":
+            raise update.UpdateError("busy")
+        if update.status()["step"]:
             raise update.UpdateError("busy")
         if action=="back":
             update.back()
             threading.Thread(target=restart,daemon=True).start()
-        elif update.status()["step"]:
-            raise update.UpdateError("busy")
         else:
             update.allowed()
             def work():

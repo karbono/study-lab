@@ -145,8 +145,8 @@ EOF
 aws_access_key_id = testing
 aws_secret_access_key = testing
 EOF
-  if mv -n "$t/config" "$home/.aws/config"; then
-    if mv -n "$t/credentials" "$home/.aws/credentials"; then rm -rf "$t"
+  if mv -n "$t/config" "$home/.aws/config" && [ ! -e "$t/config" ]; then
+    if mv -n "$t/credentials" "$home/.aws/credentials" && [ ! -e "$t/credentials" ]; then rm -rf "$t"
     else rm -f "$home/.aws/config"; rm -rf "$t"; echo "AWS config already exists and was left untouched."; exit 1; fi
   else rm -rf "$t"; echo "AWS config already exists and was left untouched."; exit 1; fi
   chown "$learner:$learner" "$home/.aws/config" "$home/.aws/credentials"
