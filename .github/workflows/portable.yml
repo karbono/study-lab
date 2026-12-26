@@ -28,12 +28,21 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - run: node --test tests/*.test.js
-      - name: study.cmd help, and a clear error without Docker
+      - name: study.cmd without Docker
         shell: cmd
+        env: { DOCKER_HOST: "tcp://127.0.0.1:1" }
         run: |
-          set PATH=%SystemRoot%\System32
           call study.cmd --help
           if errorlevel 1 exit /b 1
+          call study.cmd | findstr /c:"Start Docker" || exit /b 1
           call study.cmd
+          if not errorlevel 1 exit /b 1
+          exit /b 0
+      - name: study.cmd with Docker and the app stopped
+        shell: cmd
+        run: |
+          call study.cmd --help
+          if errorlevel 1 exit /b 1
+          call study.cmd list
           if not errorlevel 1 exit /b 1
           exit /b 0

@@ -1,5 +1,8 @@
 """The desktop workflow: macOS runs Python and Node. Windows runs Node and checks study.cmd."""
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +29,24 @@ class DesktopWorkflow(unittest.TestCase):
         self.assertIn('if /I "%~1"=="--help"', cmd)
         self.assertLess(cmd.find("--help"), cmd.find("docker compose exec"))
         self.assertIn("Start Docker", cmd)
+        self.assertIn("docker compose up -d", cmd)
+
+    @unittest.skipIf(os.name == "nt", "study.cmd has its own check")
+    def test_study_says_what_is_missing(self):
+        """A stand-in for docker: stopped, without the app, and with it."""
+        def run(docker, *args):
+            with tempfile.TemporaryDirectory() as folder:
+                fake = Path(folder) / "docker"
+                fake.write_text("#!/bin/sh\n" + docker + "\n")
+                fake.chmod(0o755)
+                return subprocess.run(["sh", str(ROOT / "study"), *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20, env=dict(os.environ, PATH=folder + ":" + os.environ["PATH"]))
+        off, stopped, on = "exit 1", 'exit 0', 'case "$*" in info) ;; *ps*) echo abc;; *) echo "$@"; exit 3;; esac'
+        self.assertEqual((run(off).returncode, run(off, "--help").returncode), (1, 0))
+        self.assertIn("Start Docker", run(off).stderr)
+        self.assertEqual((run(stopped, "list").returncode, run(stopped, "--help").returncode), (1, 0))
+        self.assertIn("docker compose up -d", run(stopped, "list").stderr)
+        r = run(on, "create", "my web")
+        self.assertEqual((r.returncode, r.stdout.strip()), (3, "compose exec -T study python core/lab.py create my web"))
 
 
 if __name__ == "__main__":

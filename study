@@ -2,4 +2,16 @@
 # The machines of Study Lab from the terminal: ./study --help
 cd "$(dirname "$0")" || exit 1
 [ -t 0 ] && [ -t 1 ] || quiet=-T
-exec docker compose exec $quiet study python core/lab.py "$@"
+why="Study Lab is not running. Start it with: docker compose up -d
+Study Lab está parado. Arráncalo con: docker compose up -d"
+if ! docker info >/dev/null 2>&1; then
+  why="Study Lab runs inside Docker. Start Docker and try again.
+Study Lab va dentro de Docker. Arranca Docker y vuelve a intentarlo."
+elif [ -n "$(docker compose ps -q --status running study 2>/dev/null)" ]; then
+  exec docker compose exec $quiet study python core/lab.py "$@"
+fi
+case "$1" in
+  -h|--help) echo "The machines of Study Lab from the terminal."; echo "Usage: ./study [--help] [arguments passed to the lab]"; echo "$why"; exit 0;;
+esac
+echo "$why" >&2
+exit 1

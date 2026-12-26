@@ -1,21 +1,28 @@
 @echo off
 rem The machines of Study Lab from the terminal: .\study.cmd --help
+setlocal
 cd /d "%~dp0"
+set "ask="
+if /I "%~1"=="--help" set "ask=1"
+if /I "%~1"=="-h" set "ask=1"
+if "%~1"=="/?" set "ask=1"
 docker info >nul 2>&1
-if not errorlevel 1 goto run
-if /I "%~1"=="--help" goto help
-if /I "%~1"=="-h" goto help
-if /I "%~1"=="/?" goto help
-goto nodocker
+if errorlevel 1 goto nodocker
+for /f %%i in ('docker compose ps -q --status running study 2^>nul') do goto run
+if defined ask goto help
+echo Study Lab is not running. Start it with: docker compose up -d
+echo Study Lab esta parado. Arrancalo con: docker compose up -d
+exit /b 1
 :run
 docker compose exec study python core/lab.py %*
 exit /b %ERRORLEVEL%
-:help
-echo The machines of Study Lab from the terminal.
-echo Usage: .\study.cmd [--help] [arguments passed to the lab]
-echo The server always runs inside Docker. Start Docker, then run a command.
-exit /b 0
 :nodocker
+if defined ask goto help
 echo Study Lab runs inside Docker. Start Docker and try again.
 echo Study Lab va dentro de Docker. Arranca Docker y vuelve a intentarlo.
 exit /b 1
+:help
+echo The machines of Study Lab from the terminal.
+echo Usage: .\study.cmd [--help] [arguments passed to the lab]
+echo The server always runs inside Docker. Start it with docker compose up -d, then run a command.
+exit /b 0
