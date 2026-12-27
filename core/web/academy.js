@@ -521,6 +521,16 @@ window.StudyAcademy = (() => {
     shell.append(front, studyHost);
     const top = document.getElementById("top-course"), tabs = el("nav", "ac-others");
     tabs.setAttribute("aria-label", t("Courses", "Cursos"));
+    const syncOthers = () => {
+      if (wide()) {
+        tabs.classList.remove("can-left", "can-right");
+        return;
+      }
+      const max = tabs.scrollWidth - tabs.clientWidth;
+      tabs.classList.toggle("can-left", max > 4 && tabs.scrollLeft > 4);
+      tabs.classList.toggle("can-right", max > 4 && tabs.scrollLeft < max - 4);
+    };
+    tabs.addEventListener("scroll", syncOthers, { passive: true });
     const every = button("ac-all", () => choose(ctx.catalog(), all[at].id, true), icon("academy"), el("span", ""));
     const create = plain("ac-create", "/portable/index.html?view=create", icon("create"), el("span", "", t("Create course", "Crear curso")));
     top.replaceChildren(tabs, every, create);
@@ -529,14 +539,15 @@ window.StudyAcademy = (() => {
       const list = [...tabs.children];
       for (const x of list) x.hidden = false;
       every.hidden = true;
-      if (!wide()) return;
-      if (tabs.scrollWidth <= tabs.clientWidth + 1) return;
+      if (!wide()) { syncOthers(); return; }
+      if (tabs.scrollWidth <= tabs.clientWidth + 1) { syncOthers(); return; }
       every.hidden = false;
       every.lastChild.textContent = t("All ", "Los ") + list.length;
       every.setAttribute("aria-label", t("All the courses: ", "Todos los cursos: ") + list.length);
       const size = list.map(x => x.offsetWidth);
       let left = tabs.clientWidth - size[at];
       list.forEach((x, i) => { if (i === at) return; if (size[i] <= left) left -= size[i]; else x.hidden = true; });
+      syncOthers();
     };
     refit = fit;
 
@@ -559,6 +570,8 @@ window.StudyAcademy = (() => {
       }));
       fit();
       if (!wide()) tabs.children[at]?.scrollIntoView?.({ block: "nearest", inline: "center" });
+      requestAnimationFrame(() => { if (tabs.isConnected) syncOthers(); });
+      document.fonts?.ready?.then(() => { if (tabs.isConnected) syncOthers(); });
     };
 
     // The label over the photo says something true of this course, or is not there.
@@ -599,7 +612,10 @@ window.StudyAcademy = (() => {
       return [words.slice(0, n).join(" "), words.slice(n).join(" ")];
     };
     const renderLead = c => {
-      const go = anchor("btn ac-go", c, { start: 1 }, started(c) ? t("Continue", "Continuar") : t("Start", "Empezar"), el("span", "", "→"));
+      const noChapters = !c.native && !c.total && !c.next && !ctx.catalog().offline;
+      const go = noChapters
+        ? plain("btn ac-go", "/portable/index.html?course=" + encodeURIComponent(c.id) + "&view=add", t("Add material", "Añadir material"), el("span", "", "→"))
+        : anchor("btn ac-go", c, { start: 1 }, started(c) ? t("Continue", "Continuar") : t("Start", "Empezar"), el("span", "", "→"));
       go.id = "go-on";
       const syllabus = anchor("ac-lead-link", c, c.native ? { view: "chapters" } : { view: "path" }, t("See the topics", "Ver temario"));
       const [first, rest] = twoTone(c.title), n = c.title.length;
@@ -699,11 +715,17 @@ window.StudyAcademy = (() => {
           ? anchor("btn ac-study-next", c, c.native ? { view: "chapters" } : (nextChapter.item ? { view: "path", item: nextChapter.item } : { view: nextChapter.view || "path" }),
               icon("play"), t("Continue with ", "Seguir con ") + "«" + nextChapter.title + "»")
           : anchor("btn ac-study-next", c, c.native ? { view: "chapters" } : { view: "path" }, icon("chapters"), t("Open course", "Abrir curso"));
+        const finishExtra = finished(c)
+          ? el("div", "row",
+              anchor("btn quiet", c, { view: "mock" }, t("Take a mock", "Hacer un simulacro")),
+              anchor("btn quiet", c, { view: "recall" }, t("Review cards", "Repasar tarjetas")))
+          : null;
         studyHost.replaceChildren(...[
           el("div", "ac-card-kicker is-ok", t("Up to date", "Al día")),
           el("p", "ac-card-done", doneLine),
           coverState.status ? el("p", "ac-card-status", coverState.status) : null,
           nextBtn,
+          finishExtra,
         ].filter(Boolean));
         return;
       }
@@ -824,13 +846,20 @@ window.StudyAcademy = (() => {
     sheet = el("dialog", "switcher", el("div", "hd", title, x));
     sheet.id = "switcher";
     sheet.setAttribute("aria-labelledby", "switcher-title");
+    let find = null;
     const paint = (list, q = "") => {
       const words = q.toLowerCase().trim();
-      grid.replaceChildren(...sorted(list).filter(c => (c.title + " " + c.id).toLowerCase().includes(words)).map(c => card(c, { small: true, current: c.id === current })), createCard(true));
+      const matched = sorted(list).filter(c => (c.title + " " + c.id).toLowerCase().includes(words));
+      const empty = !matched.length && words
+        ? el("div", "pan stack tight",
+            el("p", "plain", t(`No courses match “${q.trim()}”.`, `Ningún curso coincide con «${q.trim()}».`)),
+            el("div", "row", button("btn", () => { if (find) { find.value = ""; find.focus(); } paint(list, ""); }, t("See all courses", "Ver todos los cursos"))))
+        : null;
+      grid.replaceChildren(...[empty].filter(Boolean), ...matched.map(c => card(c, { small: true, current: c.id === current })), createCard(true));
     };
     let list = catalog.courses.map(c => glance({ ...(read("study-glance") || {})[c.id], ...c })), q = "";
     if (list.length > 6) {
-      const find = el("input", "");
+      find = el("input", "");
       find.type = "search";
       find.placeholder = t("Find a course", "Buscar un curso");
       find.setAttribute("aria-label", find.placeholder);
@@ -928,7 +957,7 @@ window.StudyAcademy = (() => {
   // Asked once per page. It only shows up when there is something to install.
   let version;
   function news(node, row) {
-    if (ctx.catalog().offline) return;
+    if (ctx.catalog().offline || ctx.catalog().updates === false) return;
     version ||= fetch("/api/update", { cache: "no-store" }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
     version.then(v => {
       if (!v.latest || node.querySelector(".foot-news") || !node.firstChild) return;

@@ -168,6 +168,28 @@ class Material(unittest.TestCase):
         fast = self.draft(plan=dict(level="advanced"))["draft"]["report"]["need"]["reading"]
         self.assertGreaterEqual(slow,fast)
 
+    def test_what_the_learner_wants_of_the_course(self):
+        self.assertIsNone(survey.clean(dict(parts=list(survey.PARTS)))["parts"])
+        self.assertEqual(survey.clean(dict(parts=["tests","summary","tests"]))["parts"],["summary","tests"])
+        self.assertEqual(survey.clean(dict(parts=["summary"],main="videos"))["main"],"")
+        self.assertEqual(survey.wanted(None),list(survey.PARTS))
+        for bad in (dict(parts="tests"),dict(parts=["all"]),dict(parts=[["tests"]]),dict(main="all"),dict(main=None),dict(main=[])):
+            self.assertRaises(ValueError,survey.clean,bad)
+
+    def test_the_preview_adds_up_to_the_report(self):
+        (self.folder/"apuntes.md").write_text(TEXT)
+        for wants in ({},dict(parts=["summary","examples"]),dict(parts=["exercises","tests"],main="exercises"),dict(parts=["summary"],main="summary")):
+            report = self.draft(plan=wants)["draft"]["report"]
+            self.assertEqual(len(report["outline"]),report["chapters"])
+            on = survey.wanted(wants)
+            reading = [x["reading"]+(x["minutes"]["examples"] if "examples" in on else 0) for x in report["outline"]]
+            if wants.get("main")=="summary":
+                reading = [max(3,int(n*survey.BRIEF+.5)) if x["has"]["summary"] else n for n,x in zip(reading,report["outline"])]
+            self.assertEqual(sum(reading),report["need"]["reading"])
+            self.assertEqual(sum(x["minutes"]["tests"] for x in report["outline"]) if "tests" in on else 0,report["need"]["review"])
+            self.assertEqual(sum((x["minutes"]["exercises"] if "exercises" in on else 0)+(x["minutes"]["tries"] if "examples" in on else 0) for x in report["outline"]),report["need"]["practice"])
+            self.assertIn(report["sample"]["id"],[x["id"] for x in report["outline"]])
+
     def test_plan_follows_the_course_but_never_leaves_it(self):
         (self.folder/"apuntes.md").write_text(TEXT)
         plan = dict(goal="exam",target="Mi examen privado",date="2099-05-01",minutes=60)

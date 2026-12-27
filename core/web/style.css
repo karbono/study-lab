@@ -180,8 +180,7 @@ main:focus { outline: none; }
 .dock [aria-current] { color: var(--text); font-weight: 800; }
 .dock [aria-current] .ic { transform: translateY(-1px) scale(1.08); }
 /* The study session goes along from page to page. */
-.flow { position: fixed; inset: auto 12px calc(12px + env(safe-area-inset-bottom)); z-index: 6; display: flex; align-items: center; gap: .55rem; max-width: 480px; margin: auto; padding: 6px; border-radius:var(--radius); background: var(--panel); color: var(--text); border: 1px solid var(--signal); box-shadow: 0 16px 44px #0008; }
-.has-dock .flow { bottom: calc(84px + env(safe-area-inset-bottom)); }
+.flow { display: flex; align-items: center; gap: .55rem; width: calc(100% - 36px); max-width: 1180px; margin: .8rem auto 0; padding: 6px 8px; border-radius: var(--radius); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-left: 3px solid var(--signal); }
 .flow button { min-height: 46px; padding: 0 .85rem; border: 0; border-radius: var(--radius); background: none; color: inherit; }
 .flow button:hover { background: var(--panel-3); }
 .flow .flow-next, .flow .flow-next:hover { background: var(--fill); color: var(--on-fill); font-weight: 720; }
@@ -195,8 +194,6 @@ main:focus { outline: none; }
 .flow:not(.on) .flow-time b { opacity: .6; }
 .flow-time small { display: block; font-size: .8rem; opacity: .8; white-space: nowrap; }
 @media (max-width: 379px) { .flow { gap: .3rem; } .flow button { padding: 0 .65rem; } .flow-time small { font-size: .75rem; } }
-.has-flow .main-col { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
-.has-flow.has-dock .main-col { padding-bottom: calc(158px + env(safe-area-inset-bottom)); }
 .has-flow .foot { padding-bottom: 1rem; }
 .flow-top { display: flex; align-items: flex-end; min-height: 200px; margin: -1.1rem -1.1rem 0; padding: 1.1rem; }
 .flow-top h2 { margin: 0; font-size: 2.6rem; font-weight: 800; line-height: 1.05; }
@@ -447,8 +444,7 @@ details.lesson[open] > :last-child { margin-bottom: 1.1rem; }
   .top .w { min-height: 68px; }
   .scrolled .top { background: color-mix(in srgb, var(--bg) 94%, transparent); box-shadow: 0 1px 0 var(--line); }
   .has-dock .main-col { padding-bottom: 0; }
-  .has-flow .main-col, .has-flow.has-dock .main-col { padding-bottom: 90px; }
-  .flow, .has-dock .flow { bottom: 20px; }
+  .flow { width: calc(100% - 72px); }
   .dock, :root[data-theme="light"] .dock { position: static; display: flex; gap: .15rem; margin: 0; padding: .2rem; border: 0; border-radius: 99px; background: var(--chip); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .dock > i { display: none; }
   .dock button { display: block; min-height: 40px; padding: 0 1.05rem; border-radius: 99px; color: var(--chip-text); font-size: .95rem; }
@@ -512,9 +508,11 @@ details.lesson[open] > :last-child { margin-bottom: 1.1rem; }
 }
 @media (min-width: 1200px) {
   .w, main { max-width: 1320px; }
+  .flow { max-width: 1320px; }
 }
 @media (min-width: 1600px) {
   .w, main { max-width: 1520px; }
+  .flow { max-width: 1520px; }
   .stage.full { min-height: 380px; }
   .stage.course { min-height: 214px; }
   .g2 { grid-template-columns: minmax(0, 1.7fr) minmax(360px, 1fr); }
@@ -533,8 +531,6 @@ details.lesson[open] > :last-child { margin-bottom: 1.1rem; }
 @property --course { syntax: "<color>"; inherits: true; initial-value: #3b6fe0; }
 body { --above: 0px; }
 @media (max-width: 899px) { .has-dock { --above: 80px; } }
-.has-flow { --above: 72px; }
-@media (max-width: 899px) { .has-flow.has-dock { --above: 150px; } }
 @media (prefers-reduced-motion: no-preference) {
   :root { transition: --course .5s; }
   .stage.full > img, .stage.course > img { animation: drift 24s ease-out both; }
@@ -1532,7 +1528,7 @@ select:not([multiple]) {
   .foot-note { margin: 0 .25rem; font-size: .75rem; line-height: 1.25; }
   .dock { display: none !important; }
   .top { left: var(--side-w); right: 0; }
-  .flow, .has-dock .flow, .job-strip { left: calc(var(--side-w) + 12px); right: 12px; }
+  .job-strip { left: calc(var(--side-w) + 12px); right: 12px; }
   .nav :is(button, a), .foot-row, .side-collapse, .choice-opt { min-height: 34px; }
   .nav-group { padding-top: .55rem; }
   :root[data-nav="icons"] .side { padding-inline: .35rem; }
@@ -1795,9 +1791,14 @@ body.academy-live main#view { max-width: none; width: 100%; padding: 0; margin: 
 .ac-others :focus-visible { outline-offset: -4px; }
 @media (hover: none) { .ac-key-hints { display: none; } }
 @media (max-width: 1099px) {
+  body.academy-live .top-course { gap: 0; }
   .ac-front { align-items: start; }
   .ac-all { display: none; }
-  .ac-create { margin-left: auto; }
+  .ac-others { padding-right: 1rem; }
+  .ac-others.can-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .ac-others.can-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
+  .ac-others.can-left.can-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+  .ac-create { flex: none; margin-left: 0; border-left: 1px solid var(--wire); padding-inline: .7rem; }
 }
 @media (max-width: 699px) { .ac-create span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (min-width: 700px) and (max-width: 1099px) {
@@ -1809,9 +1810,9 @@ body.academy-live main#view { max-width: none; width: 100%; padding: 0; margin: 
 @media (min-width: 1100px) {
   body.academy-live .top .w { flex-wrap: nowrap; min-height: 72px; padding-inline: 2.6vw; gap: 1rem; }
   body.academy-live .top-course { order: 0; flex: 1 1 0; justify-content: center; border: 0; margin-left: 1.2rem; }
-  .ac-others { overflow: hidden; }
+  .ac-others { overflow: hidden; padding-right: 0; -webkit-mask-image: none; mask-image: none; }
   .ac-other, .ac-all, .ac-create { min-height: 72px; padding-inline: .85rem; }
-  .ac-create { margin-left: auto; }
+  .ac-create { margin-left: auto; border-left: 0; }
   body.academy-live main#view { min-height: calc(100dvh - 73px); }
   .ac-photo-bg { position: absolute; inset: 0 0 0 30%; height: auto; }
   .ac-photo-bg::after { background: linear-gradient(90deg, var(--field), transparent 62%), linear-gradient(0deg, color-mix(in srgb, var(--field) 80%, transparent), transparent 60%), color-mix(in srgb, var(--course) 13%, transparent); }

@@ -208,6 +208,8 @@ trailer << /Root 1 0 R /Size 6 >>
         self.assertTrue(any(c["url"] == "https://example.org/docs" for c in course["chunks"]))
         self.assertEqual(next(c["title"] for c in course["chunks"] if c["url"] == "https://example.org/official"), "Official Docs")
         self.assertTrue(any(e["answer"] == "oc get pods -n demo" for e in course["exercises"]))
+        self.assertTrue(any(e["answer"] == "oc get pods -n demo" and e["task"] == "Find the largest files" for e in course["exercises"]))
+        self.assertFalse(any("visto en" in e["task"] for e in course["exercises"]))
         self.assertFalse(any("find the largest" in e["answer"] for e in course["exercises"]))
         self.assertFalse(any("rm -rf" in e["answer"] for e in course["exercises"]))
         self.assertIn("1 Intro Linux", course["objectives"])

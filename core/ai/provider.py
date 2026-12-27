@@ -304,13 +304,14 @@ def complete(conf,goal,data,lang,system,saved=False):
         if kind in COMMANDS:
             return _machine(conf,messages)
         payload = dict(model=conf["model"],messages=messages)
+        size = 3500 if goal=="fill" else 900  # a whole chapter needs more than an answer
         try:
-            return request(conf,dict(payload,temperature=0.2,max_tokens=900))
+            return request(conf,dict(payload,temperature=0.2,max_tokens=size))
         except Problem as e:
             if str(e)!="params":
                 raise
             _charge(conf,saved)
-            return request(conf,dict(payload,max_completion_tokens=900))
+            return request(conf,dict(payload,max_completion_tokens=size))
     except Problem:
         raise
     except OSError:

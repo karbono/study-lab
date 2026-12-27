@@ -217,6 +217,51 @@ class Cases(unittest.TestCase):
         # A title that says nothing about the material does not make all of it doubtful.
         self.assertEqual(scope.judge(scope.sources_of({**course, "origins": origins}), "Mis apuntes", loose=True)["pending"], [])
 
+    def test_compose_networks_is_not_flagged_inside_docker_docs(self):
+        origins = [
+            ("Docker", "docs/engine/containers.md", [("", DOCKER + " Containers isolate workloads and keep deployments repeatable. " * 3, None, ["d1"])]),
+            ("Docker", "docs/build/dockerfile.md", [("", DOCKER + " Multi-stage builds shrink images and improve cache reuse. " * 3, None, ["d2"])]),
+            ("Docker", "docs/compose/intro.md", [("", DOCKER + " Services share configuration in one YAML specification. " * 3, None, ["d3"])]),
+            ("Docker", "docs/compose/networks.md", [("", (
+                "Each service joins a default bridge network where DNS resolves container hostnames automatically. "
+                "Custom user-defined bridges isolate frontend and backend traffic, expose ports selectively, and support "
+                "external subnets, aliases, IPAM drivers, internal flags, and attachment rules across stacks."
+            ), None, ["d4"])]),
+            ("Docker", "docs/recetas/pan.md", [("", REC + " Deja enfriar la barra sobre una rejilla y sirve con tomate rallado y queso curado.", None, ["d5"])]),
+        ]
+        report = scope.judge(scope.sources_of({"origins": origins}), "Docker")
+        self.assertNotIn("docs/compose/networks.md", report["pending"])
+        self.assertIn("docs/recetas/pan.md", report["pending"])
+
+    def test_file_or_heading_named_in_course_title_is_not_doubted(self):
+        for loose in (False, True):
+            with self.subTest(case="filename", loose=loose):
+                report = judge((("linux.md", LINUX), ("contenedores.md", DOCKER)), "Linux y contenedores", loose=loose)
+                self.assertEqual(report["pending"], [])
+                self.assertEqual(item(report, "linux.md")["verdict"], "in")
+                self.assertEqual(item(report, "contenedores.md")["verdict"], "in")
+
+            with self.subTest(case="heading", loose=loose):
+                report = judge((("notas.md", "# Linux\n\n" + LINUX), ("contenedores.md", DOCKER)), "Linux y contenedores", loose=loose)
+                self.assertEqual(report["pending"], [])
+                self.assertEqual(item(report, "notas.md")["verdict"], "in")
+                self.assertEqual(item(report, "contenedores.md")["verdict"], "in")
+
+            with self.subTest(case="foreign_still_pending", loose=loose):
+                report = judge((("linux.md", LINUX), ("recetas.md", REC)), "Linux y contenedores", loose=loose)
+                self.assertEqual(item(report, "linux.md")["verdict"], "in")
+                self.assertEqual(item(report, "recetas.md")["verdict"], "out")
+                self.assertEqual(report["pending"], ["recetas.md"])
+
+        go_text = "Go compila binarios estáticos con go build y gestiona módulos con go.mod y goroutines."
+        go_report = judge((("go.md", go_text),), "Go y Docker")
+        self.assertEqual(item(go_report, "go.md")["verdict"], "in")
+        self.assertEqual(go_report["pending"], [])
+
+        omitted = judge((("linux.md", LINUX), ("contenedores.md", DOCKER)), "Linux y contenedores", omit=("linux.md",))
+        self.assertEqual(item(omitted, "linux.md")["verdict"], "out")
+        self.assertFalse(item(omitted, "linux.md")["included"])
+
     def test_large_folder_stays_fast(self):
         files = [(f"p{n}.md", PROM + f" serie {n} " + ("métrica " * 400)) for n in range(15)]
         files.append(("recetas.pdf", REC))

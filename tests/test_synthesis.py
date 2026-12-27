@@ -797,5 +797,35 @@ class LongCourse(unittest.TestCase):
             self.assertIn("says more",json.dumps(y.synthesize(other)[0]))
             self.assertEqual(work.call_count,3)
 
+
+class Essential(unittest.TestCase):
+    TEXT = """A volume is a folder that Docker keeps outside the container. It survives when the container is removed.
+Welcome to this chapter, where we will talk about many things today. For example, a database needs it always.
+You must never store passwords in a volume that several people share. The weather was nice that day in the office of the team.
+Docker creates the volume by default in its own folder of the disk. Named volumes are used when two containers share the same data."""
+
+    def unit(self,text,**theory):
+        return dict(title="Volumes in Docker",theory=dict(text=text,**theory),examples=[dict(code="docker volume create data",text="Create it"),dict(code="x\n"*9)])
+
+    def test_it_keeps_the_sentences_as_they_were_and_in_their_order(self):
+        found = y.essential(self.unit(self.TEXT))
+        self.assertTrue(1<=len(found["lines"])<=3)
+        flat = " ".join(self.TEXT.split())
+        places = [flat.index(x) for x in found["lines"]]
+        self.assertEqual(places,sorted(places))
+        self.assertIn("A volume is a folder that Docker keeps outside the container.",found["lines"])
+        self.assertFalse([x for x in found["lines"] if "Welcome" in x or "weather" in x or x.startswith("For example")])
+        self.assertEqual([x["code"] for x in found["codes"]],["docker volume create data"])
+
+    def test_what_is_short_or_only_spoken_has_no_summary(self):
+        self.assertEqual(y.essential(self.unit("A volume keeps the data of a container."))["lines"],[])
+        self.assertEqual(y.essential(self.unit(self.TEXT,aloud=True))["lines"],[])
+        self.assertEqual(y.essential(self.unit(""))["lines"],[])
+
+    def test_a_sentence_with_only_common_words_or_numbers_does_not_stop_it(self):
+        odd = "De la que el los en por con para sin. 1 2 3 4 5 6 7 8. A la de los que en el por.\n"
+        self.assertTrue(y.essential(self.unit(odd+self.TEXT))["lines"])
+        self.assertEqual(y.essential(self.unit(odd*3))["codes"],[dict(code="docker volume create data",text="Create it")])
+
 if __name__=="__main__":
     unittest.main()

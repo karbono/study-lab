@@ -404,7 +404,9 @@ window.StudyMachines = (ctx, hub) => {
         info(t("It has files, users, permissions, network and web. For services, disks or SELinux you need a virtual machine.", "Tiene ficheros, usuarios, permisos, red y web. Para servicios, discos o SELinux hace falta una máquina virtual.")), row(again()), status(true, "add:lab")),
       vm: vagrantForm,
       proxmox: proxmoxForm, own: ownForm }[ui.add]();
-    return el("div", "stack", el("h2", "", ui.list.length ? t("Another machine", "Otra máquina") : t("Your first machine", "Tu primera máquina")), tiles, body);
+    const panel = el("div", "stack", el("h2", "", ui.list.length ? t("Another machine", "Otra máquina") : t("Your first machine", "Tu primera máquina")), tiles, body);
+    panel.id = "machine-add";
+    return panel;
   }
   function vagrantForm() {
     const made = x => ui.list.some(m => m.name === x.name);
@@ -576,7 +578,10 @@ window.StudyMachines = (ctx, hub) => {
     const env = hub.env();
     if (!ui.list || !env) {
       ctx.view.append(info("…"));
-      Promise.all([load(), env || hub.load()]).then(() => here() && ctx.show("target"), () => here() && ctx.view.replaceChildren(info(t("Needs a connection to the server.", "Necesita conexión con el servidor."))));
+      Promise.all([load(), env || hub.load()]).then(() => here() && ctx.show("target"), () => here() && ctx.view.replaceChildren(box(
+        p(t("Needs a connection to the server.", "Necesita conexión con el servidor.")),
+        row(btn(t("Retry", "Reintentar"), () => ctx.show("target"), true),
+          btn(t("Practise on paper", "Practicar en papel"), () => ctx.show("labs"))))));
       return;
     }
     const tally = { ready: 0, variant: 0, unavailable: 0 }, all = hub.labs();
@@ -584,7 +589,14 @@ window.StudyMachines = (ctx, hub) => {
     if (all.length) ctx.view.append(el("div", "summary", ctx.ring(tally.ready, all.length), el("div", "summary-text",
       el("p", "lead", env.machine ? t("You practise on ", "Practicas en ") + named(env.machine) : t("You practise on paper", "Practicas en papel")),
       info(tally.ready + t(" of ", " de ") + many(all.length, "exercise ready here|exercises ready here", "ejercicio listo aquí|ejercicios listos aquí") + (tally.variant ? " · " + tally.variant + t(" on paper", " en papel") : "")),
-      info(env.machine ? t("The app prepares each exercise there and checks the result by itself.", "La app prepara ahí cada ejercicio y comprueba el resultado sola.") : t("Connect a machine and the app will prepare and check the exercises by itself.", "Conecta una máquina y la app preparará y comprobará los ejercicios sola.")))));
+      info(env.machine ? t("The app prepares each exercise there and checks the result by itself.", "La app prepara ahí cada ejercicio y comprueba el resultado sola.") : t("Connect a machine and the app will prepare and check the exercises by itself.", "Conecta una máquina y la app preparará y comprobará los ejercicios sola.")),
+      row(!env.machine
+        ? btn(t("Connect my first machine", "Conectar mi primera máquina"), () => {
+          ui.add = ui.add || "lab";
+          paint();
+          setTimeout(() => document.getElementById("machine-add")?.scrollIntoView?.({ block: "nearest" }), 0);
+        }, true, { id: "machine-first-cta" })
+        : btn(t("Practise on paper in this course", "Practicar en papel en este curso"), () => act("paper", "", () => hub.api({ action: "configure", config: { mode: "theory", caps: [] } })))))));
     const machines = [...ui.list.map(machineCard), ...(ui.pve?.vms || []).filter(v => !ui.list.some(m => m.vm === v.id)).map(vmCard)];
     if (machines.length) ctx.view.append(el("div", "machine-board", machines));
     ctx.view.append(...[addPanel(), equipment()].filter(Boolean));
@@ -648,11 +660,21 @@ window.StudyMachines = (ctx, hub) => {
     const env = hub.env(), state = ctx.state(), now = state.hands;
     const close = () => { delete state.hands; ctx.save(); ctx.show("mock"); };
     if (!env) {
-      hub.load().then(x => { if (x && (now || x.machine) && ctx.page() === "mock") ctx.show("mock"); }).catch(() => {});
+      hub.load().then(x => { if (x && (now || x.machine || hub.labs().some(l => l.checks.length)) && ctx.page() === "mock") ctx.show("mock"); }).catch(() => {});
       return now ? box(info(t("Waiting for the server. The clock is still running.", "Esperando al servidor. El reloj sigue en marcha.")), row(btn(t("Close the exam", "Cerrar el examen"), () => { if (confirm(t("Leave without a mark?", "¿Dejarlo sin nota?"))) close(); }))) : null;
     }
     if (!now) {
       const list = able();
+      if (!env.machine && hub.labs().some(l => l.checks.length)) {
+        const noM = box(
+          el("h3", "", t("Hands-on exam", "Examen práctico")),
+          p(t("Without a connected machine, the mock cannot prepare or check real exercises automatically. Connect a machine or do the exercises on paper.", "Sin máquina conectada, el simulacro no puede preparar ni corregir ejercicios reales automáticamente. Conecta una máquina o haz los ejercicios en papel.")),
+          row(btn(t("Connect a machine", "Conectar una máquina"), () => openAdd(), false, { id: "hands-connect" }),
+            btn(t("Do exercises on paper", "Hacer ejercicios en papel"), () => ctx.show("labs"))),
+        );
+        noM.id = "hands-on-no-machine";
+        return noM;
+      }
       if (!env.machine || list.length < 2) return null;
       const pick = minutes => {
         const out = [], pool = [...list].sort((a, b) => (+!!hub.done(a) - +!!hub.done(b)) || Math.random() - .5);

@@ -72,7 +72,7 @@
       return statusEl;
     }
 
-    async function search() {
+    async function search(overrideLang) {
       const text = (s.text || "").trim();
       if (!text || s.busy) return;
       Object.assign(s, { busy: true, error: "", told: null });
@@ -81,7 +81,7 @@
       if (goBtn) { goBtn.disabled = true; goBtn.textContent = t("Searching…", "Buscando…"); }
       for (const b of suggestBtns) b.disabled = true;
       try {
-        s.found = await api("find", { text, lang: lang() });
+        s.found = await api("find", { text, lang: typeof overrideLang === "string" ? overrideLang : lang() });
         const u = s.found.understood;
         if (u && ["apart", "nothing", "link"].includes(u.verdict)) {
           s.found = null;
@@ -164,10 +164,21 @@
       const r = s.found;
       if (!r) return null;
       add = btn("", bring, true, { id: "find-add" });
+      const parts = s.asked.split(/\s+/).filter(w => w.length > 2).slice(0, 4);
+      const otherQueries = s.queries.filter(q => q.toLowerCase() !== s.asked.toLowerCase()).slice(0, 4);
+      const emptyExits = !r.results.length ? el("div", "stack tight",
+        parts.length > 1 ? row(info(t("Try a single word:", "Prueba con una sola palabra:")), parts.map(w => Object.assign(btn(w, () => { s.text = w; if (textEl) textEl.value = w; search(); }), { className: "fchip" }))) : null,
+        otherQueries.length ? row(info(t("Other suggestions:", "Otras sugerencias:")), otherQueries.map(q => Object.assign(btn(q, () => { s.text = q; if (textEl) textEl.value = q; search(); }), { className: "fchip" }))) : null,
+        row(
+          lang() === "es" ? btn(t("Search in English", "Buscar en inglés"), () => search("en"), true) : null,
+          r.failed.length ? btn(t("Retry search", "Reintentar búsqueda"), () => search()) : null,
+        ),
+      ) : null;
       const list = el("div", "stack", el("h3", "", r.results.length ? t(`${r.results.length} results for “${s.asked}”`, `${r.results.length} resultados de «${s.asked}»`) : t(`Nothing free about “${s.asked}”`, `Nada libre sobre «${s.asked}»`)),
         r.failed.length ? el("p", "note", t("No answer from ", "No han respondido: ") + r.failed.join(", ") + ".") : null,
         r.results.length ? info(t("The licence is the one stated by whoever published it. Check the original if in doubt. NC means no commercial use and ND, no changed copies.",
           "La licencia es la que declara quien lo publicó. Si dudas, mira el original. NC es sin uso comercial y ND, sin copias modificadas.")) : info(t("Try fewer words, or the subject in English.", "Prueba con menos palabras o con el tema en inglés.")),
+        emptyExits,
         r.results.length ? el("ul", "finds", r.results.map(card)) : null, r.results.length ? row(add) : null);
       list.id = "find-results";
       list.tabIndex = -1;

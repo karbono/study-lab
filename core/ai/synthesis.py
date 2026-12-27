@@ -526,6 +526,45 @@ def _conflicts(unit,cells,decisions):
     return found
 
 
+# ---- the essential ----
+_DEFINES = re.compile(r"(?i)\b(?:es una?|son (?:los|las|una?s)|se (?:usa|utiliza|llama|define)n?|sirven? para|permiten?|consiste en|significa|is an?|are (?:the|used)|means|refers to|lets you|allows|is used|is called|stands for)\b")
+_WARNS = re.compile(r"(?i)\b(?:siempre|nunca|importante|recuerda|cuidado|debes?|hay que|por defecto|always|never|important|remember|beware|must|by default|make sure)\b")
+_LOOSE = re.compile(r"(?i)^(?:\W*)(?:est[aeo]s?|es[aeo]s?|ello|adem[aá]s|pero|sin embargo|por (?:eso|tanto|ejemplo)|as[ií]|tambi[eé]n|luego|despu[eé]s|this|these|that|those|it|they|but|however|also|then|so|for example|for instance|here|aqu[ií]|see|v[eé]ase|consulta|in this|en est[ea])\b")
+
+
+_CHAT = re.compile(r"(?i)\b(?:vamos a|voy a|hola|bienvenid[oa]s?|est[ea] (?:curso|v[ií]deo|cap[ií]tulo|art[ií]culo|lecci[oó]n)|let'?s|we(?:'ll| will)|welcome|this (?:course|video|chapter|article|lesson|section))\b")
+
+
+@lru_cache(maxsize=4096)
+def _essence(title,text,most):
+    """The sentences of a text that say the most, as they were written and in their order. Nothing is reworded."""
+    prose = re.sub(r"(?m)^\s*(?:#+ .*|\*\*[^*\n]+\*\*|\|.*)$","",split(text)[0])
+    lines = [(x,set(_terms(x))) for x in dict.fromkeys(sentences(prose))]
+    if len(lines)<4:
+        return ()  # it is already short
+    named = set(_terms(title))
+    often = Counter(w for _,words in lines for w in words)
+    rows = []
+    for n,(line,words) in enumerate(lines):
+        size = len(line.split())
+        if not 6<=size<=45 or line[-1] in ":?;," or _LOOSE.match(line) or _CHAT.search(line) or line[0].islower() and re.search(r"\s--?\w",line) or not line[0].isalnum() and line[0] not in "`¡\"«*":
+            continue
+        value = sum(often[w]>1 for w in words)/max(1,len(words))+1.2*len(words&named)/max(1,len(named))
+        value += 0.6*bool(_DEFINES.search(line))+0.4*bool(_WARNS.search(line))+0.3*bool(re.search(r"`|\*\*",line))+(0.4 if n==0 else 0.15 if n<4 else 0)
+        rows.append((value-(0.3 if size>30 else 0),n,line,words))
+    chosen = []
+    for row in sorted(rows,key=lambda r:(-r[0],r[1])):
+        if len(chosen)<min(most,max(1,len(lines)//3)) and all(len(row[3]&x[3])<0.6*min(len(row[3]),len(x[3])) for x in chosen):
+            chosen.append(row)
+    return tuple(line for _,_,line,_ in sorted(chosen,key=lambda r:r[1]))
+
+
+def essential(unit,most=5):
+    """The summary of a chapter: its main sentences and its first commands. All of it is taken from the sources."""
+    codes = [dict(code=x["code"],text=x.get("text","")) for x in unit["examples"] if x.get("code") and len(x["code"].splitlines())<=4 and len(x["code"])<=240]
+    return dict(lines=[] if unit["theory"].get("aloud") else list(_essence(unit["title"],unit["theory"]["text"],most)),codes=codes[:3])
+
+
 # ---- examples ----
 def approach(code):
     for name,pattern in _APPROACH:
@@ -748,8 +787,10 @@ def synthesize(state,lang="es"):
                               ([] if ai.get("examples") else examples),key=lambda e:e["level"])
             if ai.get("alternatives"):
                 alternatives = [dict(a,origin="ai",also=[]) for a in ai["alternatives"]]
+        if theory["text"] and theory["origin"]=="source" and chosen in spoken:
+            theory["aloud"] = True  # only what somebody said: its loose sentences do not sum it up
         if manual:
-            theory = dict(theory,text=manual,origin="manual")
+            theory = {k:v for k,v in dict(theory,text=manual,origin="manual").items() if k!="aloud"}
         title = decisions.get("titles",{}).get(ident) or (ai or {}).get("title") or g["title"]
         required = decisions.get("required",{}).get(ident,g["required"])
         for s in g["sections"]:
@@ -1102,7 +1143,7 @@ def validate_proposal(raw,units,chunks):
 
 
 def propose(state,units,raw,chunks):
-    """Store one merged proposal. Later answers replace earlier ones unit by unit."""
+    """Merge answers unit by unit, retaining the per-answer limit on stored lab lists."""
     new = validate_proposal(raw,units,chunks)
     if not new["units"] and not new["labs"]:
         raise ValueError("Empty proposal")
@@ -1113,9 +1154,13 @@ def propose(state,units,raw,chunks):
         for u in p["units"]:
             rows[u["id"]] = {**rows.get(u["id"],{}),**u}
         lab_rows.update({x["id"]:x for x in p["labs"]})
-    if len(lab_rows)>200 or len(rows)>1000:
+    if len(lab_rows)>1000 or len(rows)>1000:
         raise ValueError("Too many proposed units or labs")
-    return dict(state,proposals=[dict(format=PROPOSAL,units=list(rows.values()),labs=list(lab_rows.values()))])
+    # A long course can have more exercises than a single answer. Each block must
+    # still pass validate_proposal when reopening a draft or importing a course.
+    exercises = list(lab_rows.values())
+    return dict(state,proposals=[dict(format=PROPOSAL,units=list(rows.values()) if not n else [],labs=exercises[n:n+200])
+                                 for n in range(0,max(1,len(exercises)),200)])
 
 
 def weak_support(units,chunks):

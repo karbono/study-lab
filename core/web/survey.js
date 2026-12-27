@@ -23,7 +23,24 @@
     return { need, have, left, sessions, finish, move, fits, over: left != null && left < 0, limit: !!plan.hours && have === plan.hours * 60,
       minutes: sessions ? Math.ceil(need / .85 / sessions / 5) * 5 : null, days: left > 0 ? [1, 2, 3, 4, 5, 6, 7].find(d => Math.round(left * d / 7) * plan.minutes * .85 >= need) ?? null : null };
   }
-  const DEFAULTS = { goal: "learn", target: "", date: null, hours: null, minutes: null, days: 5, level: "new", videos: null, search: "no", ai: "no", uses: [] };
+  // What a course may have besides its explanation. null is everything. The same list as survey.py.
+  const PARTS = ["summary", "examples", "videos", "exercises", "tests"];
+  const FORMATS = { full: { parts: null, main: "" }, theory: { parts: ["summary", "examples"], main: "" }, practice: { parts: ["examples", "exercises", "tests"], main: "exercises" }, notes: { parts: ["summary"], main: "summary" } };
+  const wanted = plan => plan?.parts || PARTS;
+  const formatOf = plan => Object.keys(FORMATS).find(k => (plan?.main || "") === FORMATS[k].main && JSON.stringify(plan?.parts || null) === JSON.stringify(FORMATS[k].parts)) || "own";
+  // Minutes of the chapters with only what the learner wants, as survey.effort does when the course exists.
+  function needs(rows, plan) {
+    const on = new Set(wanted(plan)), sum = { reading: 0, videos: 0, practice: 0, review: 0 };
+    const each = rows.map(x => {
+      let reading = x.reading + (on.has("examples") ? x.minutes.examples : 0);
+      if (plan?.main === "summary" && x.has?.summary) reading = Math.max(3, Math.floor(reading * .25 + .5));
+      const one = { reading, videos: on.has("videos") ? x.minutes.videos : 0, practice: (on.has("exercises") ? x.minutes.exercises : 0) + (on.has("examples") ? x.minutes.tries : 0), review: on.has("tests") ? x.minutes.tests : 0 };
+      for (const k in sum) sum[k] += one[k];
+      return one.reading + one.videos + one.practice + one.review;
+    });
+    return { ...sum, each, total: sum.reading + sum.videos + sum.practice + sum.review };
+  }
+  const DEFAULTS = { goal: "learn", target: "", date: null, hours: null, minutes: null, days: 5, level: "new", videos: null, search: "no", ai: "no", uses: [], parts: null, main: "" };
 
   root.StudySurvey = ({ el, btn, row, info, box, head, icon, t, lang, catalog }) => {
     const nice = date => new Date(date + "T12:00").toLocaleDateString(lang(), { day: "numeric", month: "long", year: "numeric" });
@@ -120,7 +137,7 @@
       examples: n => [t("Add examples", "Añadir ejemplos"), t(`${chapters(n)} without any.`, `${chapters(n)} sin ninguno.`)],
       exercises: n => [t("Write exercises", "Redactar ejercicios"), t(`${chapters(n)} without practice.`, `${chapters(n)} sin práctica.`)],
       cards: n => [t("Better flashcards", "Mejores fichas"), t(`${chapters(n)} only have generic cards taken from the text.`, `${chapters(n)} solo tienen fichas genéricas sacadas del texto.`)],
-      diagrams: () => [t("Draw diagrams", "Dibujar esquemas"), t("Not available yet.", "Todavía no está disponible.")],
+      diagrams: () => [t("Draw diagrams", "Dibujar esquemas"), t("Not built in yet. Ask a free AI for a text or Mermaid diagram and paste it in Notebook or while editing the chapter in review.", "Todavía no está integrado. Puedes pedir un esquema en texto o Mermaid a una IA gratuita y pegarlo en el Cuaderno o al editar el capítulo en la revisión.")],
       search: n => [t("Look for what is missing", "Buscar lo que falta"), t(`${chapters(n)} without explanation. You can also look for free material without AI, under Add material.`, `${chapters(n)} sin explicación. También puedes buscar material libre sin IA, en Añadir material.`)],
     };
     const MISSING = {
@@ -146,11 +163,60 @@
       error: () => [t("Could not be read", "No se han podido leer"), t("They may be damaged or protected.", "Pueden estar dañados o protegidos.")],
       unwanted: () => [t("Videos left out", "Vídeos descartados"), t("You asked not to use them.", "Has pedido no usarlos.")],
     };
+    const GUIDE = {
+      scanned: () => [
+        t("Run OCR with a free tool on your computer: OCRmyPDF (ocrmypdf -l spa+eng file.pdf file-ocr.pdf), NAPS2 or PDF24.", "Pasa reconocimiento de texto (OCR) gratis en tu ordenador: OCRmyPDF (ocrmypdf -l spa+eng archivo.pdf archivo-ocr.pdf), NAPS2 o PDF24."),
+        t("If you prefer no install, upload the PDF to Google Drive, open it with Google Docs and download it as .txt (avoid external sites for private material).", "Si prefieres no instalar nada, súbelo a Google Drive, ábrelo con Documentos de Google y descárgalo como .txt (evita webs externas para material privado)."),
+        t("Use the button next to the file below to reload only that version.", "Usa el botón junto al archivo de abajo para volver a cargar solo esa versión."),
+      ],
+      partly: () => [
+        t("Run OCR only on the missing pages with OCRmyPDF (ocrmypdf --skip-text -l spa+eng file.pdf file-ocr.pdf), NAPS2 or PDF24.", "Aplica OCR solo a las páginas sin texto con OCRmyPDF (ocrmypdf --skip-text -l spa+eng archivo.pdf archivo-ocr.pdf), NAPS2 o PDF24."),
+        t("Reload the processed PDF next to its name below.", "Vuelve a cargar el PDF procesado junto a su nombre aquí abajo."),
+      ],
+      image: () => [
+        t("Extract the text with a free tool: Windows PowerToys (Text Extractor) or Photos, Live Text on macOS/phone, or Google Lens.", "Extrae el texto con una herramienta gratuita: PowerToys (Extractor de texto) o Fotos en Windows, Texto en vivo en macOS/móvil, o Google Lens."),
+        t("On Linux you can run: tesseract image.png output -l spa+eng (or use gImageReader).", "En Linux puedes usar: tesseract imagen.png salida -l spa+eng (o gImageReader)."),
+        t("Save the text as .txt or .md and reload it next to the image below.", "Guarda el texto como .txt o .md y vuelve a cargarlo junto a la imagen aquí abajo."),
+      ],
+      transcript: () => [
+        t("Download the .vtt or .srt subtitles if the course platform offers them.", "Descarga los subtítulos .vtt o .srt si la plataforma del curso los ofrece."),
+        t("Or transcribe locally for free with Buzz, Subtitle Edit or Whisper (whisper video.mp4 --model base --output_format vtt).", "O transcribe gratis en tu ordenador con Buzz, Subtitle Edit o Whisper (whisper video.mp4 --model base --output_format vtt)."),
+        ...(catalog().transcribe ? [t("This server also supports transcription: tick “Transcribe audio/video” when adding material.", "Este servidor también transcribe: marca «Transcribir audio/vídeo» al añadir material.")] : []),
+        t("Reload the .vtt or .srt file next to the recording below.", "Vuelve a cargar el archivo .vtt o .srt junto a la grabación aquí abajo."),
+      ],
+      convert: () => [
+        t("For Word, PowerPoint or ODT files, open them in LibreOffice and export as PDF.", "Para Word, PowerPoint u ODT, ábrelos en LibreOffice y expórtalos como PDF."),
+        t("For MOBI, AZW3 or DJVU ebooks, convert them to EPUB with Calibre.", "Para libros MOBI, AZW3 o DJVU, conviértelos a EPUB con Calibre."),
+        t("For ZIP, RAR or 7z archives, unpack them with 7-Zip or your file manager and upload the documents inside.", "Para archivos ZIP, RAR o 7z, descomprímelos con 7-Zip o tu gestor de archivos y sube los documentos de dentro."),
+      ],
+      language: () => [
+        t("You can study it in its original language by switching the course language below.", "Puedes estudiarlo en su idioma original cambiando el idioma del curso aquí abajo."),
+        t("Or translate it for free with LibreTranslate, Argos Translate, Calibre (Ebook Translator), DeepL free tier or a free AI.", "O tradúcelo gratis con LibreTranslate, Argos Translate, Calibre (Ebook Translator), DeepL gratis o una IA gratuita."),
+        t("Save the translated text as .md, .txt, .pdf or .epub and upload it below.", "Guarda el texto traducido como .md, .txt, .pdf o .epub y súbelo aquí abajo."),
+      ],
+      error: () => [
+        t("If the PDF asks for a password, remove it with qpdf (qpdf --decrypt in.pdf out.pdf) or print to PDF from your browser or LibreOffice.", "Si el PDF pide contraseña, quítala con qpdf (qpdf --decrypt entrada.pdf salida.pdf) o usa «Imprimir a PDF» desde el navegador o LibreOffice."),
+        t("Save the repaired copy and reload only that file below.", "Guarda la copia reparada y vuelve a cargar solo ese archivo aquí abajo."),
+      ],
+      large: () => [
+        t("Split large PDFs into smaller parts with PDFsam Basic or qpdf (qpdf in.pdf --pages . 1-80 -- part1.pdf).", "Divide los PDF grandes en partes más pequeñas con PDFsam Basic o qpdf (qpdf entrada.pdf --pages . 1-80 -- parte1.pdf)."),
+        t("Or place large books in an inbox/ folder on the server (it accepts up to 400 MB per book).", "O deja los libros grandes en una carpeta de inbox/ en el servidor (admite hasta 400 MB por libro)."),
+      ],
+      sensitive: () => [
+        t("Replace any real password, key or token with a placeholder like YOUR_KEY.", "Sustituye cualquier contraseña, clave o token real por un marcador como TU_CLAVE."),
+        t("Save the cleaned copy and reload only that file below.", "Guarda la copia limpia y vuelve a cargar solo ese archivo aquí abajo."),
+      ],
+      empty: () => [
+        t("If it is a scanned PDF, run OCR first (OCRmyPDF, NAPS2 or PDF24).", "Si es un PDF escaneado, pásale primero OCR (OCRmyPDF, NAPS2 o PDF24)."),
+        t("If it is a blank file, add content or discard it and reload the complete version below.", "Si es un archivo en blanco, añade contenido o descártalo y carga la versión completa aquí abajo."),
+      ],
+    };
+    const FIXABLE = new Set(Object.keys(GUIDE));
     const item = (mark, cls, [title, note], extra) => el("li", "finding " + cls, el("span", "finding-ic", icon(mark)), el("div", "", el("strong", "", title), note ? info(note) : null, extra));
 
     function timing(report, plan, edit) {
-      const n = report.need, total = n.reading + n.practice + n.review, p = pace(plan, total, today());
-      const out = [el("p", "", approx(total, true) + ": " + time(n.reading) + t(" of theory, ", " de teoría, ") + time(n.practice) + t(" of practice and ", " de práctica y ") + time(n.review) + t(" of review.", " de repaso."))];
+      const n = needs(report.outline, plan), total = n.total, must = report.outline.filter(x => x.required), p = pace(plan, total, today());
+      const out = [el("p", "", approx(total, true) + ": " + new Intl.ListFormat(lang(), { type: "conjunction" }).format([[n.reading, t("of theory", "de teoría")], [n.videos, t("of video", "de vídeo")], [n.practice, t("of practice", "de práctica")], [n.review, t("of review", "de repaso")]].filter(x => x[0]).map(x => time(x[0]) + " " + x[1])) + ".")];
       const verdict = p.over ? ["bad", t("That date has already passed.", "Esa fecha ya ha pasado.")]
         : !plan.minutes && p.fits === "open" ? p.minutes == null ? ["ok", t("No rush: ", "Sin prisa: ") + approx(total) + t(" in total, whenever you can.", " en total, cuando puedas.")]
           : p.minutes > 240 ? ["bad", t("It would take more than 4 h every day.", "Harían falta más de 4 h todos los días.")] : [p.minutes > 90 ? "warn" : "ok", t("To arrive in time: ", "Para llegar a tiempo: ") + approx(p.minutes) + t(" a day.", " al día.")]
@@ -167,15 +233,119 @@
         if (!p.limit && p.days && p.days > plan.days) fix.push(btn(t(`Study ${p.days} days a week`, `Estudiar ${p.days} días a la semana`), () => edit({ days: p.days })));
         if (plan.date && !p.limit && p.move && p.move > plan.date) fix.push(btn(t("Move the date to ", "Mover la fecha al ") + nice(p.move), () => edit({ date: p.move })));
         if (p.limit) fix.push(btn(t("Remove the hour limit", "Quitar el límite de horas"), () => edit({ hours: null })));
-        const e = report.essential, short = e && e.reading + e.practice + e.review;
+        const short = must.length && must.length < report.outline.length ? needs(must, plan).total : 0;
         if (short && short <= p.have) out.push(info(t("The required chapters alone do fit: ", "Solo los capítulos obligatorios sí caben: ") + time(short) + "."));
         if (fix.length) out.push(el("div", "", info(t("What you can change:", "Qué puedes cambiar:")), row(fix)));
+      } else if (p.over) {
+        const fix = [btn(t("Remove the date", "Quitar la fecha"), () => edit({ date: null }))];
+        if (plan.minutes && p.move) fix.push(btn(t("Move the date to ", "Mover la fecha al ") + nice(p.move), () => edit({ date: p.move })));
+        out.push(el("div", "", info(t("What you can change:", "Qué puedes cambiar:")), row(fix)));
+      } else if (!plan.minutes && p.minutes != null && p.minutes > 240) {
+        out.push(el("div", "", info(t("What you can change:", "Qué puedes cambiar:")), row(
+          btn(t("Remove the date", "Quitar la fecha"), () => edit({ date: null })),
+          btn(t("Study 60 min a day", "Estudiar 60 min al día"), () => edit({ minutes: 60 })),
+        )));
+      } else if (!plan.minutes && !plan.date) {
+        out.push(row(btn(t("Try 30 min a day", "Probar 30 min al día"), () => edit({ minutes: 30 }))));
       }
       out.push(info(t("It is an estimate from the length of the texts, the labs and your level.", "Es una estimación según el largo de los textos, los laboratorios y tu nivel.")));
       return box(head(plan.date || plan.hours ? t("Is there enough time?", "¿Da tiempo?") : t("How long will it take?", "¿Cuánto se tarda?")), out);
     }
 
-    function report(draft, { edit, next, back, again, busy }) {
+    // ---- how the course will be ----
+    const PART = {
+      summary: { icon: "notebook", name: () => t("Summaries", "Resúmenes"), none: () => t("Your texts are already short", "Tus textos ya son breves") },
+      examples: { icon: "examples", name: () => t("Examples", "Ejemplos"), none: () => t("Your material has none", "Tu material no trae") },
+      videos: { icon: "play", name: () => t("Videos", "Vídeos"), none: () => t("Your material has none", "Tu material no trae") },
+      exercises: { icon: "practice", name: () => t("Exercises", "Ejercicios"), none: () => t("Your material has none", "Tu material no trae") },
+      tests: { icon: "recall", name: () => t("Questions", "Preguntas"), none: () => t("Your material has none", "Tu material no trae") },
+    };
+    const FORMAT = {
+      full: () => [t("Complete", "Completo"), t("Everything your material has", "Todo lo que trae tu material")],
+      theory: () => [t("Only theory", "Solo teoría"), t("Explanations, summaries and examples", "Explicaciones, resúmenes y ejemplos")],
+      practice: () => [t("Hands on", "Práctico"), t("Exercises and questions first", "Primero ejercicios y preguntas")],
+      notes: () => [t("Summaries and notes", "Resúmenes y apuntes"), t("The essential, with the whole text behind", "Lo esencial, con el texto completo detrás")],
+    };
+    // The same choice before the course and later in Settings. have: how many of each there are. changed gets { parts, main }.
+    function formatChoice(plan, have, changed) {
+      let main;
+      const some = k => !have || have[k] > 0;
+      const set = patch => { Object.assign(plan, patch); if (!wanted(plan).includes(plan.main)) plan.main = ""; paint(); changed({ parts: plan.parts, main: plan.main }); };
+      const presets = choice("format", t("How do you want it?", "¿Cómo lo quieres?"), Object.keys(FORMATS).map(k => [k, ...FORMAT[k]()]), formatOf(plan), k => set({ ...FORMATS[k] }));
+      const parts = el("div", "part-list");
+      const mark = () => { for (const b of presets.querySelectorAll(".pick")) { const on = b.dataset.value === formatOf(plan); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } };
+      for (const k of PARTS) {
+        const box = el("input", ""), n = have?.[k];
+        Object.assign(box, { type: "checkbox", id: "part-" + k, disabled: !some(k) });
+        box.onchange = () => { const on = new Set(wanted(plan)); on[box.checked ? "add" : "delete"](k); const list = PARTS.filter(x => on.has(x)); set({ parts: list.length === PARTS.length ? null : list }); };
+        const l = el("label", "part" + (some(k) ? "" : " none"), box, icon(PART[k].icon), el("span", "", el("strong", "", PART[k].name()), el("small", "muted", some(k) ? n ? n.toLocaleString(lang()) : "" : PART[k].none())));
+        parts.append(l);
+      }
+      const paint = () => {
+        mark();
+        for (const k of PARTS) parts.querySelector("#part-" + k).checked = some(k) && wanted(plan).includes(k);
+        const list = PARTS.filter(k => k !== "tests" && some(k) && wanted(plan).includes(k));  // questions are asked at the end
+        const next = choice("main", t("What should come first in each chapter?", "¿Qué va primero en cada capítulo?"), [["", t("The explanation", "La explicación")], ...list.map(k => [k, PART[k].name()])], plan.main, v => set({ main: v }));
+        next.hidden = !list.length;
+        // Only when its answers change: the button in use stays where it is.
+        const said = list.join();
+        if (!main) { main = next; main.dataset.said = said; }
+        else if (main.dataset.said !== said) { next.dataset.said = said; main.replaceWith(next); main = next; }
+        else for (const b of main.querySelectorAll(".pick")) { const on = b.dataset.value === plan.main; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+      };
+      paint();
+      return el("div", "stack format-choice", presets, el("fieldset", "question", el("legend", "", t("What it includes", "Qué incluye")), parts), main);
+    }
+    function sampleOf(x, plan) {
+      const on = new Set(wanted(plan)), code = c => el("pre", "", el("code", "", c)), out = [];
+      const piece = (title, ...rest) => el("div", "sample-piece", el("h3", "", title), rest);
+      if (on.has("summary") && x.summary.lines.length) out.push(["summary", piece(t("The essential", "Lo esencial"), el("ul", "", x.summary.lines.map(l => el("li", "", l.replace(/\*\*|`/g, "")))))]);
+      if (x.text) out.push(["", piece(t("Explanation", "Explicación"), el("p", "sample-text", x.text.replace(/```[\s\S]*?(```|$)|\*\*|`/g, " ").replace(/\s+/g, " ").trim().slice(0, 420).replace(/\s\S*$/, "") + "…"))]);
+      if (on.has("examples") && x.example) out.push(["examples", piece(t("An example", "Un ejemplo"), x.example.text ? info(x.example.text) : null, x.example.code ? code(x.example.code) : null)]);
+      if (on.has("videos") && x.video) out.push(["videos", piece(t("A video", "Un vídeo"), el("p", "", x.video))]);
+      if (on.has("exercises") && x.exercise) out.push(["exercises", piece(t("An exercise", "Un ejercicio"), el("p", "", el("strong", "", x.exercise.title)), x.exercise.text ? info(x.exercise.text) : null)]);
+      if (on.has("tests") && x.question) out.push(["tests", piece(t("A question", "Una pregunta"), el("p", "", x.question.question), el("details", "", el("summary", "", t("See the answer", "Ver la respuesta")), el("p", "", x.question.answer)))]);
+      return out.sort((a, b) => (b[0] === plan.main) - (a[0] === plan.main)).map(a => a[1]);
+    }
+    // The course before it exists: how long it is, what it has and how a chapter looks. Choosing changes it at once, without asking the server.
+    function preview(r, plan, keep, after, add, complete) {
+      const have = Object.fromEntries(PARTS.map(k => [k, r.outline.reduce((n, x) => n + x.has[k], 0)]));
+      const lacks = ["videos", "exercises"].filter(k => !have[k]);
+      const big = el("div", "course-long"), index = el("ol", "course-index"), example = el("div", "sample"), long = r.outline.length > 12;
+      big.id = "course-long"; index.id = "course-index";
+      const fold = long ? btn(t(`See all ${r.outline.length} chapters`, `Ver los ${r.outline.length} capítulos`), () => {
+        const open = index.classList.toggle("open");
+        fold.textContent = open ? t("See fewer", "Ver menos") : t(`See all ${r.outline.length} chapters`, `Ver los ${r.outline.length} capítulos`);
+        fold.setAttribute("aria-expanded", String(open));
+      }) : null;
+      const cells = r.outline.map(x => {
+        const min = el("span", "ci-time"), has = el("span", "ci-has");
+        index.append(el("li", "", el("span", "ci-title", x.title), has, min));
+        return { x, min, has };
+      });
+      const paint = () => {
+        const n = needs(r.outline, plan), p = pace(plan, n.total, today()), on = wanted(plan);
+        const fact = (value, label) => el("div", "long-fact", el("strong", "", value), el("span", "", label));
+        big.replaceChildren(...[fact(String(r.chapters), r.chapters === 1 ? t("chapter", "capítulo") : t("chapters", "capítulos")), fact(time(n.total), t("in total", "en total")),
+          p.finish ? fact(nice(p.finish), t("the end, at your pace", "el final, a tu ritmo")) : null].filter(Boolean));
+        cells.forEach(({ x, min, has }, i) => {
+          min.textContent = time(n.each[i]);
+          has.replaceChildren(...PARTS.filter(k => on.includes(k) && x.has[k]).map(k => { const s = el("span", "", icon(PART[k].icon)); s.title = PART[k].name(); s.setAttribute("role", "img"); s.setAttribute("aria-label", PART[k].name()); return s; }));
+        });
+        if (r.sample) example.replaceChildren(...sampleOf(r.sample, plan));
+        after();
+      };
+      paint();
+      const card = box(head(t("How your course will be", "Así será tu curso")), big, formatChoice(plan, have, patch => { paint(); keep(patch); }),
+        complete ? row(btn(t("Complete the course", "Completar el curso"), complete, false, { id: "preview-fill" }), info(t("Create exercises without AI or use AI to add questions, examples and explanations too.", "Crea ejercicios sin IA o usa una IA para añadir también preguntas, ejemplos y explicaciones."))) : null,
+        add && lacks.length ? row(info(t("Would you like it to have ", "¿Quieres que tenga ") + new Intl.ListFormat(lang(), { type: "disjunction" }).format(lacks.map(k => PART[k].name().toLocaleLowerCase(lang()))) + t("? Add material that has them.", "? Añade material que los traiga.")), btn(t("Add material", "Añadir material"), add, false, { id: "preview-more" })) : null,
+        info(t("Nothing is lost: you can change it later in Settings.", "No se pierde nada: puedes cambiarlo después en Ajustes.")));
+      card.id = "course-preview";
+      return [card, box(head(t("Chapters", "Capítulos")), index, fold),
+        r.sample ? el("details", "card sample-card", el("summary", "", t("See a sample chapter: ", "Ver un capítulo de muestra: ") + r.sample.title), example) : null].filter(Boolean);
+    }
+
+    function report(draft, { edit, keep, next, back, add, again, reload, busy }) {
       const r = draft.report, plan = { ...DEFAULTS, ...draft.plan }, files = draft.inventory, get = k => r.alone.find(x => x.id === k);
       const whole = get("theory").n === r.chapters, full = whole && get("examples").n === r.chapters && get("practice").n === r.chapters;
       const lead = full ? t("Your sources are enough. No AI needed.", "Tus fuentes bastan. No hace falta IA.")
@@ -183,29 +353,90 @@
         : t("There is enough to start without AI, but some parts lack an explanation.", "Se puede empezar sin IA, pero hay partes sin explicación.");
       const root = el("div", "stack");
       root.id = "report";
-      root.append(el("div", "summary", el("div", "summary-icon", icon(whole ? "check" : "coverage")), el("div", "summary-text", el("p", "lead", lead),
+      const reloadControl = (fileName, labelText) => {
+        if (!reload) return null;
+        const status = info("");
+        status.setAttribute("role", "status");
+        const picker = el("input", "");
+        picker.type = "file";
+        picker.accept = ".pdf,.epub,.md,.txt,.rst,.html,.htm,.vtt,.srt,.url";
+        picker.hidden = true;
+        const trigger = btn(labelText || t("Reload this file", "Volver a cargar este archivo"), () => picker.click(), false, { disabled: busy });
+        picker.onchange = async () => {
+          const picked = picker.files?.[0];
+          if (!picked) return;
+          trigger.disabled = true;
+          status.textContent = t("Loading…", "Cargando…");
+          try {
+            await reload(fileName, picked);
+          } catch (err) {
+            trigger.disabled = false;
+            status.textContent = err?.message || t("Could not reload that file.", "No se ha podido volver a cargar ese archivo.");
+          } finally {
+            picker.value = "";
+          }
+        };
+        return el("span", "reload-ctl", picker, trigger, status);
+      };
+      const guideBox = reasonKey => {
+        const steps = GUIDE[reasonKey]?.();
+        if (!steps?.length) return null;
+        return el("details", "guide-steps", el("summary", "", t("How to fix it step by step", "Cómo solucionarlo paso a paso")), el("ol", "guide-list", steps.map(s => el("li", "", s))));
+      };
+      let when = null;
+      const retime = () => { const now = timing(r, plan, edit); when?.replaceWith(now); when = now; };
+      root.append(...preview(r, plan, patch => keep(patch), retime, add, draft.review && next ? () => next("fill") : null), when);
+      const fixableCount = files.problems.filter(x => FIXABLE.has(x.reason)).length;
+      const hasLangGap = r.missing.some(x => x.id === "language");
+      const moreLabel = fixableCount
+        ? t(`Your material in detail · ${fixableCount} ${fixableCount === 1 ? "file needs" : "files need"} attention`, `Tu material en detalle · ${fixableCount} ${fixableCount === 1 ? "archivo necesita" : "archivos necesitan"} atención`)
+        : t("Your material in detail", "Tu material en detalle");
+      const more = el("details", "card report-more", el("summary", "", moreLabel));
+      more.dataset.keep = "report-more";
+      if (fixableCount > 0 || hasLangGap) more.open = true;
+      more.append(el("div", "summary", el("div", "summary-icon", icon(whole ? "check" : "coverage")), el("div", "summary-text", el("p", "lead", lead),
         info(chapters(r.chapters) + " · " + count(r.sources, t("source", "fuente"), t("sources", "fuentes")) + " · " + count(files.files, t("file", "archivo"), t("files", "archivos"))),
         info(t("AI used so far: none. Cost: 0 €.", "IA usada hasta ahora: ninguna. Coste: 0 €.")))));
-      root.append(box(head(t("With your sources alone", "Solo con tus fuentes")), el("div", "gauges", r.alone.map(x => {
+      more.append(box(head(t("With your sources alone", "Solo con tus fuentes")), el("div", "gauges", r.alone.map(x => {
         const line = el("span", "progress", el("span"));
         line.firstChild.style.width = 100 * x.n / Math.max(1, x.total) + "%";
         return el("div", "gauge", el("span", "", ALONE[x.id]()), el("strong", "", x.n + "/" + x.total), line);
       })), r.conflicts ? info(t("Your sources disagree on ", "Tus fuentes se contradicen en ") + count(r.conflicts, t("point. You will decide in the review.", "punto. Lo decides en la revisión."), t("points. You will decide in the review.", "puntos. Lo decides en la revisión."))) : null,
         r.extra ? info(t("Your books also cover ", "Tus libros tratan además ") + count(r.extra, t("topic", "tema"), t("topics", "temas")) + t(" outside this syllabus. They stay hidden, and you can add them in the review.", " que no están en este temario. Quedan ocultos y puedes añadirlos en la revisión.")) : null));
       const engine = catalog().ai, offer = plan.ai !== "no" && (engine === "local" || engine === "api" && plan.ai === "paid");
-      root.append(box(head(t("What AI would improve", "Qué mejoraría con IA")), r.ai.length ? el("ul", "findings", r.ai.map(x => item("spark", plan.uses.includes(x.id) ? "wanted" : "", AI[x.id](x.n)))) : info(t("Nothing important.", "Nada importante.")),
+      more.append(box(head(t("What AI would improve", "Qué mejoraría con IA")), r.ai.length ? el("ul", "findings", r.ai.map(x => item("spark", plan.uses.includes(x.id) ? "wanted" : "", AI[x.id](x.n)))) : info(t("Nothing important.", "Nada importante.")),
         info(plan.ai === "no" ? t("You chose not to use it. You can change that at any time.", "Has elegido no usarla. Puedes cambiarlo cuando quieras.")
-          : t("In the review you can download a brief for any AI and load its answer. You approve every text.", "En la revisión puedes descargar un encargo para cualquier IA y cargar su respuesta. Tú apruebas cada texto.")),
+          : t("You can complete the course in review. You approve every text.", "Puedes completar el curso en la revisión. Tú apruebas cada texto.")),
         offer && again ? row(btn(engine === "local" ? t("Write flashcards with the local AI", "Redactar fichas con la IA local") : t("Write flashcards with the configured AI", "Redactar fichas con la IA configurada"), again, false, { id: "report-ai", disabled: busy })) : null));
       const why = Object.entries(files.reasons).filter(([k]) => REASON[k]);
       const missing = [...why.map(([k, n]) => {
         const names = files.problems.filter(x => x.reason === k).map(x => x.file), [title, note] = REASON[k]();
-        return item("incident", ["unwanted", "repeated", "masked", "advert"].includes(k) ? "quiet" : "warn", [title + " · " + n, note], el("details", "names", el("summary", "", t("See files", "Ver archivos")), el("ul", "", names.map(x => el("li", "", x)))));
-      }), ...r.missing.map(x => item("weak", x.id === "theory" ? "warn" : "quiet", MISSING[x.id](x)))];
-      root.append(box(head(t("What is missing", "Qué falta")), missing.length ? el("ul", "findings", missing) : info(t("Nothing found. Everything was read.", "Nada. Se ha leído todo."))));
-      root.append(timing(r, plan, edit));
-      root.append(el("div", "publish-bar row", btn(t("Continue", "Seguir"), next, true, { id: "report-continue", disabled: busy }),
-        back ? btn(t("Change answers", "Cambiar respuestas"), back, false, { id: "report-back", disabled: busy }) : null));
+        const fixable = FIXABLE.has(k);
+        const listNode = el("details", "names", el("summary", "", t("See files", "Ver archivos") + (names.length > 5 ? " · " + names.length : "")),
+          el("ul", fixable ? "problem-files" : "", names.map(fname => fixable && reload
+            ? el("li", "problem-file-row", el("span", "problem-file-name", fname), reloadControl(fname))
+            : el("li", "", fname))));
+        if (fixable && names.length <= 5) listNode.open = true;
+        return item("incident", ["unwanted", "repeated", "masked", "advert"].includes(k) ? "quiet" : "warn", [title + " · " + n, note],
+          el("div", "stack tight", fixable ? guideBox(k) : null, listNode));
+      }), ...r.missing.map(x => {
+        let extra = null;
+        if (x.id === "language") {
+          const switchLang = back && (r.language === "es" || r.language === "en")
+            ? btn(t("Switch course language", "Cambiar el idioma del curso"), () => back("answers", r.language), false, { disabled: busy })
+            : null;
+          extra = el("div", "stack tight", guideBox("language"), row(reloadControl("", t("Add a translated copy", "Añadir una copia traducida")), switchLang));
+        } else if (["official", "undated"].includes(x.id)) {
+          extra = row(btn(t("Open sources in review", "Ir a fuentes en la revisión"), () => next("sources"), false, { disabled: busy }));
+        } else if (["theory", "single"].includes(x.id) && add) {
+          extra = row(btn(t("Add more material", "Añadir más material"), add, false, { disabled: busy }));
+        }
+        return item("weak", x.id === "theory" ? "warn" : "quiet", MISSING[x.id](x), extra);
+      })];
+      more.append(box(head(t("What is missing", "Qué falta")), missing.length ? el("ul", "findings", missing) : info(t("Nothing found. Everything was read.", "Nada. Se ha leído todo."))));
+      root.append(more);
+      root.append(el("div", "publish-bar row", btn(t("Continue", "Seguir"), () => next(), true, { id: "report-continue", disabled: busy }),
+        back ? btn(t("Change answers", "Cambiar respuestas"), () => back(), false, { id: "report-back", disabled: busy }) : null));
       return root;
     }
     // One line for Today and the academy: on time or not.
@@ -216,9 +447,10 @@
       return p.fits === "no" ? ["warn", t(`Behind schedule: ${time(need)} left, ${time(p.have)} available`, `Vas con retraso: quedan ${time(need)} y dispones de ${time(p.have)}`)]
         : p.fits === "tight" ? ["warn", t("Just in time", "Vas muy justo")] : ["ok", t("On time", "Vas a tiempo")];
     }
-    return { planQuestions, sourceQuestions, report, status, nice };
+    return { planQuestions, sourceQuestions, formatChoice, report, status, nice };
   };
+  Object.assign(root.StudySurvey, { PARTS, FORMATS, wanted, formatOf, needs });
   root.StudySurvey.pace = pace;
   root.StudySurvey.DEFAULTS = DEFAULTS;
-  if (typeof module !== "undefined") module.exports = { pace, DEFAULTS };
+  if (typeof module !== "undefined") module.exports = { pace, DEFAULTS, PARTS, FORMATS, wanted, formatOf, needs };
 })(typeof window === "undefined" ? globalThis : window);

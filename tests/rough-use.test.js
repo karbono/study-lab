@@ -152,7 +152,7 @@ test("file inputs reset after import and AI proposal hides raw SyntaxError", () 
   const app = fs.readFileSync(path.join(ROOT, "core/web/portable/app.js"), "utf8");
   const mod = fs.readFileSync(path.join(ROOT, "core/web/portable/modules.js"), "utf8");
   assert.match(app, /Archivo de copia no válido\."?\);\s*\}\s*finally\s*\{\s*file\.value\s*=\s*"";\s*\}/);
-  assert.match(mod, /e instanceof SyntaxError \? Error\(t\("Invalid JSON file\.", "Archivo JSON no válido\."\)\) : e/);
+  assert.match(mod, /e instanceof SyntaxError \? Error\(t\("Invalid file\.", "Archivo no válido\."\)\) : e/);
   assert.match(mod, /finally\s*\{\s*file\.value\s*=\s*"";\s*\}/);
 });
 

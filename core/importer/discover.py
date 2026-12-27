@@ -2,6 +2,7 @@
 
 Searching sends the typed words and nothing else. Bringing asks the catalogue again for the licence, writes to a new
 folder of the app and keeps author, licence and address with each source. Nothing is added to a course here."""
+from collections import Counter, defaultdict
 from html import escape, unescape
 from pathlib import Path
 import concurrent.futures
@@ -32,7 +33,9 @@ MAX_PICKS = 10
 MAX_PAGES = 200
 PER_CALL = 10
 MARK = "study-page"
-MAX_DOCS = 300
+MAX_DOCS = 30
+MAX_AREA = 10
+MIN_WORDS = 40
 SPARE = 1_000_000_000     # disk space that is never used
 ORIGIN = "course.json"
 LANGS = {"es":("spa","es","spanish","español"),"en":("eng","en","english")}
@@ -46,12 +49,368 @@ _OPEN = {**_GIT,"apache-2.0":("Apache-2.0","https://www.apache.org/licenses/LICE
 _REF = {"archive":re.compile(r"[\w.-]{2,120}"),"wikipedia":re.compile(r"(es|en):[^#<>\[\]|{}\x00-\x1f]{1,200}"),"wikibooks":re.compile(r"(es|en):[^#<>\[\]|{}\x00-\x1f]{1,200}"),
         "wikiversity":re.compile(r"(es|en):[^#<>\[\]|{}\x00-\x1f]{1,200}"),"github":re.compile(r"[\w.-]{1,60}/[\w.-]{1,100}"),
         "peertube":re.compile(r"[0-9a-f-]{36}")}
-_DOC = re.compile(r"(?i)\.(?:md|markdown|rst|txt|pdf|epub)$")
-_NOISE = re.compile(r"(?i)(?:^|/)(?:\.|node_modules/|vendor/|themes?/|(?:license|licence|contributing|code[_-]of[_-]conduct|changelog|security|governance|maintainers|owners)\b)")
+_DOC = re.compile(r"(?i)\.(?:md|markdown|mdx|rst|txt|pdf|epub)$")
+_NOISE = re.compile(r"(?i)(?:^|/)(?:\.|node_modules/|vendor/|_vendor/|themes?/|(?:license|licence|contributing|code[_-]of[_-]conduct|changelog|security|governance|maintainers|owners)\b)")
 # Pages about the site or the project, not about the subject.
 _ASIDE = re.compile(r"(?i)(?:^|/)(?:archetypes|templates?|layouts|blog|_posts|community|contribute|glossary|release-?notes|update-imported-docs)/|(?:^|/)(?:_search|sitemap)(?:[._-][a-z]{2})?\.[a-z]+$|^readme(?:[._-][a-z]{2})?\.[a-z]+$")
 # In many courses each lesson is the front page of its folder. A tiny one only lists what the folder has.
 _FRONT = re.compile(r"(?i)(?:^|/)(?:readme|_?index)(?:[._-][a-z]{2})?\.[a-z]+$")
+# ---- what part of a documentation site teaches the subject ----
+# Files at the top of a repository written in capitals speak about the repository: AGENTS.md, STYLE.md.
+_META = re.compile(r"^[A-Z][A-Z0-9_-]*(?:[._-][A-Za-z]{2})?\.[A-Za-z]+$")
+_VERSION = re.compile(r"^version-(\d+)$")
+# Folders about the site, the project, other versions or test outputs, not about the subject.
+_OFF_DIR = frozenset("""
+_common-resources _includes _markup _partials _posts _shortcodes _vale _vendor
+archetypes assets blog changelog changelogs code-of-conduct community components
+contrib contribute contributing contributors doc-contributor-tools
+docusaurus-plugin-content-blog docusaurus-plugin-content-docs-community
+e2e fixtures governance hack hacking hips home includes internal layouts licenses
+meeting-notes netlify-plugins news openmetrics-spec-tests partials porting_guides
+posts previous-versions public release release-notes release_notes releasenotes
+releases retired rfc rfcs roadmap scripts sdkexamples shared_snippets snippets
+src static style styles template templates test testdata tests theme themes
+tools vendor versioned_docs
+""".split())
+_OFF_FILE = re.compile(
+    r"(?i)(?:^|[_-])(?:release[_-]?notes|changelog|template|contributing)(?:$|[_-])"
+    r"|^(?:404|_?search|sitemap|bot-detection|tests?|feedback|support-and-feedback|"
+    r"security-announcements|media|release-cycle|roadmap|retired|release-lifecycle|"
+    r"style-?guide|markdown-guide|code[_-]of[_-]conduct|robots|llms|requirements|_.*)$"
+)
+# Folders and pages for looking something up once the subject is known.
+_LOOKUP = frozenset("""
+accounts admin ai-governance api apis billing cmdline command_guide commands
+deprecated dev_guide developer developers enterprise extensions extensions-sdk
+faq faqs functions glossary internals legacy man migration migrations plugins
+provisioning reference reference_appendices references sdk spec specs
+subscription subscription-billing support troubleshoot troubleshoot-and-support
+troubleshooting upgrading
+""".split())
+# What a learner reads first: introduction, concepts, installation, guides. Anything else follows.
+_TIERS = (
+    frozenset("intro introduction overview what-is whatis about get-started getting-started getting_started gettingstarted quickstart quick-start first_steps first-steps basics kubernetes-basics hello-minikube core-workflow use-cases".split()),
+    frozenset("concepts concept core-concepts fundamentals architecture key-concepts data_model components how-it-works topics".split()),
+    frozenset("install installation installation_guide installing setup get-docker".split()),
+    frozenset("guides guide tutorials tutorial tasks how-tos howto how-to user-guide usage using use-desktop workflows best-practices best_practices chart_best_practices practices tips_tricks using_helm chart_template_guide playbook_guide inventory_guide vault_guide collections_guide module_plugin_guide scenario_guides".split()),
+)
+_TOKEN_TIERS = (
+    frozenset("intro introduction overview quickstart basics".split()),
+    frozenset("concepts concept fundamentals architecture".split()),
+    frozenset("install installation installing setup".split()),
+    frozenset("guide guides tutorial tutorials howto".split()),
+)
+_ROOTS = frozenset("content docs doc docsite rst website manuals source current docusaurus-plugin-content-docs i18n".split())
+_GENERIC_TITLE = frozenset("overview introduction intro index getting started get started quickstart home guide guides documentation docs summary".split())
+_NUMBERED_DIR = re.compile(r"^\d{1,3}(?!\.\d)\s*(?:[-–_.)]+\s*|\s)(?=\S)")
+_FRONTMATTER = re.compile(r"^\ufeff?(---|\+\+\+)[ \t]*\r?\n(.*?)\r?\n\1[ \t]*(?:\r?\n|$)",re.S)
+_REDIRECT_META = re.compile(r"(?im)^(?:redirect(?:_to)?\s*[:=]|(?:layout|type)\s*[:=]\s*['\"]?redirect\b)")
+_REDIRECT_HTML = re.compile(r"(?is)<meta[^>]+http-equiv=[\"']?refresh\b|window\.location(?:\.href)?\s*=|^\.\.\s+meta::[\s\S]{0,200}:http-equiv:\s*refresh")
+_REDIRECT_TEXT = re.compile(r"(?i)\b(?:this page has moved|page has moved|redirecting to|moved permanently|se ha movido|redirigiendo)\b")
+_MDX_IMPORT = re.compile(r"(?m)^import\s+[^\n]+from\s+['\"][^'\"]+['\"];?[ \t]*\r?\n?")
+_RST_RULE = re.compile(r"^([=\-~*#])\1{2,}\s*$")
+_RST_DIRECTIVE = re.compile(r"^\.\.\s")
+
+
+def _parts(path):
+    """Folders below the root of the site and the name of the page, without locale or version."""
+    parts = path.split("/")
+    folders,name = parts[:-1],re.sub(r"\.[A-Za-z]+$","",parts[-1]).lower()
+    while folders and (folders[0].lower() in _ROOTS or re.fullmatch(r"[a-z]{2}(?:[-_][A-Za-z]{2})?",folders[0]) or _VERSION.match(folders[0])):
+        folders = folders[1:]
+    return [f.lower() for f in folders],name
+
+
+def _word_tier(w,split_tokens=False):
+    if w in _LOOKUP:
+        return 5
+    for n,names in enumerate(_TIERS):
+        if w in names or n==3 and w.endswith("_guide"):
+            return n
+    if split_tokens:
+        toks = set(re.split(r"[-_]",w))
+        for n,names in enumerate(_TOKEN_TIERS):
+            if toks & names:
+                return n
+    return 4
+
+
+def _stem_match(word,seg):
+    w = asked.fold(word)
+    if len(w)<3:
+        return False
+    for tok in re.split(r"[-_]",asked.fold(seg)):
+        if not tok:
+            continue
+        if tok==w or len(w)>=4 and (tok.startswith(w) or w.startswith(tok) and len(tok)>=4):
+            return True
+    return False
+
+
+def _docs_url(ref):
+    ident = next((k for k,v in official.SOURCE.items() if v==ref),"")
+    if ident:
+        item = next((x for x in official.DOCS if x["id"]==ident),None)
+        if item and item.get("url"):
+            return item["url"]
+        if ident in official.PLACES:
+            return official.PLACES[ident][2]
+    return "https://github.com/"+ref
+
+
+def _plain_body(text):
+    """Text without frontmatter, comments, shortcodes, JSX imports, tags or link targets."""
+    body = _FRONTMATTER.sub("",text)
+    body = re.sub(r"(?s)<!--.*?-->|\{\{.*?\}\}", " ", body)
+    body = _clean_mdx(body)
+    body = re.sub(r"<[^>]+>", " ", body)
+    body = re.sub(r"\]\([^)]*\)", "]", body)
+    return body
+
+
+def _is_redirect(text):
+    if not text:
+        return False
+    head = _FRONTMATTER.match(text)
+    if head and _REDIRECT_META.search(head[2]):
+        return True
+    # A lesson about web pages shows these lines as an example.
+    if _REDIRECT_HTML.search(re.sub(r"(?ms)^\s*(```|~~~).*?^\s*\1|`[^`\n]+`"," ",text)):
+        return True
+    plain = _plain_body(text)
+    return len(re.findall(r"[^\W_]{2,}",plain))<25 and bool(_REDIRECT_TEXT.search(plain))
+
+
+def _word_count(text):
+    return len(re.findall(r"[^\W_]{2,}",_plain_body(text)))
+
+
+def _clean_mdx(text):
+    """Remove top-level JSX import lines outside fenced code blocks."""
+    out,fence = [],""
+    for line in text.splitlines(True):
+        stripped = line.lstrip()
+        if stripped.startswith(("```","~~~")):
+            mark = stripped[:3]
+            fence = "" if fence and stripped.startswith(fence) else fence or mark
+        elif not fence and _MDX_IMPORT.match(line):
+            continue
+        out.append(line)
+    return "".join(out)
+
+
+def _page_title(text,path):
+    """Title from frontmatter, first Markdown H1, first reST heading, or humanised path."""
+    if text:
+        head = _FRONTMATTER.match(text)
+        if head and (m := re.search(r"(?m)^title\s*[:=]\s*(.+?)\s*$",head[2])):
+            name = re.sub(r"^(['\"])(.*)\1$",r"\2",m[1]).replace("_","").replace("*","").strip()
+            if name:
+                return " ".join(name.split())[:100]
+        fence = ""
+        lines = text[head.end():].splitlines() if head else text.splitlines()
+        for n,line in enumerate(lines):
+            stripped = line.lstrip()
+            if stripped.startswith(("```","~~~")):
+                mark = stripped[:3]
+                fence = "" if fence and stripped.startswith(fence) else fence or mark
+                continue
+            if fence:
+                continue
+            if m := re.match(r"^#\s+(.+?)\s*$",line):
+                name = re.sub(r"\s*\{#[^}\n]*\}\s*$","",m[1]).strip(" #")
+                if name:
+                    return " ".join(name.split())[:100]
+            s = line.strip()
+            if s and not _RST_DIRECTIVE.match(s) and not s.startswith((":","`","|","..")) and n+1<len(lines) and _RST_RULE.match(lines[n+1].strip()):
+                return " ".join(s.split())[:100]
+    p = Path(path)
+    raw = p.parent.name if _FRONT.search(path) and p.parent.name else p.stem
+    human = re.sub(r"[-_]+"," ",raw).strip()
+    return (human[:1].upper()+human[1:] if human else path)[:100]
+
+
+def plan(tree,lang="es",topic="",ref="",limit=None,per_area=MAX_AREA):
+    """(chapters, total_eligible) of a documentation repository.
+
+    chapters: [(folder_tuple, [blob, ...])] in reading order, at most MAX_DOCS (or limit) pages and per_area per top area.
+    Contribution and style guides, templates, site components, release notes, blog, test examples and tiny stubs stay out."""
+    limit = MAX_DOCS if limit is None else limit
+    raw = [x for x in tree if x.get("type")=="blob" and _DOC.search(x["path"]) and not _NOISE.search(x["path"])]
+    # The books made with mdBook keep their chapters in src/, next to their index.
+    books = {x["path"][:-len("SUMMARY.md")] for x in raw if x["path"].endswith("src/SUMMARY.md")}
+    raw = [x for x in raw if not x["path"].endswith("src/SUMMARY.md")]
+    def off(path):
+        rest = next((path[len(b):] for b in books if path.startswith(b)),re.sub(r"(?:^|.*/)src/content/docs/","",path))
+        return any(p.lower() in _OFF_DIR for p in rest.split("/")[:-1])
+    web_docs = [x for x in raw if x["path"].startswith("website/docs/")]
+    if len(web_docs)>=10:
+        raw = web_docs
+    spoken = {m[1][:2] for x in raw if (m := _LOCALE.search(x["path"]))}
+    if len(spoken)>1:
+        want = lang if lang in spoken else "en"
+        localized = [x for x in raw if (m := _LOCALE.search(x["path"])) and m[1][:2]==want]
+        newest = max((int(v[1]) for x in localized for p in x["path"].split("/") if (v := _VERSION.match(p))),default=0)
+        if newest:
+            localized = [x for x in localized if all(not (v := _VERSION.match(p)) or int(v[1])==newest for p in x["path"].split("/"))]
+        valid_loc = [x for x in localized if not off(x["path"])]
+        if len(valid_loc)>=10:
+            raw = localized
+        else:
+            raw = [x for x in raw if not (m := _LOCALE.search(x["path"])) or m[1][:2]==want]
+    rich = sum(1 for x in raw if not x["path"].lower().endswith(".txt"))>=10
+
+    def eligible(x,check_size=True):
+        p = x["path"]
+        if "/" not in p and _META.match(p) or _ASIDE.search(p):
+            return False
+        whole = p.split("/")
+        folders,name = _parts(p)
+        if off(p):
+            return False
+        if rich and (p.lower().endswith(".txt") or "examples" in [s.lower() for s in whole[:-1]]):
+            return False
+        if not folders and name=="readme":
+            return False
+        if _OFF_FILE.search(name) and not _FRONT.search(p):
+            return False
+        if folders and len(folders[0])==1:
+            return False
+        if check_size and x.get("size",0)<(800 if _FRONT.search(p) else 350):
+            return False
+        return True
+
+    docs = [x for x in raw if eligible(x,True)]
+    if not docs:
+        docs = [x for x in raw if eligible(x,False)] or [x for x in raw if not off(x["path"])]
+    # Auto-generated command-per-file reference (e.g. helm/helm_*.md) outside learning areas.
+    prefix = Counter(m[0] for x in docs if (m := re.match(r"[a-z]+_",x["path"].rsplit("/",1)[-1])) and _word_tier((_parts(x["path"])[0] or [""])[0])>=4)
+    auto_ref = {p for p,n in prefix.items() if n>=10}
+
+    def page_tier(x):
+        folders,name = _parts(x["path"])
+        m = re.match(r"[a-z]+_",x["path"].rsplit("/",1)[-1])
+        if m and m[0] in auto_ref and _word_tier(folders[0] if folders else "")>=4:
+            return 5
+        words = [*folders,*([] if _FRONT.search(x["path"]) else [name])]
+        if any(w in _LOOKUP for w in words):
+            return 5
+        if not folders:
+            return 0
+        return min((_word_tier(w,split_tokens=len(folders)<=2) for w in words),default=4)
+
+    def area_of(x):
+        folders,_ = _parts(x["path"])
+        return folders[0] if folders else ""
+
+    def folder_of(x):
+        folders,_ = _parts(x["path"])
+        return tuple(folders) if folders else ("",)
+
+    repo_words = set(re.findall(r"[a-z0-9]{2,}",asked.fold(ref)))
+    topic_words = [w for w in asked.subject(topic) if asked.fold(w) not in repo_words] if topic else []
+
+    def folder_match(folders):
+        return bool(topic_words) and any(_stem_match(w,seg) for seg in folders for w in topic_words)
+
+    def page_match(x):
+        if not topic_words:
+            return False
+        folders,name = _parts(x["path"])
+        return any(_stem_match(w,seg) for seg in (*folders,name) for w in topic_words)
+
+    order = lambda x:[(int(p) if p.isdecimal() else 0,p) for p in re.split(r"(\d+)",x["path"])]
+    by_area = defaultdict(list)
+    for x in docs:
+        by_area[area_of(x)].append(x)
+    if len(by_area)==1:
+        per_area = limit  # nothing else to leave room for
+
+    def area_tier(area,pages):
+        if not area:
+            return 0
+        if area in _LOOKUP or all(page_tier(x)==5 for x in pages):
+            return 5
+        return _word_tier(area)
+
+    total_non_ref = sum(1 for x in docs if page_tier(x)<5)
+    area_rows = []
+    for a,pages in by_area.items():
+        at = area_tier(a,pages)
+        if at==5 and total_non_ref>=max(1,limit//2):
+            continue
+        pool = [x for x in pages if page_tier(x)<5] if total_non_ref>=max(1,limit//2) else list(pages)
+        if not pool:
+            continue
+        matched = any(folder_match(_parts(x["path"])[0]) for x in pool)
+        subs = defaultdict(list)
+        for x in pool:
+            subs[folder_of(x)].append(x)
+        sub_list = sorted(subs.items(),key=lambda kv:(not folder_match(kv[0]),min(page_tier(x) for x in kv[1]),len(kv[0]),-len(kv[1]),kv[0]))
+        for _,sp in sub_list:
+            sp.sort(key=lambda x:(not page_match(x),page_tier(x),not _FRONT.search(x["path"]),order(x)))
+        queue,idx = [],[0]*len(sub_list)
+        while len(queue)<per_area:
+            added = False
+            for i,(_,sp) in enumerate(sub_list):
+                if idx[i]<len(sp) and len(queue)<per_area:
+                    step = 2 if len(sub_list)>1 else per_area
+                    chunk = sp[idx[i]:idx[i]+min(step,per_area-len(queue))]
+                    queue.extend(chunk)
+                    idx[i] += len(chunk)
+                    added = True
+            if not added:
+                break
+        area_rows.append((a,at,matched,len(pool),queue))
+    area_rows.sort(key=lambda r:(not r[2],r[1],-r[3],r[0]))
+    chosen,taken_by_area = [],Counter()
+    queues = {a:list(q) for a,_,_,_,q in area_rows}
+    for a,_,matched,_,_ in area_rows:
+        if matched and len(chosen)<limit:
+            take = min(per_area,limit-len(chosen),len(queues[a]))
+            chosen.extend(queues[a][:take])
+            queues[a] = queues[a][take:]
+            taken_by_area[a] += take
+    remaining_areas = [r for r in area_rows if queues[r[0]]]
+    tier0_3 = [r for r in remaining_areas if r[1]<=3]
+    rest_t4 = [r for r in remaining_areas if r[1]>3]
+    active = [*tier0_3,*rest_t4[:max(5,6-len(tier0_3))]]
+    for batch in (3,3,2,2):
+        for a,_,_,_,_ in active:
+            if len(chosen)>=limit:
+                break
+            room = min(batch,per_area-taken_by_area[a],limit-len(chosen),len(queues[a]))
+            if room>0:
+                chosen.extend(queues[a][:room])
+                queues[a] = queues[a][room:]
+                taken_by_area[a] += room
+    if len(chosen)<limit:
+        for a,_,_,_,_ in remaining_areas:
+            if len(chosen)>=limit:
+                break
+            room = min(per_area-taken_by_area[a],limit-len(chosen),len(queues[a]))
+            if room>0:
+                chosen.extend(queues[a][:room])
+                queues[a] = queues[a][room:]
+                taken_by_area[a] += room
+    by_folder = defaultdict(list)
+    for x in chosen:
+        by_folder[folder_of(x)].append(x)
+    area_pos = {r[0]:i for i,r in enumerate(area_rows)}
+    raw_chapters = sorted(by_folder.items(),key=lambda kv:(not folder_match(kv[0]),min(page_tier(x) for x in kv[1]),area_pos.get(kv[0][0] if kv[0] else "",999),order(kv[1][0])))
+    chapters = []
+    for k,ps in raw_chapters:
+        ps.sort(key=lambda x:(not page_match(x),page_tier(x),not _FRONT.search(x["path"]),order(x)))
+        if len(ps)>=6:
+            n = (len(ps)+3)//4
+            size = (len(ps)+n-1)//n
+            for i in range(0,len(ps),size):
+                chapters.append((k,ps[i:i+size]))
+        else:
+            chapters.append((k,ps))
+    return chapters,len(docs)
+
+
 _SAMPLE = re.compile(r"\{\{[<%]\s*(?:code_sample|codenew|code)\s[^}]*?file=\"([\w./-]{1,200})\"[^}]*\}\}")
 _LOCALE = re.compile(r"(?:^|/)(?:content|docs|i18n|translations|locales?)/([a-z]{2}(?:[-_][A-Za-z]{2})?)/")
 # Copies of paid courses are often uploaded with a free licence that is not theirs to give.
@@ -473,29 +832,28 @@ def _take_wiki(site):
     return take
 
 
-def _take_github(ref,folder,room,lang="es"):
+def _take_github(ref,folder,room,lang="es",topic=""):
     repo = _json("https://api.github.com/repos/"+ref)
     rights = (_OPEN if ref in official.REPOS else _GIT).get((repo.get("license") or {}).get("key"))
     if not rights or repo.get("private"):
         raise ValueError("No free licence")
     branch = repo["default_branch"]
     tree = _json(f"https://api.github.com/repos/{ref}/git/trees/{parse.quote(branch,safe='')}",recursive=1)
-    docs = [x for x in tree["tree"] if x["type"]=="blob" and _DOC.search(x["path"]) and not _NOISE.search(x["path"])]
-    # A translated site repeats everything once per language.
-    spoken = {m[1][:2] for x in docs if (m := _LOCALE.search(x["path"]))}
-    if len(spoken)>1:
-        want = lang if lang in spoken else "en"
-        docs = [x for x in docs if not (m := _LOCALE.search(x["path"])) or m[1][:2]==want]
-    docs = [x for x in docs if not _ASIDE.search(x["path"]) and not (_FRONT.search(x["path"]) and x.get("size",0)<800)] or docs
-    docs.sort(key=lambda x:(x["path"].count("/")>0 and not re.search(r"(?i)doc|book|course|curso|lesson|content|guide|tutorial",x["path"]),[(int(p) if p.isdecimal() else 0,p) for p in re.split(r"(\d+)",x["path"])]))
-    if not docs:
-        raise ValueError("Nothing to read")
+    total_eligible = plan(tree["tree"],lang=lang,topic=topic,ref=ref)[1]
+    chapters,_ = plan([x for x in tree["tree"] if x.get("size",0)<=min(MAX_FILE,room)],lang=lang,topic=topic,ref=ref)
+    if not chapters:
+        raise ValueError("Too large" if total_eligible else "Nothing to read")
     # The sizes are known, so what does not fit is left out before asking for it.
-    chosen = []
-    for x in docs:
-        if len(chosen)<MAX_DOCS and x.get("size",0)<=min(MAX_FILE,room):
-            room -= x.get("size",0)
-            chosen.append(x)
+    fitted_chapters,chosen = [],[]
+    for key,pages in chapters:
+        kept = []
+        for x in pages:
+            if len(chosen)<MAX_DOCS and x.get("size",0)<=min(MAX_FILE,room):
+                room -= x.get("size",0)
+                chosen.append(x)
+                kept.append(x)
+        if kept:
+            fitted_chapters.append((key,kept))
     if not chosen:
         raise ValueError("Too large")
     # Examples kept in their own file, which the page only names.
@@ -524,19 +882,83 @@ def _take_github(ref,folder,room,lang="es"):
         try:
             raw = bring(x)
         except OSError:
-            return False
-        if path.suffix.lower() in (".md",".markdown") and re.search(rb"\{\{[<%]\s*code",raw):
-            raw = _SAMPLE.sub(example,raw.decode("utf-8","replace")).encode()
-        place = folder.joinpath(*(_name(p) for p in path.parts[:-1][:6]))
-        place.mkdir(parents=True,exist_ok=True)
-        (place/(_name(path.stem)+path.suffix.lower().replace(".markdown",".md"))).write_bytes(raw)
-        return True
+            return None
+        suffix = path.suffix.lower()
+        text,out_raw = "",raw
+        if suffix in (".md",".markdown",".mdx",".rst",".txt"):
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                text = ""
+            if text:
+                updated = text
+                if suffix in (".md",".markdown",".mdx") and re.search(r"\{\{[<%]\s*code",updated):
+                    updated = _SAMPLE.sub(example,updated)
+                if suffix==".mdx":
+                    updated = _clean_mdx(updated)
+                if updated!=text:
+                    text = updated
+                    out_raw = updated.encode("utf-8")
+        redirect = bool(text) and _is_redirect(text)
+        short = bool(text) and _word_count(text)<MIN_WORDS
+        return dict(path=x["path"],raw=out_raw,text=text,redirect=redirect,short=short)
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        saved = sum(pool.map(one,chosen))
-    if not saved:
+        results = dict(zip((x["path"] for x in chosen),pool.map(one,chosen)))
+    downloaded = [r for r in results.values() if r is not None]
+    if not downloaded:
         raise OSError("No answer")
+    # A short page is left out next to longer ones. When all of them are short, that is what there is.
+    enforce_len = any(r["text"] and not r["short"] and not r["redirect"] for r in downloaded)
+    discarded = 0
+    groups = []
+    for key,pages in fitted_chapters:
+        items = []
+        for x in pages:
+            r = results.get(x["path"])
+            if r is None:
+                continue
+            if r["redirect"] or (enforce_len and r["short"]):
+                discarded += 1
+                continue
+            items.append(r)
+        if items:
+            groups.append((key,items))
+    if not groups:
+        raise ValueError("Nothing to read")
+    already_numbered = any(_NUMBERED_DIR.match(seg) for _,items in groups for item in items for seg in Path(item["path"]).parts[:-1])
+    saved = 0
+    if len(groups)>=3 and not already_numbered:
+        used_titles = set()
+        for idx,(fkey,items) in enumerate(groups,1):
+            title = _page_title(items[0]["text"],items[0]["path"])
+            hint = " ".join(re.sub(r"[-_]+"," ",s).strip() for s in fkey if s).strip()
+            if (title.casefold() in _GENERIC_TITLE or title.casefold() in used_titles) and hint and hint.casefold() not in title.casefold():
+                title = f"{hint.title()} · {title}"
+            base,n = title,2
+            while title.casefold() in used_titles:
+                title,n = f"{base} ({n})",n+1
+            used_titles.add(title.casefold())
+            place = folder/f"{idx:02d} - {_name(title,60)}"
+            place.mkdir(parents=True,exist_ok=True)
+            for j,item in enumerate(items,1):
+                path = Path(item["path"])
+                ext = path.suffix.lower().replace(".markdown",".md").replace(".mdx",".md")
+                (place/f"{j:02d} - {_name(path.stem,50)}{ext}").write_bytes(item["raw"])
+                saved += 1
+    else:
+        for _,items in groups:
+            for item in items:
+                path = Path(item["path"])
+                ext = path.suffix.lower().replace(".markdown",".md").replace(".mdx",".md")
+                place = folder.joinpath(*(_name(p) for p in path.parts[:-1][:6]))
+                place.mkdir(parents=True,exist_ok=True)
+                name,n = _name(path.stem),2
+                while (place/(name+ext)).exists():  # guide.md and guide.mdx
+                    name,n = f"{_name(path.stem)} ({n})",n+1
+                (place/(name+ext)).write_bytes(item["raw"])
+                saved += 1
     row = _row("github",ref,repo["full_name"],"https://github.com/"+ref,rights,repo["owner"]["login"],"docs","",repo.get("description"),repo.get("pushed_at"))
-    return dict(row,left=max(len(docs)-saved,int(tree.get("truncated") is True)))
+    return dict(row,left=max(total_eligible-discarded-saved,int(tree.get("truncated") is True)),docs_url=_docs_url(ref))
 
 
 def _take_peertube(ref,folder,room):
@@ -604,7 +1026,7 @@ def collect(place,body,taken=()):
         if job and job["state"]=="working":
             raise ValueError("Already working")
         job = dict(key=secrets.token_hex(8),state="working",done=0,total=len(picks),folder="",brought=[],failed=[],error="")
-    threading.Thread(target=_work,args=(job,place,name,picks,lang,set(taken)),daemon=True).start()
+    threading.Thread(target=_work,args=(job,place,name,picks,lang,set(taken),body["text"]),daemon=True).start()
     return status()
 
 
@@ -613,7 +1035,7 @@ def status():
         return dict(job=dict(job) if job else None)
 
 
-def _work(mine,place,name,picks,lang,taken):
+def _work(mine,place,name,picks,lang,taken,text=""):
     def tell(**values):
         with lock:
             mine.update(values)
@@ -630,16 +1052,22 @@ def _work(mine,place,name,picks,lang,taken):
                 part = root/f"part-{n}"
                 part.mkdir()
                 try:
-                    row = TAKE[site](ref,part,room,**(dict(lang=lang) if site=="github" else {}))
+                    row = TAKE[site](ref,part,room,**(dict(lang=lang,topic=text) if site=="github" else {}))
                     label,k = _name(row["title"]),2
                     while label in declared:
                         label,k = f"{_name(row['title'])} ({k})",k+1
                     part.rename(root/label)
                     credit = " · ".join(x for x in (row["title"],row["author"],row["licence"]) if x)
-                    declared[label] = dict(title=credit[:160],kind="book" if row["kind"] in ("book","article") else "unknown",date=row["year"] if re.fullmatch(r"\d{4}",row["year"]) else "",
-                                           author=row["author"],licence=row["licence"],terms=row["terms"],url=row["url"])
+                    docs_url = row.get("docs_url") or row["url"]
+                    kind = "official" if site=="github" and ref in official.REPOS else "book" if row["kind"] in ("book","article") else "unknown"
+                    entry = dict(title=credit[:160],kind=kind,date=row["year"] if re.fullmatch(r"\d{4}",row["year"]) else "",
+                                 author=row["author"],licence=row["licence"],terms=row["terms"],url=row["url"])
+                    if row.get("left",0)>0:
+                        entry["left"] = row["left"]
+                        entry["docs_url"] = docs_url
+                    declared[label] = entry
                     room -= sum(f.stat().st_size for f in (root/label).rglob("*") if f.is_file())
-                    tell(brought=[*mine["brought"],dict(title=row["title"],left=row.get("left",0))])
+                    tell(brought=[*mine["brought"],dict(title=row["title"],left=row.get("left",0),url=docs_url)])
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,StopIteration,error.URLError) as problem:
                     logging.warning("Could not bring one source from %s: %s",site,type(problem).__name__)
                     shutil.rmtree(part,ignore_errors=True)

@@ -16,6 +16,7 @@ import tempfile
 import unicodedata
 from urllib import request, parse
 
+import practice
 import webpage
 import provider
 import difflib
@@ -259,27 +260,8 @@ _FENCE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
 
 
 def _extract_command_exercises(entries, lang):
-    """Extract safe CLI command exercises from raw (title, text) pairs."""
-    es = lang == "es"
-    found = []
-    seen = set()
-    for title, text in entries:
-        blocks = _FENCE_RE.findall(text)
-        for src in blocks:
-            for m in _CMD_LINE_RE.finditer(src):
-                cmd = re.sub(r"^(?:\$|#)\s+", "", m.group(0).strip())
-                if cmd in seen or _UNSAFE_CMD_RE.search(cmd) or SECRET.search(cmd):
-                    continue
-                if len(cmd.split()) < 2 or cmd.endswith((".", ":", ",")):
-                    continue
-                seen.add(cmd)
-                prog = cmd.split()[0]
-                task = (f"Escribe el comando de {prog} visto en «{title}»." if es
-                        else f"Write the {prog} command covered in \"{title}\".")
-                found.append({"kind": "command", "title": f"{prog} · {title[:60]}", "task": task, "answer": cmd})
-                if len(found) >= 12:
-                    return found
-    return found
+    """Extract safe CLI command exercises that state what task to solve."""
+    return practice.command_exercises(entries, lang, unsafe=_UNSAFE_CMD_RE, secret=SECRET)
 
 
 def _embedded_transcripts(root, covered_keys, warnings=None, es=False):
@@ -647,12 +629,26 @@ def _hint(query, choice, es):
     return _HINTS[index][int(es)]
 
 
+_BLAND = frozenset("forma formas forman ejemplo ejemplos example examples".split())
+
+
 def _nearby(course, query):
-    words = Counter(w for c in course["chunks"][:400] for w in _words(_mask(c["title"]+" "+c["text"][:300]))
-                    if len(w)>3 and w not in _STOP)
-    common = list(dict(words.most_common(600)))
-    close = [m for w in _words(query)[:6] for m in difflib.get_close_matches(w,common,n=2,cutoff=.55)]
-    return list(dict.fromkeys(close+common))[:4]
+    """Words of the course close to what was asked, as they are written there; without any, the ones its titles repeat."""
+    seen, titles, words = {}, Counter(), Counter()
+    for c in course["chunks"][:400]:
+        head = c["text"][:300]
+        if len(c["text"])>300:
+            head = head[:max(head.rfind(" "),head.rfind("\n"),0)]  # half a word helps nobody
+        for text, tally in ((_mask(c["title"]),titles),(_mask(head),words)):
+            for word in re.findall(r"\w{4,}",unicodedata.normalize("NFC",text)):
+                plain = "".join(_words(word))
+                if len(plain)>3 and plain not in _STOP and plain not in _BLAND and not re.search(r"[\d_]",plain):
+                    seen.setdefault(plain,word.lower())
+                    tally[plain] += 1
+    known = list(dict((words+titles).most_common(1500)))
+    close = [m for w in _words(query)[:6] if w not in _STOP for m in difflib.get_close_matches(w,known,n=2,cutoff=.8)]
+    named = [w for w, _ in titles.most_common(12)]
+    return [seen[w] for w in dict.fromkeys(close or named)][:4]
 
 
 def tutor(course, query, lang="es", mode="hint", context=None):

@@ -179,5 +179,126 @@ class Prompts(unittest.TestCase):
             self.assertEqual(typed(line),command,line)
 
 
+class CommandExercises(unittest.TestCase):
+    def test_contextual_commands_in_spanish_and_english(self):
+        es_doc = """# Registros
+## Ejemplo: errores
+Busca sin distinguir mayúsculas «error» en /var/log/messages.
+
+```sh
+grep -i error /var/log/messages
+```
+
+## Enlaces simbólicos
+Apunta current a la segunda versión. Sin -n, ln crearía el enlace dentro de la carpeta antigua.
+
+```bash
+sudo ln -sfn /srv/shop/v2 /srv/shop/current
+```
+
+## Contenedores
+```sh
+# Lista todos los contenedores activos e inactivos
+docker ps -a
+# Muestra los registros en vivo de api
+docker logs -f api
+docker restart api # Reinicia el contenedor api
+```
+
+## Definiciones
+- `ss -ltnp` : Muestra los puertos TCP en escucha con su proceso
+"""
+        exs_es = practice.command_exercises([("linux", es_doc)], "es")
+        by_ans = {e["answer"]: e for e in exs_es}
+        self.assertEqual(by_ans["grep -i error /var/log/messages"]["task"],
+                         "Busca sin distinguir mayúsculas «error» en /var/log/messages")
+        self.assertEqual(by_ans["grep -i error /var/log/messages"]["title"], "grep · Registros")
+        self.assertEqual(by_ans["sudo ln -sfn /srv/shop/v2 /srv/shop/current"]["task"],
+                         "Apunta current a la segunda versión")
+        self.assertEqual(by_ans["docker ps -a"]["task"], "Lista todos los contenedores activos e inactivos")
+        self.assertEqual(by_ans["docker logs -f api"]["task"], "Muestra los registros en vivo de api")
+        self.assertEqual(by_ans["docker restart api"]["task"], "Reinicia el contenedor api")
+        self.assertEqual(by_ans["ss -ltnp"]["task"], "Muestra los puertos TCP en escucha con su proceso")
+        self.assertFalse(any("visto en" in e["task"] for e in exs_es))
+
+        en_doc = """# Logs
+Search case-insensitively for "error" in /var/log/messages.
+
+```
+$ grep -i error /var/log/messages
+line 1: error happened
+```
+
+## Example: services
+Point current to the second version. Without -n, ln would create the link inside the old folder.
+
+```sh
+sudo ln -sfn /srv/shop/v2 /srv/shop/current
+```
+"""
+        exs_en = practice.command_exercises([("linux", en_doc)], "en")
+        self.assertEqual([(e["title"], e["task"], e["answer"]) for e in exs_en], [
+            ("grep · Logs", 'Search case-insensitively for "error" in /var/log/messages', "grep -i error /var/log/messages"),
+            ("ln · Logs", "Point current to the second version", "sudo ln -sfn /srv/shop/v2 /srv/shop/current"),
+        ])
+
+    def test_commands_without_context_or_unsafe_are_skipped(self):
+        import engine
+        doc = """# Varios
+```sh
+grep -i error /var/log/messages
+```
+
+```sh
+docker build -t app .
+docker run -d app
+```
+
+Esta línea describe el formato de los registros:
+
+```sh
+grep -i error /var/log/syslog
+```
+
+Ejecuta grep -i error /var/log/auth.log para revisar accesos:
+
+```sh
+grep -i error /var/log/auth.log
+```
+
+```sh
+# Borra la carpeta temporal
+rm -rf /tmp/demo
+```
+"""
+        self.assertEqual(practice.command_exercises([("varios", doc)], "es", unsafe=engine._UNSAFE_CMD_RE, secret=engine.SECRET), [])
+
+    def test_examples_and_empty_draft_exercises(self):
+        import build
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "apuntes.md").write_text("# Redes\n\nUna red conecta dos máquinas.\n\n```sh\nip addr\n```\n", encoding="utf-8")
+            draft = build.draft(root, "es")
+            self.assertEqual(draft["exercises"], [])
+        for name, expected in (
+            ("linux-es", {"Apunta current a la segunda versión", "Cuenta cuántas veces ha fallado cada servicio"}),
+            ("linux-en", {"Point current to the second version", "Count how many times each service failed"}),
+        ):
+            draft = build.draft(ROOT / "examples" / name)
+            tasks = {e["task"] for e in draft["exercises"]}
+            self.assertTrue(expected <= tasks, (name, tasks))
+            self.assertFalse(any("visto en" in t or "covered in" in t or "Explica sin consultar" in t or "Explain from memory" in t for t in tasks))
+
+
+class Alone(unittest.TestCase):
+    def test_an_exercise_is_understood_by_itself(self):
+        alone = practice._alone
+        self.assertEqual(alone("Para ver el detalle de un pod, puedes usar","kubectl describe pod web"),"Ver el detalle de un pod")
+        self.assertEqual(alone("To list the running containers, run","docker ps"),"List the running containers")
+        for says,command in (("Para recuperar el Secret creado en la sección anterior","kubectl get secret x"),("Para averiguarlo, recarga la terminal","source ~/.bashrc"),
+                             ("Aplica los recursos con `kubectl apply` y la opción -k","kubectl apply -k web"),("Ver esto","ls -l")):
+            self.assertEqual(alone(says,command),"",says)
+
 if __name__=="__main__":
     unittest.main()

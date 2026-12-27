@@ -18,15 +18,9 @@ LANG = ("es","en")
 
 
 def enrich(course):
-    es = course["lang"] == "es"
     course.setdefault("lab", "theory")
     course.setdefault("objectives", [lesson["title"] for lesson in course["lessons"]])
-    course.setdefault("exercises", [
-        {"title":lesson["title"],
-         "task":("Explica sin consultar tus apuntes y da un ejemplo de " if es else
-                 "Explain from memory and give an example of ") + lesson["title"],
-         "answer":lesson["summary"]} for lesson in course["lessons"]
-    ])
+    course.setdefault("exercises", [])
     return course
 
 
@@ -51,6 +45,14 @@ def draft(root, lang=None, ai=False, transcribe=False, videos=True, objectives=N
     manuals = {k for k,v in declared.items() if isinstance(v,dict) and (v.get("licence") or v.get("kind")=="official")}
     course = engine.build(root,resolved_lang,title,transcribe=transcribe,
                           transcribe_lang=explicit_lang,videos=videos,manuals=manuals)
+    for key,meta in declared.items():
+        if isinstance(meta,dict) and type(meta.get("left")) is int and meta["left"]>0:
+            ref_url = meta.get("docs_url") or meta.get("url") or ""
+            label_name = str(meta.get("title") or key).split(" · ",1)[0]
+            if ref_url and engine._safe_url(ref_url):
+                course["warnings"].append(
+                    f"{label_name}: quedan {meta['left']} páginas más de consulta en {ref_url}" if resolved_lang=="es"
+                    else f"{label_name}: {meta['left']} more reference pages available at {ref_url}")
     course["lab"] = lab
     if objectives and "objectives" not in data:
         data = dict(data, objectives=list(objectives))

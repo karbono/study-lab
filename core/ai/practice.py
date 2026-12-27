@@ -6,8 +6,14 @@ from collections import Counter
 from functools import lru_cache
 import hashlib
 import math
+from pathlib import Path
 import re
+import sys
 import unicodedata
+
+_CORE = Path(__file__).resolve().parents[1]
+if str(_CORE) not in sys.path:
+    sys.path.append(str(_CORE))
 import labs
 
 MAX_RECIPES = 5     # per chapter: enough to practise, short enough to finish
@@ -36,18 +42,18 @@ _INTRO = re.compile(r"(?i)^(?:(?:el|los|la|las|este|estos|esta|the|this|these)\s
 _NOT = re.compile(r"(?i)^(?:es|son|se ejecuta|se ve|est[aá]n?|ha|he|hay|aseg[uú]rate|sea|tenga?|ten|recuerda|recuerde|antes|cuando|aunque|debes|puede|una opci[oó]n|introduce|ejecuta el|utiliza el siguiente|pru[eé]b|compru[eé]balo|cr[eé]elo|h[aá]zlo|is|are|make sure|note|before|when|although|remember|you (?:can|may|should|must) (?:also )?(?:see|use the following)|run the|use the following|type|enter|try)\b")
 _CUT = re.compile(r"(?i)(?:\b(?:de|del|en|el|la|los|las|un|una|con|para|por|a|y|o|que|como|of|to|in|the|a|an|with|for|and|or|as|by)|\b(?:siguientes?|following)(?: \w+)?|\b(?:de este modo|as[ií]|as follows|like this|como est[eao]))$")
 # An exercise asks for an action. Other sentences before a command are comments about it.
-_VERBS = """abr activ actualiz agreg al[ií]n a[ñn]ad anula apag aplic arranc asign aument averigu baj borr busc cambi cancel captur carg cerr cierr clon coloc compar compil comprim comprob comprueb
- concaten conced concat conect configur consult cont continu convert conviert copi cort cre defin descarg descomprim desactiv deshabilit desinstal desmont detect deten detien determin dupl edit ejecut elimin empaquet encend enciend
- encontr encuentr enlaz enumer env[ií] escrib establec estable evit excl[uy]+ export expuls extend extiend extra filtr finaliz form gener guard habilit identific import imprim imprime incl[uy]+ indic inici inspeccion instal
- invert inviert le[ea] limit limpi list llen localiz lanz mat mezcl mide medi modific monitor mont mostr muestr muev mover oblig obt[eé] obteng ofrec orden otorg par part permit pon poner prob prueb quit
- realiz recarg recib recuper redirig redimension reduc reemplaz registr reinici remplaz renombr repar repit restablec restaur restring retir revis revoc rota sal salir se[ñn]al separ simul sincroniz sobrescrib suspend sustitu
- termin transfer trunc un[ei] verific visualiz v[eé]r? vuelc volc""".split()
+_VERBS = """abr activ actualiz agreg al[ií]n a[ñn]ad anula apag aplic apunt arranc archiv asign aument averigu baj borr busc cambi cancel captur carg cerr cierr clon coloc compar compil comprim comprob comprueb
+ concaten conced concat conect configur confirm configur consult cont continu construy constru convert conviert copi cort cre cuent defin descarg descomprim desactiv deshabilit desinstal desmont desplieg despleg detect deten detien determin dupl edit ejecut elimin empaquet encend enciend
+ encontr encuentr enlaz enumer env[ií] escrib establec estable etiquet evit excl[uy]+ export expuls extend extiend extra filtr finaliz form gener guard habilit identific import imprim imprime incl[uy]+ indic inici inspeccion instal
+ invert inviert le[ea] levant limit limpi list llen localiz lanz mat mezcl mide medi mir modific monitor mont mostr muestr muev mover oblig obt[eé] obteng ofrec orden otorg par part permit pon poner prepar prob prueb public quit
+ realiz recarg recib recuper redirig redimension reduc reemplaz registr reinici remplaz renombr repar repit restablec restaur restring retir revis revoc rota sal salir se[ñn]al separ serv sirv simul sincroniz sobrescrib suspend sustitu
+ termin transfer trunc un[ei] valid verific visualiz v[eé]r? vuelc volc agrup asegur expon expong""".split()
 _ACTION = re.compile(r"(?i)^(?:para\s+|to\s+)?(?:(?:"+"|".join(_VERBS)+r")(?:[aeoiu]|ar|er|ir|e|[aei]n|ue|gue|que|ce|r)?(?:l[aeo]s?|se)?|"
-                     r"add|allow|append|apply|assign|back up|boot|build|cancel|change|check|clean|clear|clone|close|combine|compare|compile|compress|configure|connect|convert|copy|count|create|cut|define|delete|deny|deploy|"
-                     r"describe|detach|disable|display|download|drain|dump|edit|enable|expand|export|expose|extend|extract|filter|find|follow|force|format|forward|generate|get|give|grant|identify|import|initiali[sz]e|inspect|install|"
-                     r"join|kill|label|launch|limit|link|list|load|locate|lock|log|look|make|mark|merge|mount|move|open|pause|perform|print|prune|publish|pull|push|query|read|reboot|record|redirect|reload|remove|rename|"
-                     r"replace|resize|restart|restore|resume|retrieve|revert|roll|run|save|scale|scan|search|see|send|set|show|shut|sort|start|stop|submit|suspend|switch|sync|tag|tail|terminate|test|trace|undo|uninstall|unlock|"
-                     r"unmount|unpack|update|upgrade|upload|verify|view|wait|watch|write)(?:e?s)?\b(?=\s)")
+                     r"add|allow|append|apply|archive|assign|attach|back up|boot|bootstrap|build|cancel|change|check|clean|clear|clone|close|combine|commit|compare|compile|compress|configure|confirm|connect|convert|copy|count|create|cut|debug|define|delete|deny|deploy|"
+                     r"describe|detach|disable|display|download|drain|dump|edit|enable|expand|export|expose|extend|extract|fetch|filter|find|follow|force|format|forward|generate|get|give|grant|group|identify|import|initiali[sz]e|inspect|install|"
+                     r"join|kill|label|launch|limit|link|list|load|locate|lock|log|look|make|mark|merge|mount|move|open|pause|perform|point|prepare|print|prune|publish|pull|push|query|read|reboot|record|redirect|reload|remove|rename|"
+                     r"replace|resize|restart|restore|resume|retrieve|revert|roll|run|save|scale|scan|search|see|send|serve|set|show|shut|sort|stage|start|stop|submit|suspend|switch|sync|tag|tail|terminate|test|trace|undo|uninstall|unlock|"
+                     r"unmount|unpack|update|upgrade|upload|validate|verify|view|wait|watch|write)(?:e?s)?\b(?=\s)")
 _MAY = re.compile(r"(?i)^(?:(?:tambi[eé]n\s+)?(?:puedes|podr[ií]as|puede|podr[ií]a)|you (?:can|could|may)(?: also)?)\s+")
 # Sentences that lean on something said before make no sense alone.
 _LEANS = re.compile(r"(?i)^(?:si (?:esto|eso|no)\b|esto|eso|as[ií]\b|por ejemplo[:,]?$|ejemplos?\b|aqu[ií]|luego|despu[eé]s|tambi[eé]n|adem[aá]s|pero|en este caso|this\b|that\b|it\b|then\b|also\b|but\b|here\b|for example[:,]?$|examples?\b|if (?:this|that|not)\b)")
@@ -95,13 +101,221 @@ def commands(text):
     return tuple(name for m in _BLOCK.finditer(text) for line in _typed(m[2]) if (name := _name(line)) and name not in _SKIP)
 
 
+_SHELL_LANG = frozenset("sh bash shell zsh console powershell ps1".split())
+_BLOCK_LANG = re.compile(r"(?ms)^[ \t]*(```|~~~)([^\n]*)\n(.*?)^[ \t]*\1[ \t]*$")
+_HEAD = re.compile(r"(?m)^(#{1,4})\s+(.+?)\s*$")
+_GENERIC_HEAD = re.compile(r"(?i)^(?:ejemplo|example|c[oó]mo se hace|how to do it|pr[aá]ctica|practice|soluci[oó]n|solution)\b")
+_SHELL_CTRL = re.compile(r"^(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|function|select|\{|\}|\(|\)|<<)\b|<<\s*['\"]?\w+")
+_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_COMMENT = re.compile(r"^\s*#\s*(.+?)\s*$")
+_INLINE_COMMENT = re.compile(r"\s+#\s+([^#]+?)\s*$")
+_CLI_FLAG_OR_PATH = re.compile(r"(?:^|\s)--?[A-Za-z0-9]|/")
+_KNOWN_CLI = frozenset("""
+docker kubectl oc git grep find tar chmod chown chgrp usermod useradd systemctl journalctl
+nmcli firewall-cmd dnf rpm ip ss mount semanage restorecon setsebool podman ln cp mv mkdir
+head tail cut sort uniq awk sed tr wc curl wget ssh scp rsync ping dig ps kill free df du
+lsblk sysctl apt helm tofu terraform ansible ansible-playbook ansible-vault promtool nginx
+openssl lvextend lvcreate vgcreate crontab ufw nft iptables
+""".split())
+
+
+def _lead_candidates(text):
+    """Candidate task sentences from the paragraph immediately before a code block."""
+    lines = []
+    for raw in reversed(text.rstrip().splitlines()):
+        s = raw.strip()
+        if s.startswith("#"):
+            break  # what is above the heading speaks of something else
+        if not s:
+            if lines:
+                break
+            continue
+        if s.startswith(("```","~~~","|")):
+            break
+        lines.append(s)
+        if re.match(r"(?:[-*>+]|\d+[.)])\s",s):  # the last item of a list, not the whole list
+            break
+    if not lines:
+        return []
+    para = " ".join(reversed(lines))
+    sents = [re.sub(r"^\s*(?:[-*>]|\d+[.)])\s+","",x).strip()
+             for x in re.split(r"(?<=[.!?])\s+(?=[\w¿¡«\"`(])",para)]
+    sents = [re.sub(r"\s+"," ",re.sub(r"\s*\((?:ver|véase|see|consulta)\b[^)]*\)","",s,flags=re.I)).rstrip(" :.,")
+             for s in sents if s]
+    out = []
+    for s in reversed(sents[-2:] if len(sents)<=3 else sents[-1:]):
+        if 3<=len(s.split())<=26 and not _LEANS.match(s) and not _SHOWS.search(s):
+            out.append(s)
+    return out
+
+
 def _lead(text):
     """The sentence right before a command, when it stands on its own."""
-    line = text.rstrip().rsplit("\n",1)[-1].strip()
-    line = re.sub(r"^\s*(?:[-*>]|\d+[.)])\s+","",re.split(r"(?<=[.!?])\s+(?=[\w¿¡«\"`(])",line)[-1]).strip()
-    # A comment of the book in brackets says nothing about the task.
-    line = re.sub(r"\s+"," ",re.sub(r"\s*\((?:ver|véase|see|consulta)\b[^)]*\)","",line,flags=re.I)).rstrip(" :.,")
-    return line if 3<=len(line.split())<=26 and not _LEANS.match(line) and not _SHOWS.search(line) else ""
+    candidates = _lead_candidates(text)
+    for cand in candidates:
+        if _task(cand):
+            return cand
+    return candidates[0] if candidates else ""
+
+
+def _parse_shell_line(line,shell_tagged):
+    """(command, inline_comment) for a prompted line, or an unprompted CLI line inside a shell fence."""
+    m = _PROMPT.match(line)
+    if m:
+        return next(g for g in m.groups() if g).strip(),""
+    if not shell_tagged:
+        return "",""
+    s = line.strip()
+    if not s or s.startswith("#") or _SHELL_CTRL.match(s) or _ASSIGN.match(s) or s.startswith(("(",")","{","}")):
+        return "",""
+    inline = ""
+    cm = _INLINE_COMMENT.search(s)
+    if cm and s[:cm.start()].count("'")%2==0 and s[:cm.start()].count('"')%2==0:
+        inline = cm[1].strip()
+        s = s[:cm.start()].strip()
+    prog = _name(s)
+    if not prog or prog in _SKIP:
+        return "",""
+    if prog not in _KNOWN_CLI and not _CLI_FLAG_OR_PATH.search(s):
+        return "",""
+    return s,inline
+
+
+def command_exercises(entries,lang="es",*,unsafe=None,secret=None,limit=12):
+    """Safe CLI command exercises whose source explicitly states what task to solve.
+
+    Nothing is invented: commands without a task sentence, comment or definition are skipped."""
+    found,seen_cmd,seen_task = [],set(),set()
+    for doc_title,text in entries:
+        # A comment of a command is not a heading. The blanks keep every place where it was.
+        prose = _BLOCK_LANG.sub(lambda m:re.sub(r"[^\n]"," ",m[0]),text)
+        headings = [(m.start(),len(m[1]),m[2].strip()) for m in _HEAD.finditer(prose)]
+
+        def heading_at(pos):
+            stack = []
+            for hpos,lvl,htxt in headings:
+                if hpos>pos:
+                    break
+                while stack and stack[-1][0]>=lvl:
+                    stack.pop()
+                stack.append((lvl,htxt))
+            for _lvl,htxt in reversed(stack):
+                if not _GENERIC_HEAD.match(htxt):
+                    return htxt
+            return stack[-1][1] if stack else doc_title
+
+        def add(says,cmd,sec_title,listed=False):
+            if len(found)>=limit:
+                return
+            if not cmd or len(cmd)>160 or len(cmd.split())<2 or cmd.endswith((".",":",",")):
+                return
+            prog = _name(cmd)
+            if not prog or prog in _SKIP:
+                return
+            if (unsafe and unsafe.search(cmd)) or (secret and secret.search(cmd)):
+                return
+            task = _alone(_task(says,listed),cmd)
+            if not task or _answers(task,cmd):
+                return
+            k_cmd,k_task = cmd.casefold(),task.casefold()
+            if k_cmd in seen_cmd or k_task in seen_task:
+                return
+            seen_cmd.add(k_cmd)
+            seen_task.add(k_task)
+            found.append({"kind":"command","title":f"{prog} · {sec_title[:60]}","task":task,"answer":cmd})
+
+        end,known = 0,set()
+        for m in _BLOCK_LANG.finditer(text):
+            tag = (m[2] or "").strip().split()[:1]
+            shell_tagged = bool(tag and tag[0].lower() in _SHELL_LANG)
+            before = text[end:m.start()]
+            end = m.end()
+            code = re.sub(r"\\\n\s*"," ",m[3])
+            has_script = any(_SHELL_CTRL.match(l.strip()) or "<<" in l for l in code.splitlines() if l.strip() and not l.strip().startswith("#"))
+            lines = code.splitlines()
+            typed_lines = _typed(m[3])
+            cmds,pending_comment = [],""
+            for raw in lines:
+                s = raw.strip()
+                if not s:
+                    pending_comment = ""
+                    continue
+                cm = _COMMENT.match(raw)
+                if cm:
+                    pending_comment = cm[1]
+                    continue
+                cmd,inline = _parse_shell_line(raw,shell_tagged)
+                if cmd:
+                    cmds.append((cmd,pending_comment or inline))
+                    if (prog := _name(cmd)) and prog not in _SKIP:
+                        known.add(prog)
+                pending_comment = ""
+            sec_title = heading_at(m.start())
+            has_unprompted = shell_tagged and any(not _PROMPT.match(l) and _parse_shell_line(l,True)[0] for l in lines)
+            if len(typed_lines)==1 and not has_unprompted:
+                cmd = typed_lines[0]
+                cmt = next((c for x,c in cmds if x==cmd),"")
+                if cmt:
+                    add(cmt,cmd,sec_title)
+                else:
+                    for cand in _lead_candidates(before):
+                        t = _task(cand)
+                        if t and not _answers(t,cmd):
+                            add(cand,cmd,sec_title)
+                            break
+            else:
+                non_comment = [l.strip() for l in lines if l.strip() and not l.strip().startswith("#")]
+                if not has_script and len(non_comment)==1 and len(cmds)==1:
+                    cmd,cmt = cmds[0]
+                    if cmt:
+                        add(cmt,cmd,sec_title)
+                    else:
+                        for cand in _lead_candidates(before):
+                            t = _task(cand)
+                            if t and not _answers(t,cmd):
+                                add(cand,cmd,sec_title)
+                                break
+                else:
+                    for cmd,cmt in cmds:
+                        if cmt:
+                            add(cmt,cmd,sec_title)
+            if len(found)>=limit:
+                return found
+
+        plain = _BLOCK_LANG.sub("\n",text)
+        term_lines = [x for x in plain.splitlines() if x.strip()]
+        for line,after in zip(term_lines,[*term_lines[1:],""]):
+            if len(found)>=limit:
+                return found
+            m = _TERM.match(line)
+            if not m:
+                continue
+            raw_term = m[1].strip()
+            backticked = len(raw_term)>=2 and raw_term[0]=="`" and raw_term[-1]=="`"
+            term,says,after = raw_term.strip("` "),m[2].strip(),after.strip()
+            pos = text.find(line)
+            sec_title = heading_at(pos if pos>=0 else 0)
+            if term.startswith("-") and _name(after) in known and term.split()[0] in after.split() and not re.search(r":\s|[.;:]$",after) and len(after)<=120:
+                add(says.rstrip(". "),after,sec_title,listed=True)
+            elif (_name(term) in known or (backticked and _name(term) in _KNOWN_CLI)) and re.fullmatch(r"[\x21-\x7e ]+",term) and len(term.split())>=2:
+                add(says.rstrip(". "),term,sec_title,listed=True)
+    return found
+
+
+# What is only understood next to another paragraph does not say what to do on its own.
+_NEEDS = re.compile(r"(?i)\b(?:anterior(?:es|mente)?|siguientes?|arriba|abajo|averiguarlo|hacerlo|lograrlo|conseguirlo|comprobarlo|es[ao]s|est[ao]s|dich[ao]s?|previous(?:ly)?|following|above|below|these|those|do (?:this|that|so|it)|como quieras|as you (?:like|want))\b")
+_USES = re.compile(r"(?i)[,;]?\s+(?:puede[sn]? (?:usar|utilizar|ejecutar)|ejecut[ae]|us[ae]|utiliz[ae]|you can (?:use|run)|run|use)(?:\s+(?:el|la|the)(?:\s+(?:comando|orden|command))?)?$")
+
+
+def _alone(says,command):
+    """The task of an exercise, readable by itself and without naming its command. Empty when it cannot be."""
+    says = re.sub(r"(?i)^(?:para|to)\s+","",_USES.sub("",says)).strip(" ,;:")
+    if len(says.split())<3 or _NEEDS.search(says) or re.search(r"(?i),\s+(?:puede[sn]?|you (?:can|may))\b",says):
+        return ""
+    words = [w for w in re.findall(r"[\w.-]+",command) if w not in ("sudo",)][:2]
+    if words and any(code.strip().removeprefix("sudo ").startswith(" ".join(words)) for code in re.findall(r"`([^`]+)`",says)):
+        return ""
+    return says[:1].upper()+says[1:]
 
 
 def _task(says,listed=False):

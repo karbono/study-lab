@@ -245,6 +245,121 @@ class Discover(Case):
         self.assertEqual(discover.clean([dict(title="<b>A</b>",licence="CC0",terms="javascript:1",url="https://a.org")])[0],
                          dict(title="A",author="",licence="CC0",terms="",url="https://a.org"))
 
+    def test_plan_filters_noise_orders_and_caps_official_docs(self):
+        blob = lambda path,size=2000: dict(type="blob",path=path,size=size)
+        tree = [
+            blob("STYLE.md"), blob("COMPONENTS.md"), blob("AGENTS.md"), blob("CONTRIBUTING.md"),
+            blob("_vale/config/accept.txt"), blob("_vendor/github.com/docker/cli/docs/reference/run.md"),
+            blob("content/includes/compose/networks.md"), blob("content/blog/news.md"),
+            blob("content/release-notes/v1.md"), blob("archetypes/guides.md"),
+            blob("layouts/list.md"), blob("templates/page.md"),
+            blob("content/manuals/reference/cli.md"),
+            *(blob(f"content/manuals/engine/guides/g{i}.md") for i in range(15)),
+            *(blob(f"content/manuals/compose/how-tos/c{i}.md") for i in range(12)),
+            blob("content/manuals/intro/overview.md"),
+            blob("content/manuals/concepts/architecture.md"),
+            blob("content/manuals/install/linux.md"),
+            *(blob(f"content/manuals/build/b{i}.md") for i in range(12)),
+        ]
+        chapters,total = discover.plan(tree,lang="es",topic="Docker",ref="docker/docs")
+        paths = [x["path"] for _,pages in chapters for x in pages]
+        self.assertLessEqual(len(paths),discover.MAX_DOCS)
+        self.assertLess(len(paths),total)
+        for bad in ("STYLE.md","COMPONENTS.md","AGENTS.md","CONTRIBUTING.md","_vale/","_vendor/","includes/","blog/","release-notes/","archetypes/","layouts/","templates/","reference/"):
+            self.assertFalse(any(bad in p for p in paths),bad)
+        self.assertTrue(paths[0].endswith("intro/overview.md"))
+        self.assertLess(paths.index("content/manuals/concepts/architecture.md"),paths.index("content/manuals/install/linux.md"))
+        self.assertLess(paths.index("content/manuals/install/linux.md"),next(i for i,p in enumerate(paths) if "guides/" in p))
+        by_area = {}
+        for _,pages in chapters:
+            for x in pages:
+                area = discover._parts(x["path"])[0][0]
+                by_area[area] = by_area.get(area,0)+1
+        self.assertTrue(all(n<=discover.MAX_AREA for n in by_area.values()),by_area)
+        # Asking for a folder name puts that area first.
+        comp_ch,_ = discover.plan(tree,lang="es",topic="Docker compose",ref="docker/docs")
+        self.assertEqual(discover._parts(comp_ch[0][1][0]["path"])[0][0],"compose")
+        # Asking for "networks" puts the matching subfolder first.
+        tree_net = [*tree,blob("content/manuals/engine/network/bridge.md"),blob("content/manuals/engine/network/overlay.md")]
+        net_ch,_ = discover.plan(tree_net,lang="es",topic="Docker networks",ref="docker/docs")
+        self.assertIn("engine/network/",net_ch[0][1][0]["path"])
+
+    def test_official_docs_drop_redirects_stubs_group_chapters_and_warn(self):
+        import build
+        long_text = lambda heading,body: f"---\ntitle: {heading}\n---\n\n"+(body+" ")*12
+        blob = lambda path,size=2000: dict(type="blob",path=path,size=size)
+        repo = dict(full_name="docker/docs",license=dict(key="apache-2.0"),owner=dict(login="docker"),default_branch="main")
+        tree = dict(tree=[
+            blob("content/manuals/intro/overview.md"),
+            blob("content/manuals/concepts/containers.md"),
+            blob("content/manuals/install/linux.md"),
+            blob("content/manuals/compose/networking.md"),
+            blob("content/manuals/redirect-fm.md"),
+            blob("content/manuals/redirect-html.md"),
+            blob("content/manuals/stub.md"),
+            blob("content/manuals/extra.mdx"),
+            *(blob(f"content/manuals/build/p{i}.md") for i in range(30)),
+        ])
+        pages = {
+            "overview.md": long_text("Overview","Docker packages applications and their dependencies into portable containers for reliable runs."),
+            "containers.md": long_text("Containers","A container isolates processes and filesystems while sharing the host kernel cleanly."),
+            "linux.md": long_text("Install on Linux","Install Docker Engine on Linux using the official package repository and verify with hello-world."),
+            "networking.md": long_text("Compose networking","Docker Compose creates a default bridge network so services reach each other by name."),
+            "redirect-fm.md": "---\ntitle: Old\nredirect_to: /new/\n---\n\nMoved page content repeated here to look long enough.",
+            "redirect-html.md": '<meta http-equiv="refresh" content="0;url=/new/"><p>Redirecting</p>',
+            "stub.md": "---\ntitle: Empty\n---\n\nJust a short stub.",
+            "extra.mdx": "---\ntitle: Extra\n---\nimport Box from './Box'\n\n"+("Learn how Docker builds cached image layers efficiently. "*12),
+        }
+        def raw(url,data):
+            name = url.rsplit("/",1)[-1]
+            return pages.get(name,long_text(name.removesuffix(".md"),"Docker builds image layers efficiently from instructions in a Dockerfile every time.")).encode()
+        self.net(api=lambda url,data: tree if "/trees/" in url else repo,raw=raw)
+        job = self.collect([dict(site="github",ref="docker/docs")],text="Docker",lang="es")
+        self.assertEqual(job["state"],"done")
+        self.assertGreater(job["brought"][0]["left"],0)
+        self.assertEqual(job["brought"][0]["url"],"https://docs.docker.com/")
+        folder = self.root/"free"/job["folder"]
+        meta = json.loads((folder/"course.json").read_text())["sources"]
+        entry = next(iter(meta.values()))
+        self.assertEqual(entry["kind"],"official")
+        self.assertEqual(entry["docs_url"],"https://docs.docker.com/")
+        self.assertGreater(entry["left"],0)
+        md_files = sorted(p for p in (folder/"docker docs").rglob("*.md") if p.is_file())
+        saved_md = [p.relative_to(folder/"docker docs").as_posix() for p in md_files]
+        self.assertLessEqual(len(saved_md),discover.MAX_DOCS)
+        self.assertFalse(any("redirect" in p or "stub" in p for p in saved_md))
+        chapter_dirs = sorted({p.split("/")[0] for p in saved_md})
+        self.assertTrue(all(discover._NUMBERED_DIR.match(d) for d in chapter_dirs),chapter_dirs)
+        self.assertTrue(any("extra.md" in p for p in saved_md),saved_md)
+        self.assertFalse(any("import Box from" in p.read_text() for p in md_files))
+        draft = build.draft(folder,lang="es",topic="Docker")
+        self.assertTrue(any("https://docs.docker.com/" in w and "consulta" in w for w in draft["warnings"]),draft["warnings"])
+        draft_en = build.draft(folder,lang="en",topic="Docker")
+        self.assertTrue(any("https://docs.docker.com/" in w and "reference pages" in w for w in draft_en["warnings"]),draft_en["warnings"])
+
+
+    def test_what_goes_in_a_plan(self):
+        blob = lambda path,size=2000: dict(type="blob",path=path,size=size)
+        paths = lambda tree: [x["path"] for _,pages in discover.plan(tree)[0] for x in pages]
+        # One folder with everything fills the course. With several, each one leaves room for the rest.
+        self.assertEqual(len(paths([blob(f"docs/p{i}.md") for i in range(50)])),discover.MAX_DOCS)
+        # mdBook keeps the chapters in src/. In any other project that is code.
+        book = paths([blob("src/SUMMARY.md"),blob("src/ch01-start.md"),blob("src/ch02-types.md"),blob("README.md")])
+        self.assertEqual(sorted(book),["src/ch01-start.md","src/ch02-types.md"])
+        self.assertEqual(paths([blob("src/notes.md"),blob("docs/start.md")]),["docs/start.md"])
+
+    def test_an_example_of_a_redirect_is_not_one(self):
+        lesson = "# Redirects\n\nThe browser goes to another page with this line:\n\n```html\n<meta http-equiv=\"refresh\" content=\"0;url=/new/\">\n```\n\nIn a script it is `window.location = '/new'` and it does the same."
+        self.assertFalse(discover._is_redirect(lesson))
+        self.assertTrue(discover._is_redirect('<meta http-equiv="refresh" content="0;url=/new/">\n'+"The page is now in another place of the site. "*20))
+
+    def test_two_pages_with_the_same_name_are_both_saved(self):
+        repo = dict(full_name="ana/curso",license=dict(key="cc-by-4.0"),owner=dict(login="ana"),default_branch="main")
+        tree = dict(tree=[dict(type="blob",path=p,size=2000) for p in ("1-uno/guia.md","1-uno/guia.mdx")])
+        self.net(api=lambda url,data:tree if "/trees/" in url else repo,raw=lambda url,data:b"# X" if url.endswith("x") else b"# Hola")
+        self.collect([dict(site="github",ref="ana/curso")])
+        self.assertEqual(sorted(p.read_text() for p in self.root.rglob("guia*.md")),["# Hola","# X"])
+
 
 class Course(Case):
     """From the search to a course, through the same doors as the page."""

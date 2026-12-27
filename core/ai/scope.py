@@ -46,6 +46,13 @@ practice tema topic parte part guia guide tutorial basico basic basics
 conceptos concept concepts explica explain explanation siguiente next anterior
 previous general overview
 """.split())
+_TITLE_STOP = STOP | frozenset(
+    "apuntes manual libro book doc docs documentacion documentation archivo archivos file files material pdf txt md slides diapositivas".split()
+)
+_SHORT_STOP = frozenset(
+    "de en el la al un no si lo se su mi me tu te es os as in on of to by at or an is be do it if so up we he my us".split()
+)
+_LEAD_NUM = re.compile(r"^(?:\d{1,3}[\s._)-]+)+")
 MAX_FILES = 400
 # "Linux" does not name SR Linux, nor "cloud" Google Cloud.
 PLAIN = frozenset("active check cloud database directory google linux microsoft point server storage".split())
@@ -409,6 +416,49 @@ def _names(name):
     return re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name.replace("/", " ").replace("_", " "))
 
 
+def _own_name(path):
+    base = str(path or "").rstrip("/").rsplit("/", 1)[-1]
+    base = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", base)
+    base = _LEAD_NUM.sub("", base)
+    return base.replace("_", " ").replace("-", " ").strip()
+
+
+def _doc_title(row):
+    head = _HEAD.search(str(row.get("text") or "")[:2000])
+    if head:
+        return head.group(1).strip()
+    blocks = row.get("blocks") or []
+    return str(blocks[0][0]).strip() if blocks and blocks[0] else ""
+
+
+def _candidate_in_label(candidate, label):
+    if not candidate or not label:
+        return False
+    label_folded = _fold(label)
+    label_words = _asked(label)
+    words = [w for w in _WORD.findall(_fold(candidate)) if w not in _TITLE_STOP]
+    if words:
+        return all(any(w == lw or _near(w, lw) for lw in label_words) for w in words)
+    stem = re.sub(r"[^a-z0-9#]+", " ", _fold(candidate)).strip()
+    if len(stem) == 2 and not stem.isdigit() and stem not in _SHORT_STOP and " " not in stem:
+        return bool(re.search(r"(?<![a-z0-9])" + re.escape(stem) + r"(?![a-z0-9])", label_folded))
+    return False
+
+
+def _named_in_course(row, label):
+    return bool(label) and (
+        _candidate_in_label(_own_name(row["name"]), label)
+        or _candidate_in_label(_doc_title(row), label)
+    )
+
+
+def _part_in_course(key, label):
+    if not label:
+        return False
+    part = key.split("#", 1)[1] if "#" in key else _own_name(key)
+    return _candidate_in_label(part, label)
+
+
 def judge(files, topic="", *, hint="", known="", loose=False, path_id="", omit=(), keep=(), updating=False, lang="es", ai=False):
     """Classify each source. `ai` is accepted and never required: it does not change a verdict.
 
@@ -442,7 +492,7 @@ def judge(files, topic="", *, hint="", known="", loose=False, path_id="", omit=(
     asked = _asked(label) or _asked(topic)
     # "Servers with Python": Python decides. Common words only count when there is nothing better.
     asked = {w for w in asked if _weight(w) >= 1} or asked
-    if loose and not any(asked & r["strong"] for r in rows):
+    if loose and not any(asked & r["strong"] or _named_in_course(r, label) for r in rows):
         topic = label = ""
         asked = set()
     topic_hits = _topic_hits(label) or _topic_hits(topic) if topic else []
@@ -457,7 +507,7 @@ def judge(files, topic="", *, hint="", known="", loose=False, path_id="", omit=(
             out[name] = item(name, "keep", "in")
         elif name in omit:
             out[name] = item(name, "omit", "out", False)
-        elif asked & r["strong"]:
+        elif asked & r["strong"] or _named_in_course(r, label):
             out[name] = item(name, "in", "in")
         elif topic_hits and r["hits"] and r["many"] >= 5 and _related(topic_hits, r["hits"]):
             out[name] = item(name, "related", "related", as_=_label(r["hits"], topic_hits) or label)
@@ -515,7 +565,11 @@ def judge(files, topic="", *, hint="", known="", loose=False, path_id="", omit=(
                 items.append(item(key, "omit", "out", False))
             elif len(_bag(text[:20000])) >= PART:
                 vector = _vector(_sample(text, 60000))
-                if asked & set(list(vector)[:40]) or _alike(vector, _vector(_sample("\n".join(t for k, t in parts if k != key)))) >= APART:
+                part = key.split("#", 1)[1] if "#" in key else key.rsplit("/", 1)[-1]  # the file or its folder say nothing of one section
+                if (asked & (_bag(_names(part)) | set(list(vector)[:40]))
+                        or _part_in_course(key, label)
+                        or (topic_hits and _related(topic_hits, _hits(_names(part) + " " + text[:4000])))
+                        or _alike(vector, _vector(_sample("\n".join(t for k, t in parts if k != key)))) >= APART):
                     continue
                 if base is None:
                     base = _vector("\n".join(_sample(x["text"], 60000) for x in sure if x is not r))

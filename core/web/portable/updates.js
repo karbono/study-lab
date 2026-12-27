@@ -1,6 +1,6 @@
 "use strict";
 // New versions: what they bring, and installing them without leaving the page.
-window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page }) => {
+window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page, catalog }) => {
   let state = null, note = "", bad = false, waiting = false;
   const lang = () => t("en", "es");
   const WHY = {
@@ -98,10 +98,34 @@ window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page }) =
   }
   function draw() {
     if (!state) {
-      api().then(j => { state = j; if (j.step) follow(j.version); else paint(); }).catch(e => { state = {}; note = cause(e); bad = true; paint(); });
+      if (catalog?.().updates === false) {
+        state = { loginBlocked: true }; note = why("login"); bad = true;
+        return [box(status(),
+          info(t("Start the server with STUDY_API_TOKEN or STUDY_AUTO_KEY=1 to check updates from this page.", "Arranca el servidor con STUDY_API_TOKEN o STUDY_AUTO_KEY=1 para buscar actualizaciones desde esta página.")),
+          p(t("Or update manually from the Study Lab folder:", "O actualiza a mano desde la carpeta de Study Lab:")),
+          copyBox("git pull\ndocker compose up -d --build"),
+          row(Object.assign(el("a", "btn quiet", t("Back to academy", "Volver a la academia")), { href: "/portable/index.html" })))];
+      }
+      api().then(j => { state = j; if (j.step) follow(j.version); else paint(); }).catch(e => {
+        state = { loginBlocked: String(e?.message || "") === "Login required" };
+        note = cause(e); bad = true; paint();
+      });
       return [info(t("Loading…", "Cargando…"))];
     }
-    if (!state.version) return [status(), row(btn(t("Try again", "Reintentar"), () => { state = null; note = ""; bad = false; paint(); }, true, { id: "update-retry" }))];
+    if (!state.version) {
+      const home = Object.assign(el("a", "btn quiet", t("Back to academy", "Volver a la academia")), { href: "/portable/index.html" });
+      if (state.loginBlocked) {
+        return [box(status(),
+          info(t("Start the server with STUDY_API_TOKEN or STUDY_AUTO_KEY=1 to check updates from this page.", "Arranca el servidor con STUDY_API_TOKEN o STUDY_AUTO_KEY=1 para buscar actualizaciones desde esta página.")),
+          p(t("Or update manually from the Study Lab folder:", "O actualiza a mano desde la carpeta de Study Lab:")),
+          copyBox("git pull\ndocker compose up -d --build"),
+          row(home))];
+      }
+      return [box(status(),
+        p(t("You can also update manually from the Study Lab folder:", "También puedes actualizar a mano desde la carpeta de Study Lab:")),
+        copyBox("git pull\ndocker compose up -d --build"),
+        row(btn(t("Try again", "Reintentar"), () => { state = null; note = ""; bad = false; paint(); }, true, { id: "update-retry" }), home))];
+    }
     const x = state.latest, off = { disabled: waiting };
     const now = box(el("h3", "", t("Your version: ", "Tu versión: ") + state.version),
       p(x ? t("There is a newer one.", "Hay una más nueva.") : state.enabled ? t("It is the latest one that is known.", "Es la última que se conoce.") : t("The daily look is off on this server.", "La búsqueda diaria está apagada en este servidor.")),

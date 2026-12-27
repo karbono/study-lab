@@ -431,7 +431,7 @@ def run_exam(body):
 
 CHECKS_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_CHECKS")=="1"
 LAB_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_RHCSA_LABS")=="1"
-IMPORT = {"/api/import/"+x for x in ("draft","publish","review","proposal","brief","revise","confirm","drafts","open","discard","scan","plan","job","example","aside","restore",*catalog.FIND)}
+IMPORT = {"/api/import/"+x for x in ("draft","publish","review","fill","proposal","brief","revise","confirm","reload","drafts","open","discard","scan","plan","job","example","aside","restore",*catalog.FIND)}
 # Both interfaces use one stylesheet and one icon set. The alias keeps them inside the offline scope.
 SHARED = {"/portable/shell.css":["style.css"],"/portable/living.css":["living.css"],"/portable/session.css":["session.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
           "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/flow.js":["flow.js"],"/portable/living.js":["living.js"],"/portable/session.js":["session.js"]}
@@ -464,8 +464,8 @@ _REF = re.compile(r'(<(?:script|link)\b[^>]*?\b(?:src|href)=")([\w/-]+\.(?:js|cs
 # Free photos and fonts of the app. The login page needs them too.
 ASSET = re.compile(r"/portable/(photos/[a-z]+(-s)?\.webp|fonts/[a-z]+\.woff2)")
 COVER = re.compile(r"/portable/covers/([a-z0-9][a-z0-9_-]{0,62})/([a-z0-9-]+\.[a-z]+)")
-LIMITS = {"/api/study":64_000,"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/proposal":4_000_000,
-          "/api/import/review":64_000,"/api/import/seek":64_000,"/api/import/page":900_000,"/api/import/bring":64_000,
+LIMITS = {"/api/study":64_000,"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/reload":22_000_000,"/api/import/proposal":4_000_000,
+          "/api/import/fill":2_500_000,"/api/import/review":64_000,"/api/import/seek":64_000,"/api/import/page":900_000,"/api/import/bring":64_000,
           "/api/labs":100_000,"/api/cover":2_100_000}
 ALLOWED = {"localhost","127.0.0.1","[::1]"} | set(os.getenv("STUDY_HOSTS","").split(","))
 
@@ -1041,6 +1041,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "downloaders":downloads.enabled(),"transcribe":importlib.util.find_spec("faster_whisper") is not None,
                 "defaultLab":lab if (lab:=os.getenv("STUDY_DEFAULT_LAB")) in catalog.library.PROVIDERS else "theory",
                 "brand":os.getenv("STUDY_NAME","Study Lab")[:60],
+                "updates":API_MODE == "auth",
                 "ai":provider.mode()})
         if self.path.startswith("/api/import/jobs/"):
             job = self.path.rsplit("/",1)[1]

@@ -14,6 +14,91 @@ window.StudyAI = (t, request, source) => {
   const offline = () => t("Offline. Reconnect to Study Lab and try again.", "Sin conexión. Vuelve a conectarte a Study Lab e inténtalo de nuevo.");
   const tiny = () => t("Small model. It often makes mistakes.", "Modelo pequeño. Se equivoca a menudo.");
   const guide = () => t("Course excerpts", "Fragmentos del curso");
+  const isEs = () => t("en", "es") === "es";
+  function redact(text) {
+    return String(text || "")
+      .replace(/-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END[^\n-]*-----|$)/g, "[…]")
+      .replace(/(\b[\w-]*(?:api[_-]?key|password|token|secret)[\w-]*["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:bearer|basic)\s+\S+|\S+)/gi, "$1[…]")
+      .replace(/(\bauthorization["']?\s*[:=]\s*["']?(?:bearer|basic)\s+)[^\s"'$<{]+/gi, "$1[…]")
+      .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]*:)[^\s\/]+@/gi, "$1[…]@")
+      .replace(/(\s--?(?:password|passwd|pass|token|secret|api-?key)(?:[ \t]+|=))(?:"(?:\\.|[^"\\])*"|'[^']*'|\S+)/gi, "$1[…]")
+      .replace(/\b(?:sk-[a-zA-Z0-9_-]{20,}|AKIA[A-Z0-9]{16}|ghp_\w{20,})/g, "[…]");
+  }
+  function buildPrompt(spec = {}) {
+    const es = isEs();
+    const mode = spec.mode || "explain";
+    const headers = {
+      hint: es ? "Dame una pista breve para este ejercicio sin escribir la solución completa. Dime qué mirar primero y por qué."
+        : "Give me one short hint for this exercise without writing the full solution. Tell me what to check first and why.",
+      explain: es ? "Explícame esto paso a paso y con claridad." : "Explain this step by step clearly.",
+      review: es ? "Revisa lo que he hecho frente al enunciado. Señala el primer error o mejora y cómo comprobarlo."
+        : "Review my work against the task. Point out the first mistake or improvement and how to verify it.",
+      quiz: es ? "Hazme una pregunta práctica de repaso sobre este material y espera mi respuesta."
+        : "Ask me one practice question on this material and wait for my answer.",
+      exercise: es ? "Propón un ejercicio práctico parecido a este, con pistas por separado y sin dar la solución primero."
+        : "Suggest a similar hands-on exercise, with separate hints and without giving the solution first.",
+      conflict: es ? "Dos fuentes de mi curso se contradicen. Ayúdame a decidir cuál es correcta hoy, en qué contexto o versión aplica cada una y cómo comprobarlo."
+        : "Two sources in my course disagree. Help me decide which one is accurate today, which context or version each applies to, and how to verify it.",
+    };
+    const parts = [headers[mode] || headers.explain];
+    if (spec.conflict) {
+      if (spec.topic) parts.push((es ? "Tema: " : "Topic: ") + redact(spec.topic).slice(0, 240));
+      const fmtSide = (label, side) => {
+        if (!side) return "";
+        const meta = [side.title, side.kindLabel, side.date || (es ? "sin fecha" : "no date"), side.old ? (es ? "anticuado: " : "outdated: ") + side.old : ""].filter(Boolean).join(" · ");
+        return (es ? `Opción ${label}` : `Option ${label}`) + (meta ? ` (${meta})` : "") + ":\n" + redact(side.text || "").slice(0, 1200);
+      };
+      const aText = fmtSide("A", spec.conflict.a), bText = fmtSide("B", spec.conflict.b);
+      if (aText) parts.push(aText);
+      if (bText) parts.push(bText);
+    }
+    if (spec.task && String(spec.task).trim()) parts.push((es ? "Ejercicio / Tema:\n" : "Exercise / Topic:\n") + redact(spec.task).trim().slice(0, 1500));
+    if (spec.question && String(spec.question).trim()) parts.push((es ? "Mi pregunta:\n" : "My question:\n") + redact(spec.question).trim().slice(0, 1500));
+    if (spec.work && String(spec.work).trim()) parts.push((es ? "Lo que he escrito / hecho:\n" : "What I wrote / did:\n") + redact(spec.work).trim().slice(0, 1800));
+    if (spec.check && String(spec.check).trim()) parts.push((es ? "Resultado de la comprobación:\n" : "Check result:\n") + redact(spec.check).trim().slice(0, 1200));
+    const excerpts = Array.isArray(spec.excerpts) ? spec.excerpts.filter(x => x && (x.text || x.title)).slice(0, 3) : [];
+    if (excerpts.length) {
+      const lines = excerpts.map((h, i) => `[${i + 1}] ${redact(h.title || (es ? "Fragmento" : "Excerpt")).slice(0, 160)}\n${redact(h.text || "").slice(0, 900)}`);
+      parts.push((es ? "Fragmentos del curso:\n" : "Course excerpts:\n") + lines.join("\n\n"));
+    }
+    const out = parts.join("\n\n");
+    return out.length > 5200 ? out.slice(0, 5190).trimEnd() + "\n[…]" : out;
+  }
+  function handoff(spec = {}) {
+    const prompt = spec.prompt || buildPrompt(spec);
+    const hasMaterial = Boolean(spec.prompt || (Array.isArray(spec.excerpts) && spec.excerpts.length) || spec.conflict);
+    const hasWork = Boolean((spec.work && String(spec.work).trim()) || (spec.check && String(spec.check).trim()));
+    const status = note("");
+    status.setAttribute("role", "status");
+    const pre = node("pre", "", prompt);
+    const preview = node("details", "ai-handoff-preview", node("summary", "", t("Preview text to copy", "Ver texto que se copia")), pre);
+    const label = spec.label || t("Copy for a free AI", "Copiar para una IA gratuita");
+    const copyBtn = button(label, async () => {
+      const ok = await StudyFlow.copy(prompt);
+      if (ok) {
+        copyBtn.textContent = t("Copied", "Copiado");
+        status.textContent = t("Copied. Paste it into any free AI you use.", "Copiado. Pégalo en la IA gratuita que uses.");
+        setTimeout(() => { copyBtn.textContent = label; }, 2400);
+      } else {
+        preview.open = true;
+        getSelection().selectAllChildren(pre);
+        status.textContent = t("Select and copy the text below.", "Selecciona y copia el texto de abajo.");
+      }
+    }, spec.primary !== false);
+    const connectLink = spec.connect !== false ? Object.assign(node("a", "btn quiet", t("Connect an AI here", "Conectar una IA aquí")), { href: "/portable/index.html?view=ai" }) : null;
+    const warningText = hasMaterial
+      ? (hasWork
+        ? t("Includes excerpts of your material and what you wrote. Remove any personal data or secrets first and share it only where you may.",
+          "Lleva fragmentos de tu material y lo que has escrito. Quita antes cualquier dato personal o secreto y compártelo solo donde puedas.")
+        : t("Includes excerpts of your material. Remove any personal data or secrets first and share it only where you may.",
+          "Lleva fragmentos de tu material. Quita antes cualquier dato personal o secreto y compártelo solo donde puedas."))
+      : (hasWork
+        ? t("Includes your question and what you wrote. Remove any personal data or secrets first.",
+          "Lleva tu pregunta y lo que has escrito. Quita antes cualquier dato personal o secreto.")
+        : t("Includes your question. Remove any personal data or secrets first.",
+          "Lleva tu pregunta. Quita antes cualquier dato personal o secreto."));
+    return node("div", "ai-handoff stack", row(copyBtn, connectLink), status, note(warningText), preview);
+  }
   function why(code) {
     const messages = {
       address: t("Check the address. Use HTTPS on the internet and avoid redirects.", "Revisa la dirección. Usa HTTPS en internet y evita las redirecciones."),
@@ -41,32 +126,40 @@ window.StudyAI = (t, request, source) => {
     }
     return messages[code] || t("Unreadable response. Check the model and try again.", "No se entiende la respuesta. Revisa el modelo y vuelve a probar.");
   }
-  // The little formatting a model writes, as nodes: code, bold, lists and titles. Anything else stays as text.
   function rich(text) {
     const inline = line => line.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).filter(Boolean).map(x =>
       /^`[^`]+`$/.test(x) ? node("code", "", x.slice(1, -1)) : /^\*\*[^*]+\*\*$/.test(x) ? node("strong", "", x.slice(2, -2)) : x);
-    return node("div", "ai-text", String(text).split(/^[ \t]*```.*$/m).flatMap((part, n) => {
-      if (n % 2) {
-        const lines = part.replace(/^\n|\s+$/g, "").split("\n"), gap = Math.min(...lines.filter(x => x.trim()).map(x => x.match(/^ */)[0].length));
-        return node("pre", "", node("code", "", lines.map(x => x.slice(Number.isFinite(gap) ? gap : 0)).join("\n")));
-      }
-      return part.split("\n").filter(x => x.trim()).map(x => {
+    return node("div", "ai-text", window.StudyAI.fences(text).flatMap(part => {
+      if (part.code) return node("pre", "", node("code", "", part.text));
+      return part.text.split("\n").filter(x => x.trim()).map(x => {
         const title = x.match(/^#{1,6}\s+(.*)/), item = x.match(/^\s*(?:[-*•]|(\d{1,2})[.)])\s+(.*)/);
         return title ? node("p", "", node("strong", "", inline(title[1]))) : item ? node("p", "ai-item", node("span", "", item[1] ? item[1] + "." : "•"), node("span", "", inline(item[2]))) : node("p", "", inline(x));
       });
     }));
   }
-  function reply(r, mode, actions) {
+  function reply(r, mode, actions, opts = {}) {
     const hits = r.sources || [];
     const refs = hits.length ? node("details", "card ai-refs", node("summary", "", t("Sources", "Fuentes") + " · " + hits.length), hits.map((h, n) => r.ai && !r.small ? node("div", "ai-ref", node("b", "", "[" + (n + 1) + "]"), source(h)) : source(h))) : null;
     if (refs) refs.open = mode !== "hint" && (r.small || mode === "explain" || !r.ai);
     const label = r.ai ? r.model : guide();
+    const sugRow = r.suggestions?.length ? row(...r.suggestions.map(x => opts.onSuggest ? Object.assign(node("button", "fchip", x), { type: "button", onclick: () => opts.onSuggest(x) }) : node("span", "chip", x))) : null;
+    const freeHandoff = !r.ai ? handoff({
+      mode,
+      question: opts.query || "",
+      task: opts.task || "",
+      work: opts.work || "",
+      check: opts.check || "",
+      excerpts: hits,
+      connect: Boolean(r.connect || opts.connect !== false),
+      primary: true,
+    }) : null;
     const text = node("div", "ai-reply stack",
       node("strong", "kicker", label), r.error && warning(why(r.error)),
       r.outside && warning(t("This is not from your course. Double-check it.", "Esto no sale de tu curso: compruébalo")),
       r.small && warning(tiny()), rich(r.answer || offline()),
-      r.suggestions?.length ? row(...r.suggestions.map(x => node("span", "chip", x))) : null,
-      r.connect && Object.assign(node("a", "", t("Connect AI", "Conecta una IA")), { href: "/portable/index.html?view=ai" }),
+      sugRow,
+      freeHandoff,
+      r.ai && r.connect && Object.assign(node("a", "", t("Connect AI", "Conecta una IA")), { href: "/portable/index.html?view=ai" }),
       actions);
     return node("div", "stack", r.small && refs, text, !r.small && refs);
   }
@@ -77,7 +170,7 @@ window.StudyAI = (t, request, source) => {
     Groq: "https://console.groq.com/keys", OpenRouter: "https://openrouter.ai/settings/keys",
   };
   const pending = new WeakMap();
-  function run(out, work, stoppable = true) {
+  function run(out, work, stoppable = true, fallback = null) {
     if (pending.has(out)) return Promise.resolve();
     const controller = new AbortController();
     pending.set(out, controller);
@@ -85,7 +178,8 @@ window.StudyAI = (t, request, source) => {
     const stop = button(t("Stop", "Parar"), () => controller.abort("stopped"));
     out.replaceChildren(row(note(stoppable ? t("Asking…", "Consultando…") : t("Saving…", "Guardando…")), stoppable && stop));
     return work(controller.signal).catch(e => {
-      out.replaceChildren(warning(why(controller.signal.reason || e.code || (e instanceof TypeError ? "offline" : "invalid"))));
+      const spec = typeof fallback === "function" ? fallback() : fallback;
+      out.replaceChildren(node("div", "stack", warning(why(controller.signal.reason || e.code || (e instanceof TypeError ? "offline" : "invalid"))), spec ? handoff(spec) : null));
     }).finally(() => { clearTimeout(timer); pending.delete(out); });
   }
   // A redraw after checking an exercise must not erase the open conversation.
@@ -114,22 +208,38 @@ window.StudyAI = (t, request, source) => {
         field.focus();
         return;
       }
+      const ctx = { query: mode === "review" ? "" : value, task: task.slice(0,1800), work: mode === "review" ? value : "", check: checked || "" };
       for (const b of buttons.children) b.disabled = true;
       await run(out, async signal => {
-        const query = mode === "review" ? "" : value;
-        const r = await request({ mode, query, task: task.slice(0,1800), history, work: mode === "review" ? value : "", check: checked || "" }, signal);
+        const r = await request({ mode, ...ctx, history }, signal);
         signal.throwIfAborted();
         history.push("Student: " + (value || mode), "Tutor: " + (r.answer || ""));
         history.splice(0,Math.max(0,history.length-6));
-        out.replaceChildren(reply(r,mode,actions?.(r)));
+        out.replaceChildren(reply(r, mode, actions?.(r), { ...ctx, onSuggest: w => { field.value = w; ask("explain"); } }));
         if (field.value.trim() === value) field.value = "";
         check.checked = false;
-      });
+      }, true, () => ({ mode, ...ctx, question: ctx.query }));
       for (const b of buttons.children) b.disabled = false;
+    }
+    async function copyForFreeAI() {
+      if (pending.has(out)) return;
+      panel.refreshCheck();
+      const value = field.value.trim(), checked = check.checked && result?.();
+      const mode = value || checked ? "review" : "explain";
+      let excerpts = [];
+      try {
+        const r = await request({ mode: "excerpts", query: (value || task).slice(0, 600) }); // Only looks inside the course: no AI is asked.
+        if (Array.isArray(r?.sources)) excerpts = r.sources;
+      } catch {}
+      const spec = { mode, question: mode === "review" ? "" : value, task: task.slice(0, 1800), work: mode === "review" ? value : "", check: checked || "", excerpts };
+      const boxNode = handoff(spec);
+      out.replaceChildren(boxNode);
+      boxNode.querySelector("button")?.click();
     }
     buttons.append(button(t("Give me a hint", "Dame una pista"), () => ask("hint"), true),
       button(t("Explain it", "Explícamelo"), () => ask("explain")),
-      button(t("Review my work", "Revisa lo que he hecho"), () => ask("review")));
+      button(t("Review my work", "Revisa lo que he hecho"), () => ask("review")),
+      button(t("Copy for a free AI", "Copiar para una IA gratuita"), copyForFreeAI));
     const more = extras && node("details","",node("summary","",t("More practice","Más práctica")),
       row(button(t("Similar exercise","Ejercicio similar"),() => ask("exercise")),
         button(t("Exam question","Pregunta de examen"),() => ask("quiz"))),extras);
@@ -164,7 +274,16 @@ window.StudyAI = (t, request, source) => {
     const now = t("Currently using", "Ahora usas");
     async function load() {
       try { draw(await api()); }
-      catch (e) { wrap.replaceChildren(node("div", "stack", warning(why(e.code || (e instanceof TypeError ? "offline" : "invalid"))), row(button(t("Retry", "Reintentar"), load)))); }
+      catch (e) {
+        const code = e.code || (e instanceof TypeError ? "offline" : "invalid");
+        const isSignin = code === "signin";
+        const extra = isSignin ? [
+          note(t("Start the server with STUDY_API_TOKEN or STUDY_AUTO_KEY=1 to connect a provider here.", "Arranca el servidor con STUDY_API_TOKEN o STUDY_AUTO_KEY=1 para conectar una IA aquí.")),
+          note(t("You can still use “Copy for a free AI” in Search & tutor and in every exercise without configuring anything.", "Puedes seguir usando «Copiar para una IA gratuita» en Buscar y tutor y en cada ejercicio sin configurar nada.")),
+        ] : [];
+        const back = isSignin ? Object.assign(node("a", "btn quiet", t("Back to academy", "Volver a la academia")), { href: "/portable/index.html" }) : null;
+        wrap.replaceChildren(node("div", "stack", warning(why(code)), ...extra, row(isSignin ? null : button(t("Retry", "Reintentar"), load), back)));
+      }
     }
     function draw(s, message = "") {
       const count = node("strong", "ai-count");
@@ -226,8 +345,13 @@ window.StudyAI = (t, request, source) => {
           form.append(label(t("Connected computer","Equipo conectado"),machine),note(t("Use the existing session on that computer.", "Usa la sesión ya iniciada en ese equipo.")));
           for (const m of s.machines || []) machine.add(new Option(m.name || m.id,m.id));
           if (s.machine) machine.value = s.machine;
-          if (!machine.length) form.append(warning(why("machine")));
-        } else form.append(note(value === "small" ? tiny() : t("Search and practise using course excerpts.", "Busca y practica con los fragmentos de tu curso.")));
+          if (!machine.length) {
+            const firstCourse = (catalog?.courses || []).find(c => !c.native);
+            const targetHref = firstCourse ? "/portable/index.html?course=" + encodeURIComponent(firstCourse.id) + "&view=target" : "/portable/index.html?view=create";
+            const targetLabel = firstCourse ? t("Go to Machines", "Ir a Máquinas") : t("Create a course", "Crear un curso");
+            form.append(warning(why("machine")), row(Object.assign(node("a", "btn", targetLabel), { href: targetHref })));
+          }
+        } else form.append(note(value === "small" ? tiny() : t("Search and practise using course excerpts. You also have “Copy for a free AI” in the tutor and in every exercise.", "Busca y practica con los fragmentos de tu curso. También tienes «Copiar para una IA gratuita» en el tutor y en cada ejercicio.")));
       }
       async function send(action, list) {
         const body = {...read(),limit:Number(limit.value),action,lang:lang()};
@@ -246,6 +370,9 @@ window.StudyAI = (t, request, source) => {
         }, !["save","disconnect"].includes(action));  // what the server has already kept cannot be stopped
         controls.forEach(x => x.disabled = false);
         if (action === "test" && output.querySelector(".ai-warning")) {
+          if (output.textContent.includes(why("daily"))) {
+            output.append(row(button(t("Raise daily limit", "Subir tope diario"), () => { limit.focus(); limit.select?.(); })));
+          }
           try { used((await api()).used); } catch {}
         }
       }
@@ -262,5 +389,39 @@ window.StudyAI = (t, request, source) => {
     load();
     return wrap;
   }
-  return {settings,help,reply,run,why,rich};
+  return {settings,help,reply,run,why,rich,handoff,buildPrompt};
+};
+/* Splits a text into prose and blocks of code: [{ text, code }]. Shared by the tutor and the chapters.
+   A block has its own lines. Search results come in one line, so a block that opens and ends there, or is cut, also counts. */
+window.StudyAI.fences = text => {
+  const LABEL = /^(?:bash|sh|zsh|shell|console|python|py|json|ya?ml|toml|ini|xml|html|css|js|javascript|ts|typescript|sql|go|rust|java|c|cpp|rb|ruby|php|perl|diff|patch|dockerfile|nginx|conf|cfg|text|txt|md|markdown|hcl|tf|nix|lua|r|ps1|powershell|bat|cmd|http|csv|tsv|env|makefile|graphql|awk)[ \t]+/i;
+  // "python script.py", "bash -c" or "go run" are commands: there the first word is not the name of a language.
+  const COMMAND = /^(?:(?:bash|sh|zsh|python|ruby|php|perl|lua|java|awk)[ \t]+(?:-|\S*[./])|go[ \t]+(?:run|build|mod|get|install|test|version|vet|fmt|work)\b|(?:diff|patch|env|nginx|cmd|rust|c|r)[ \t]+)/;
+  const src = String(text || "").replace(/\r\n?/g, "\n"), out = [];
+  const prose = x => { if (x.trim()) out.push({ text: x, code: false }); };
+  const code = x => { const c = x.replace(/^\n+|\s+$/g, ""); if (c.trim()) out.push({ text: c, code: true }); };
+  const bare = x => COMMAND.test(x.trimStart()) ? x.trimStart() : x.trimStart().replace(LABEL, "");
+  let from = 0, at = 0, m;
+  const rx = /```+|~~~+/g;
+  while ((rx.lastIndex = at, m = rx.exec(src))) {
+    const mark = m[0], start = m.index + mark.length, first = !src.slice(src.lastIndexOf("\n", m.index - 1) + 1, m.index).trim();
+    const end = src.indexOf("\n", start), line = src.slice(start, end < 0 ? src.length : end), same = line.indexOf(mark);
+    let body, next;
+    if (same >= 0) { body = bare(line.slice(0, same)); next = start + same + mark.length; }
+    else if (end >= 0 && (first ? /^[ \t]*[\w+#.-]*(?:[ \t]+(?:\{.*\}|[\w-]+=\S+))*[ \t]*$/ : /^[\w+#.-]*[ \t]*$/).test(line)) {
+      const rest = src.slice(end), own = rest.match(new RegExp("\\n[ \\t]*" + mark + "[ \\t]*(?=\\n|$)")), stop = own ? own.index : rest.indexOf(mark);
+      const lead = first ? m.index - 1 - src.lastIndexOf("\n", m.index - 1) : 0;  // a block inside a list is indented as a whole
+      body = (stop < 0 ? rest : rest.slice(0, stop)).replace(new RegExp("\\n[ \\t]{1," + Math.max(1, lead) + "}", "g"), x => lead ? "\n" : x);
+      next = stop < 0 ? src.length : end + stop + (own ? own[0].length : mark.length);
+    } else if (first || LABEL.test(line)) {
+      const stop = src.indexOf(mark, start);
+      body = bare(stop < 0 ? src.slice(start) : src.slice(start, stop));
+      next = stop < 0 ? src.length : stop + mark.length;
+    } else { at = start; continue; }  // only named in a sentence
+    prose(src.slice(from, m.index));
+    code(body);
+    from = at = next;
+  }
+  prose(src.slice(from));
+  return out;
 };

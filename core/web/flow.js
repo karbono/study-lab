@@ -319,6 +319,7 @@ window.StudyFlow = (() => {
       paintShot(photoHost, item);
       const kickerRow = el("div", "session-kicker-row",
         opts.label ? el("span", "session-kicker", opts.label) : null,
+        item.written ? el("span", "session-chapter", t("Written with AI", "Escrito con IA")) : null,
         chTitle ? el("span", "session-chapter", chTitle) : null);
       const ansText = String(item.answer || "");
       const ansNode = revealed
@@ -512,11 +513,15 @@ window.StudyFlow = (() => {
     for (const [k, b] of Object.entries({ play, next, end })) b.dataset.flow = k;
     node.classList.toggle("on", on);
     node.replaceChildren(play, el("span", "flow-time", el("b", ""), el("small", "", run.limit ? t("of ", "de ") + run.limit + " min" : name(0))), next, end);
-    if (!node.isConnected) document.body.append(node);
+    if (!node.isConnected) {
+      const header = document.querySelector(".main-col > header");
+      if (header) header.after(node);
+      else document.body.append(node);
+    }
     if (document.body.classList.contains("session-on")) node.setAttribute("inert", "");
     else node.removeAttribute("inert");
     if (at) node.querySelector(`[data-flow="${at}"]`)?.focus({ preventScroll: true });
-    if (fresh && !calm()) node.animate([{ transform: "translateY(120%)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 380, easing: "cubic-bezier(.2,1.2,.3,1)" });
+    if (fresh && !calm() && !document.body.classList.contains("still")) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
     face();
     if (on) tick = setInterval(() => { face(); if (!document.hidden && !asked) { const last = get(beat()); if (!last || Date.now() - last < AWAY) { if (!last || Date.now() - last > 10000) set(beat(), Date.now()); } else away(); } }, 1000);
   }
@@ -920,5 +925,20 @@ window.StudyFlow = (() => {
   function flip(card) {
     if (!calm() && !document.body.classList.contains("still")) card?.animate([{ transform: "perspective(1100px) rotateY(-82deg)", opacity: .3 }, { transform: "perspective(1100px) rotateY(0)", opacity: 1 }], { duration: 420, easing: SOFT });
   }
-  return { setup, start, open, forward, finish, paint, live, limit, pace, still, enter, burst, cheer, swipe, flip, slide, calm, round, dismiss };
+  /* Copies a text. Without https the browser has no clipboard for a page: the old way still works there. True only if it was copied. */
+  async function copy(text) {
+    try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; } } catch {}
+    const back = document.activeElement, area = document.createElement("textarea");
+    area.value = text;
+    area.readOnly = true;
+    area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    (document.querySelector("dialog[open]") || document.body).append(area);  // behind an open window it could not be selected
+    area.select();
+    let done = false;
+    try { done = document.execCommand("copy"); } catch {}
+    area.remove();
+    back?.focus?.({ preventScroll: true });
+    return done;
+  }
+  return { copy, setup, start, open, forward, finish, paint, live, limit, pace, still, enter, burst, cheer, swipe, flip, slide, calm, round, dismiss };
 })();

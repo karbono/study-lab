@@ -183,6 +183,9 @@ async function runViewport(vp) {
     const ep = await ctx.newPage();
     await ep.addInitScript(t => localStorage.setItem("study-theme", t), th);
     await ep.route("**/*.css*", r => r.abort());
+    let pages = 0;  // without its styles the page may try to leave before the colour is read
+    await ep.route("**/*", r => r.request().isNavigationRequest() && pages++ ? r.abort() : r.fallback());
+    await ep.route("**/app.js*", r => r.abort());
     await ep.goto(base + "/portable/index.html?view=updates", { waitUntil: "domcontentloaded" });
     const bg = await ep.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
     record(`${tag} html-bg-${th}-before-css`, bg === want, `bg=${bg} want=${want}`);
@@ -267,7 +270,8 @@ async function runViewport(vp) {
   const beforeOwn = await p.evaluate(() => {
     const btn = document.getElementById("create-mode-own");
     const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    window.scrollTo(0, Math.min(maxScroll, Math.max(300, Math.round(window.scrollY))));
+    const docTop = btn.getBoundingClientRect().top + window.scrollY;
+    window.scrollTo(0, Math.min(maxScroll, Math.max(100, Math.round(docTop - 80))));
     return { y: Math.round(window.scrollY), top: Math.round(btn.getBoundingClientRect().top) };
   });
   await settle(p, 80);

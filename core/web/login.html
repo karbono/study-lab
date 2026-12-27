@@ -57,11 +57,18 @@ document.querySelector("form").onsubmit = async e => {
     const r = await fetch("/api/login",{method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({token:document.querySelector("#token").value})});
     if (r.ok) return location.replace(location.search==="?academy" ? "/portable/index.html" : (id => /^[a-z0-9][a-z0-9_-]{0,62}$/.test(id || "") ? "/c/"+id : "/")(new URLSearchParams(location.search).get("course")));
-    if (r.status===503) {
-      document.querySelector(".bad").textContent = es ? "Configura STUDY_API_TOKEN en el servidor." : "Set STUDY_API_TOKEN on the server.";
+    if (r.status===401) {
+      document.querySelector(".bad").textContent = es ? "La clave no es correcta. Compruébala con el comando de abajo." : "Wrong access key. Check it with the command below.";
       return;
     }
-  } catch {}
+    if (r.status===503) {
+      document.querySelector(".bad").textContent = es ? "Configura STUDY_API_TOKEN en el servidor o arráncalo con STUDY_AUTO_KEY=1." : "Set STUDY_API_TOKEN on the server or start it with STUDY_AUTO_KEY=1.";
+      return;
+    }
+  } catch {
+    document.querySelector(".bad").textContent = es ? "No se llega al servidor de Study Lab. Comprueba que está en marcha y vuelve a intentarlo." : "Cannot reach the Study Lab server. Check that it is running and try again.";
+    return;
+  }
   document.querySelector(".bad").textContent = es ? "No se pudo iniciar sesión." : "Could not log in.";
 };
 </script>

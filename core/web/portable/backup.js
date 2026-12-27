@@ -92,11 +92,17 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
   }, false, off()));
   function ready() {
     const fine = !state.error;
+    const settingsLink = ["login", "readonly", "public"].includes(state.error) && state.settings
+      ? Object.assign(el("a", "btn quiet", t("Open repository settings", "Abrir ajustes del repositorio")), { href: state.settings, target: "_blank", rel: "noopener noreferrer" })
+      : null;
+    const createLink = state.error === "nothing"
+      ? Object.assign(el("a", "btn quiet", t("Create a course", "Crear un curso")), { href: "/portable/index.html?view=create" })
+      : null;
     return [box(el("h3", "", state.path), el("p", "lead", fine ? t("Your copy is up to date", "Tu copia está al día") : t("The copy is not being updated", "La copia no se está actualizando")),
       state.last ? info(t("Last time: ", "Última vez: ") + new Date(state.last * 1000).toLocaleString(document.documentElement.lang) + (state.files ? " · " + state.files + t(" files", " ficheros") : "")) : null,
       fine ? null : el("p", "machine-note bad", why(state.error)),
       state.skipped?.length ? info(t("Too big to be copied: ", "Demasiado grandes para copiarse: ") + state.skipped.join(", ")) : null,
-      row(btn(t("Save now", "Guardar ahora"), save, state.error !== "other", off({ id: "backup-save" })), btn(t("Recover what is missing", "Recuperar lo que falte"), restore, state.error === "other", off({ id: "backup-restore" }))), status()),
+      row(btn(t("Save now", "Guardar ahora"), save, state.error !== "other", off({ id: "backup-save" })), btn(t("Recover what is missing", "Recuperar lo que falte"), restore, state.error === "other", off({ id: "backup-restore" })), settingsLink, createLink), status()),
     detail(t("Key and repository", "Clave y repositorio"), copyBox(state.key), info(t("Identity of the site: ", "Identidad del sitio: ") + state.fingerprint), forget())];
   }
   return () => {
@@ -104,12 +110,24 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
       api().then(j => { state = j; paint(); }, e => {
         if (page() !== "backup") return;
         const msg = cause(e);
-        if (String(e?.message || "") === "Login required") view.replaceChildren(info(msg));
-        else view.replaceChildren(el("div", "stack", info(msg), row(btn(t("Try again", "Reintentar"), () => { state = null; paint(); }, true, { id: "backup-retry" }))));
+        const home = Object.assign(el("a", "btn quiet", t("Back to academy", "Volver a la academia")), { href: "/portable/index.html" });
+        if (String(e?.message || "") === "Login required") {
+          view.replaceChildren(box(
+            p(msg),
+            info(t("Start the server with STUDY_API_TOKEN or STUDY_AUTO_KEY=1 to use automatic private copies.", "Arranca el servidor con STUDY_API_TOKEN o STUDY_AUTO_KEY=1 para usar la copia privada automática.")),
+            info(t("Meanwhile, you can export each course from Settings or your progress from Notebook.", "Mientras tanto, puedes exportar cada curso desde Ajustes o tu progreso desde Cuaderno.")),
+            row(home),
+          ));
+        } else {
+          view.replaceChildren(box(p(msg), row(btn(t("Try again", "Reintentar"), () => { state = null; paint(); }, true, { id: "backup-retry" }), home)));
+        }
       });
       return [info("…")];
     }
-    return [...(!state.available ? [box(p(WHY.nogit()))] : !state.connected ? first() : state.on ? ready() : second()),
+    const homeLink = Object.assign(el("a", "btn quiet", t("Back to academy", "Volver a la academia")), { href: "/portable/index.html" });
+    return [...(!state.available ? [box(p(WHY.nogit()),
+      info(t("Install Git on the server (for example: apt install git or dnf install git) and try again.", "Instala Git en el servidor (por ejemplo: apt install git o dnf install git) y vuelve a probar.")),
+      row(btn(t("Try again", "Reintentar"), () => { state = null; paint(); }, true, { id: "backup-retry" }), homeLink))] : !state.connected ? first() : state.on ? ready() : second()),
       detail(t("What is saved and what is not", "Qué se guarda y qué no"),
         p(t("Saved: your courses, your progress, your notes and your covers. Each change is kept, so you can go back to an earlier day.", "Se guardan tus cursos, tu progreso, tus notas y tus portadas. Cada cambio queda registrado, así que puedes volver a un día anterior.")),
         p(t("Not saved: the access key, the machines, the drafts, the videos and the original files of your material. Keep your own copy of those.", "No se guardan la clave de acceso, las máquinas, los borradores, los vídeos ni los ficheros originales de tu material. Haz tu propia copia de esos.")),

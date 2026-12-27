@@ -8,16 +8,20 @@ import re
 import tempfile
 
 import engine
+import synthesis
 
+GENERIC = ("Resume el punto clave de ","Summarise the key point of ")
 CHOICES = dict(goal=("exam","work","learn","refresh"),level=("new","some","advanced"),
                search=("no","official","wide"),ai=("no","local","paid"))
+PARTS = ("summary","examples","videos","exercises","tests")  # what a course may have besides its explanation
 USES = ("cards","examples","exercises","diagrams","search")
-DEFAULTS = dict(goal="learn",target="",date=None,hours=None,minutes=None,days=5,level="new",videos=None,search="no",ai="no",uses=[])
+DEFAULTS = dict(goal="learn",target="",date=None,hours=None,minutes=None,days=5,level="new",videos=None,search="no",ai="no",uses=[],parts=None,main="")
 KINDS = {"pdf":{".pdf"},"ebook":{".epub",".mobi",".azw3",".djvu",".cbz",".cbr"},"web":{".html",".htm",".url"},
          "notes":{".md",".txt",".rst"},"subtitles":{".vtt",".srt"},"video":{".mp4",".webm",".mkv",".mov"},"audio":{".mp3",".wav",".m4a"},
          "image":{".jpg",".jpeg",".png",".webp",".tif",".tiff",".heic"},"office":{".docx",".doc",".odt",".pptx",".ppt",".odp",".xlsx"},
          "archive":{".zip",".rar",".7z",".tar",".gz"}}
 MAX_FILES = 20000
+BRIEF = 0.25  # of the reading time, for whoever studies with the summaries
 SPEED = dict(new=100,some=140,advanced=190)  # words a minute when studying, slower than plain reading
 COMMON = dict(es=set("el la los las de que y en un una por con para se no es como más del al lo su".split()),
               en=set("the of and to in is that for it with as on are this be by an or from you not".split()))
@@ -43,7 +47,17 @@ def clean(raw):
             raise ValueError("Invalid plan")
     if not (plan["videos"] is None or type(plan["videos"]) is bool) or not isinstance(plan["uses"],list) or any(x not in USES for x in plan["uses"]):
         raise ValueError("Invalid plan")
-    return dict(plan,target=text.strip(),uses=[x for x in USES if x in plan["uses"]] if plan["ai"]!="no" else [])
+    if not (plan["parts"] is None or isinstance(plan["parts"],list) and all(x in PARTS for x in plan["parts"])) or plan["main"] not in ("",*PARTS):
+        raise ValueError("Invalid plan")
+    # None is everything, also what a later version may add.
+    parts = None if plan["parts"] is None or set(plan["parts"])==set(PARTS) else [x for x in PARTS if x in plan["parts"]]
+    return dict(plan,parts=parts,main=plan["main"] if plan["main"] in wanted(dict(parts=parts)) else "",target=text.strip(),uses=[x for x in USES if x in plan["uses"]] if plan["ai"]!="no" else [])
+
+
+def wanted(plan):
+    """The parts the learner wants to see. Nothing is taken out of the course: another choice brings the rest back."""
+    parts = (plan or {}).get("parts")
+    return list(PARTS) if parts is None else parts
 
 
 def load(folder):
@@ -135,17 +149,59 @@ def _words(unit):
     return sum(len(p.split()) for p in parts)
 
 
-def minutes(unit,labs,cards,level):
-    """An honest estimate: study the text, do the practice and see each card about four times."""
+def minutes(unit,labs,cards,level,parts=PARTS):
+    """An honest estimate: study the text, watch what is recorded, do the practice and see each card about four times."""
     mine = [x for x in labs if x["unit"]==unit["id"]]
+    text = unit if "examples" in parts else dict(unit,examples=[],alternatives=[])
     # Recorded lessons take what they last, whatever the learner knows.
-    return dict(reading=max(3,round(_words(unit)/SPEED[level])+sum(x["minutes"] for x in unit.get("talks",[]))),
-                practice=sum(x["minutes"] for x in mine) or (10 if unit["examples"] else 0),review=max(2,2*min(cards,20)))
+    return dict(reading=max(3,round(_words(text)/SPEED[level])),videos=sum(x["minutes"] for x in unit.get("talks",[])) if "videos" in parts else 0,
+                # Where there is nothing to solve, what is practised is the examples.
+                practice=sum(x["minutes"] for x in mine) if mine and "exercises" in parts else 10 if not mine and "examples" in parts and unit["examples"] else 0,
+                review=max(2,2*min(cards,20)) if "tests" in parts else 0)
 
 
-def effort(units,labs,cards,level):
-    """Minutes per chapter. cards maps a source excerpt to its number of cards."""
-    return {u["id"]:minutes(u,labs,len(u["cards"])+sum(cards.get(i,0) for i in u["chunks"]),level) for u in units}
+def effort(units,labs,cards,level,plan=None):
+    """Minutes per chapter with what the learner wants of it. cards maps a source excerpt to its number of cards."""
+    parts = wanted(plan)
+    rows = {u["id"]:minutes(u,labs,_asks(u,cards),level,parts) for u in units}
+    if (plan or {}).get("main")=="summary":
+        # The summary goes first and the whole text is there for what is not clear.
+        brief = {u["id"] for u in units if synthesis.essential(u)["lines"]}
+        rows = {k:dict(x,reading=max(3,int(x["reading"]*BRIEF+.5))) if k in brief else x for k,x in rows.items()}
+    return rows
+
+
+def _asks(unit,cards):
+    return len(unit["cards"])+sum(cards.get(i,0) for i in unit["chunks"])
+
+
+def outline(units,labs,cards,level):
+    """The course before it exists: what each chapter has and what each part of it takes. The browser adds up what the learner chooses."""
+    rows = []
+    for u in units:
+        whole,bare = (minutes(u,labs,_asks(u,cards),level,parts) for parts in (PARTS,[x for x in PARTS if x!="examples"]))
+        rows.append(dict(id=u["id"],title=u["title"],required=u["required"],reading=bare["reading"],
+                         minutes=dict(summary=0,examples=whole["reading"]-bare["reading"],videos=whole["videos"],exercises=bare["practice"],tries=whole["practice"]-bare["practice"],tests=whole["review"]),
+                         has=dict(summary=int(bool(synthesis.essential(u)["lines"])),examples=len(u["examples"])+len(u["alternatives"]),videos=len(u.get("talks",[])),
+                                  exercises=sum(x["unit"]==u["id"] for x in labs),tests=_asks(u,cards))))
+    return rows
+
+
+def sample(units,labs,cards):
+    """One chapter as it will be, the one that shows the most: what is seen here is what will be studied."""
+    def shows(u):
+        mine = [x for x in labs if x["unit"]==u["id"]]
+        return bool(u["theory"]["text"]),bool(u["examples"])+bool(mine)+bool(u.get("talks"))+any(c["source"] in u["chunks"] for c in cards),len(synthesis.essential(u)["lines"])
+    if not units:
+        return None
+    u = max(units,key=shows)
+    shown = next((x for x in u["examples"] if x.get("code")),None)
+    ask = next((c for c in [*u["cards"],*(c for c in cards if c["source"] in set(u["chunks"]))] if not c["question"].startswith(GENERIC)),None)
+    lab = next((x for x in labs if x["unit"]==u["id"]),None)
+    return dict(id=u["id"],title=u["title"],text=u["theory"]["text"][:900],summary=synthesis.essential(u),
+                example=dict(code=shown["code"][:600],text=(shown.get("text") or "")[:300]) if shown else None,
+                exercise=dict(title=lab["title"],text=(lab.get("statement") or "")[:400]) if lab else None,
+                question=dict(question=ask["question"][:300],answer=ask["answer"][:400]) if ask else None,video=u["talks"][0]["title"] if u.get("talks") else "")
 
 
 def report(pack,units,labs,plan):
@@ -156,11 +212,12 @@ def report(pack,units,labs,plan):
     lacks = Counter(g["kind"] for u in shown for g in u["gaps"])
     sources = pack.get("sources") or {}
     several = sum(len(u["matrix"])>1 for u in shown)
-    asked = Counter(c["source"] for c in pack["cards"] if not c["question"].startswith(("Resume el punto clave de ","Summarise the key point of ")))
+    asked = Counter(c["source"] for c in pack["cards"] if not c["question"].startswith(GENERIC))
     specific = sum(bool(u["cards"] or any(asked[i] for i in u["chunks"])) for u in shown)
-    spent = effort(shown,labs,Counter(c["source"] for c in pack["cards"]),plan["level"])
+    every = Counter(c["source"] for c in pack["cards"])
+    spent = effort(shown,labs,every,plan["level"],plan)
     def add(rows):
-        return {k:sum(x[k] for x in rows) for k in ("reading","practice","review")}
+        return {k:sum(x[k] for x in rows) for k in ("reading","videos","practice","review")}
     required = [spent[u["id"]] for u in shown if u["required"]]
     spoken = language(pack["chunks"])
     year = date.today().year
@@ -175,5 +232,5 @@ def report(pack,units,labs,plan):
                 conflicts=sum(len(u["conflicts"]) for u in shown),
                 ai=[dict(id=k,n=n) for k,n in (("examples",lacks["example"]),("exercises",lacks["practice"]),("cards",total-specific),
                     ("diagrams",total),("search",lacks["theory"])) if n],
-                missing=[x for x in missing if x["n"]],
+                missing=[x for x in missing if x["n"]],outline=outline(shown,labs,every,plan["level"]),sample=sample(shown,labs,pack["cards"]),
                 need=add(spent.values()),essential=add(required) if required and len(required)<total else None)

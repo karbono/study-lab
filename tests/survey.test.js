@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { pace, DEFAULTS } = require("../core/web/survey.js");
+const { pace, DEFAULTS, PARTS, FORMATS, wanted, formatOf, needs } = require("../core/web/survey.js");
 const TODAY = "2026-12-22";
 const plan = extra => ({ ...DEFAULTS, minutes: 30, ...extra });
 
@@ -47,4 +47,24 @@ test("every suggested change is enough by itself", () => {
     if (p.minutes) assert.equal(pace({ ...base, minutes: p.minutes }, need, TODAY).fits, "yes", "minutes " + say);
     if (p.days) assert.equal(pace({ ...base, days: p.days }, need, TODAY).fits, "yes", "days " + say);
   }
+});
+
+test("the length of a course follows what the learner wants of it", () => {
+  const rows = [{ reading: 40, minutes: { examples: 10, videos: 30, exercises: 20, tries: 0, tests: 8 }, has: { summary: 1 } }, { reading: 5, minutes: { examples: 2, videos: 0, exercises: 0, tries: 10, tests: 2 } }];
+  const all = needs(rows, null);
+  assert.deepEqual([all.reading, all.videos, all.practice, all.review, all.total], [57, 30, 30, 10, 127]);
+  assert.deepEqual(all.each, [108, 19]);
+  assert.equal(needs(rows, FORMATS.theory).total, 57 + 10);  // the examples are also tried
+  assert.equal(needs(rows, FORMATS.practice).total, 127 - 30);
+  assert.equal(needs(rows, FORMATS.notes).reading, 10 + 5);  // the second has no summary: it is read whole
+  assert.equal(needs([], null).total, 0);
+});
+test("each format is recognised, and any other choice is the learner's own", () => {
+  for (const [k, x] of Object.entries(FORMATS)) assert.equal(formatOf({ ...DEFAULTS, ...x }), k);
+  assert.equal(formatOf(undefined), "full");
+  assert.equal(formatOf({ parts: ["tests"], main: "" }), "own");
+  assert.deepEqual(wanted({ parts: null }), PARTS);
+  assert.deepEqual(wanted({ parts: [] }), []);
+  const server = require("node:fs").readFileSync(require("node:path").join(__dirname, "../core/importer/survey.py"), "utf8").match(/^PARTS = \((.*?)\)/m)[1];
+  assert.deepEqual(server.match(/\w+/g), PARTS);
 });

@@ -132,7 +132,11 @@ window.StudyPWA = (() => {
       el.addEventListener("click", async () => {
         el.disabled = true;
         try { await fn(); }
-        catch { status.textContent = t("Unavailable. Check your connection and free space.", "No disponible. Comprueba la conexión y el espacio libre."); }
+        catch {
+          status.textContent = navigator.onLine === false
+            ? t("You are offline right now. Reconnect briefly to save lessons on this device.", "Estás sin conexión ahora mismo. Conéctate un momento para guardar las lecciones en este dispositivo.")
+            : t("Unavailable. Check your connection and free space.", "No disponible. Comprueba la conexión y el espacio libre.");
+        }
         finally { el.disabled = false; }
       });
       root.append(el);
@@ -151,11 +155,17 @@ window.StudyPWA = (() => {
     const slot = bar.querySelector("#foot-install");
     (slot || bar).append(root);
     if (!supported) {
-      const blocked = row("download", t("Install", "Instalar"), async () => {});
-      blocked.disabled = true;
+      const copyUrl = row("copy", t("Copy current address", "Copiar dirección actual"), async () => {
+        if (await StudyFlow.copy(location.href)) {
+          status.textContent = t("Address copied. Open it in Chrome, Edge or Brave over https:// to install.", "Dirección copiada. Ábrela en Chrome, Edge o Brave con https:// para instalarla.");
+        } else {
+          status.textContent = location.href;
+        }
+      });
+      copyUrl.id = "copy-install-url";
       status.textContent = window.isSecureContext
-        ? t("This browser cannot install apps. Open Study Lab in Chrome, Edge or Brave to install it.", "Este navegador no puede instalar aplicaciones. Abre Study Lab en Chrome, Edge o Brave para instalarlo.")
-        : t("To install it, Study Lab has to be opened with an address that starts with https://", "Para instalarlo hay que abrir Study Lab con una dirección que empiece por https://");
+        ? t("Everything still works here and you can bookmark it. To install it as an app, open Study Lab in Chrome, Edge or Brave.", "Todo funciona igual aquí y puedes guardarlo en marcadores. Para instalarlo como app, abre Study Lab en Chrome, Edge o Brave.")
+        : t("Everything still works here. To install it or save lessons offline, open it with an address that starts with https://", "Todo funciona igual aquí. Para instalarlo o guardar lecciones sin conexión, ábrelo con una dirección que empiece por https://");
       root.append(status);
       return;
     }

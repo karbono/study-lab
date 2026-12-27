@@ -83,6 +83,11 @@ def spawn(name,*argv):
     with (BASE/(name+".log")).open("a") as log:
         p = subprocess.Popen([sys.executable,*argv],stdout=log,stderr=log,stdin=subprocess.DEVNULL,start_new_session=True)
     (BASE/(name+".pid")).write_text(str(p.pid))
+    # A process has no command line in its very first instant, and running() would take it for dead.
+    for _ in range(100):
+        if running(name) or p.poll() is not None:
+            break
+        time.sleep(0.01)
 
 
 def get():
