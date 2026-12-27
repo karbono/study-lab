@@ -676,6 +676,9 @@ def lab_target(ident):
     return _with_gear(merged),m
 
 
+_spoken = {}
+
+
 def course_labs(ident,body=None):
     """Target settings and state checks for generic courses. Returns (status, json)."""
     course = catalog.courses[ident]
@@ -712,7 +715,9 @@ def course_labs(ident,body=None):
         raise ValueError("action")
     suggested = []
     path_sw = paths.software_for(catalog.metadata[ident].get("path"))
-    for sid in [*path_sw,*software.suggest(course)]:
+    if _spoken.get(ident,(None,))[0] is not course:  # the same course says the same: it is read once
+        _spoken[ident] = course,software.suggest(course)
+    for sid in [*path_sw,*_spoken[ident][1]]:
         if sid in suggested or sid not in software.SOFTWARE:
             continue
         rival = software.SOFTWARE[sid].get("rival")

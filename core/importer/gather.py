@@ -17,14 +17,18 @@ import official
 import pages
 import reddit
 import scope
+import themed
+import themes
 
 GROUPS = ("official", "free", "link", "forums", "aside")
 _SLUG = re.compile(r"[^a-z0-9]+")
 # What the searches say, in plain words and in the language of the learner.
 _SAYS = [(re.compile(rule), es, en) for rule, es, en in (
     (r"^Sin una API pública.*", "", ""),
-    (r"^(\S+) no responde\.$", r"\1 no responde.", r"\1 does not answer."),
-    (r"^Hacker News no responde\.$", "Hacker News no responde.", "Hacker News does not answer."),
+    (r"^[a-z][a-z.]* no responde\.$", "Stack Exchange no responde ahora.", "Stack Exchange does not answer now."),  # "unix" is one of its sites
+    (r"^(\S+) no responde\.$", r"\1 no responde ahora.", r"\1 does not answer now."),
+    (r"^Hacker News no responde\.$", "Hacker News no responde ahora.", "Hacker News does not answer now."),
+    (r"^[a-z][a-z.]* no ha dado el autor\..*", "Stack Exchange no ha dicho el autor de algunas respuestas: queda solo su enlace.", "Stack Exchange did not tell the author of some answers: only their link is kept."),
     (r"^(\S+) no ha dado el autor\..*", r"\1 no ha dicho el autor de algunas respuestas: queda solo su enlace.", r"\1 did not tell the author of some answers: only their link is kept."),
     (r"^Se ha agotado el cupo diario.*", "Stack Exchange no deja hacer más búsquedas hoy.", "Stack Exchange does not allow more searches today."),
     (r"^Stack Exchange pide esperar.*", "Stack Exchange pide esperar un poco antes de buscar más.", "Stack Exchange asks to wait a little before searching again."),
@@ -46,6 +50,22 @@ def _say(text, lang):
             text = rule.sub(es if lang == "es" else en, text, count=1)
             break
     return text if lang == "es" else text.replace(" Respuesta antigua.", " Old answer.")
+
+
+def _all(names, lang):
+    """"A, B y C"."""
+    last = " y " if lang == "es" else " and "
+    return last.join(filter(None, (", ".join(names[:-1]), names[-1])))
+
+
+def _silence(failed, busy, lang):
+    """Who did not answer, and what can be done about it."""
+    out = []
+    if failed:
+        out.append(_all(failed, lang) + ((" no responden ahora." if len(failed) > 1 else " no responde ahora.") if lang == "es" else " did not answer."))
+    if busy:
+        out.append(_all(busy, lang) + ((": piden" if len(busy) > 1 else ": pide") + " esperar un minuto. Vuelve a buscar entonces." if lang == "es" else ": asked to wait a minute. Search again then."))
+    return out
 
 
 def _told(row, lang):
@@ -94,8 +114,46 @@ def _place(groups, row, topic, lang, ways=()):
         groups["free"].append(row)
 
 
-def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None, reddit_key=None):
-    """kinds: official, free, community. The search functions receive the topic and the language only."""
+def understand(topic, lang="es", ask=None):
+    """What a request is about, in words that can be shown, and whether it makes one course."""
+    request = themes.read(topic, learn=ask)
+    say = lambda atoms: themes.said(atoms, lang)
+    one = request.units[0] if len(request.units) == 1 else []
+    known = [a.theme for a in one if a.theme]
+    # Somebody who asks for something as wide as "devops" is offered its parts.
+    parts = [themes.THEMES[k].label(lang) for k in known[0].parts] if len(one) == len(known) == 1 else []
+    return request, {"verdict": request.verdict, "themes": [say(u) for u in request.units], "sides": [say(x) for x in request.sides],
+                     "fixed": {k: (themes._NAMES[v].label(lang) if v in themes._NAMES else v) for k, v in request.fixed.items()},
+                     "left": [say(u) for u in request.left], "parts": parts}
+
+
+def books(text, lang="es"):
+    """Only free material, for the search inside a course: the same understanding and the same check of what is found."""
+    discover._words(text)
+    lang = "en" if lang == "en" else "es"
+    request, understood = understand(text, lang, _learn)
+    empty = {"results": [], "failed": [], "busy": [], "sites": list(discover.SITES.values()), "understood": understood}
+    # On a doubt it does look: the course is already made, and whoever has it knows why both things go in it.
+    if request.verdict in ("apart", "nothing", "link"):
+        return empty
+    if any(a.theme for u in request.units for a in u):
+        found = _themed(text, request, understood, lang, {"free"}, {name: [] for name in GROUPS}, "", None)
+        return dict(empty, results=found["groups"]["free"][:40], failed=found["failed"], busy=found["busy"], notices=found["notices"])
+    return dict(discover.search(text, lang), understood=understood)
+
+
+def _learn(words):
+    """The field of the words that are not known here, by what an encyclopaedia files them under."""
+    try:
+        return discover.fields(words)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None, reddit_key=None, together=False, learn=_learn):
+    """kinds: official, free, community. The search functions receive the topic and the language only.
+
+    What does not make one course is not looked for: whoever asked decides first. together says that it was decided."""
     if not isinstance(topic, str) or not topic.strip() or len(topic) > 80 or engine.SECRET.search(topic):
         raise ValueError("Invalid search")
     topic = " ".join(topic.split())
@@ -108,13 +166,21 @@ def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None, 
     if "none" in wanted:
         wanted = set()
     groups = {name: [] for name in GROUPS}
-    notices = []
+    notices, failed, busy = [], [], []
+    outside = bool(wanted & {"free", "community"}) and not (search or forums)
+    request, understood = understand(topic, lang, learn if outside else None)
+    question = "¿Busco más material sobre esto?" if lang == "es" else "Shall I look for more material on this?"
+    if request.verdict in ("apart", "nothing", "link") or request.verdict == "doubt" and not together:
+        return {"topic": topic, "groups": groups, "notices": [], "question": question, "about": [], "english": [], "simpler": [], "reddit": None, "understood": understood}
+    if not (search or forums) and any(a.theme for u in request.units for a in u):
+        return _themed(topic, request, understood, lang, wanted, groups, question, reddit_key)
     # Recorded answers bring their own words. The real search says the subject in both languages.
     # Saying it in English asks Wikipedia: only when somebody wants to search outside.
     ways = [asked.subject(topic)]
     if not (search or forums) and wanted & {"free", "community"}:
         try:
-            ways = discover.ways(topic, lang)
+            # Without "for beginners" or "ten hours", which no book says in its title.
+            ways = discover.ways(themes.said(request.units[0], lang)[:80] if len(request.units) == 1 else topic, lang)
         except (OSError, ValueError, TypeError, AttributeError):
             pass  # as it was written
     if "official" in wanted:
@@ -129,12 +195,9 @@ def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None, 
                            else "The free-material search did not answer.")
             found = {}
         if isinstance(found, dict):
-            for name in found.get("failed") or []:
-                notices.append(f"{name} no responde." if lang == "es" else f"{name} did not answer.")
-            if found.get("busy"):
-                names = (" y " if lang == "es" else " and ").join(found["busy"])
-                notices.append(f"{names}: piden esperar un minuto. Vuelve a buscar entonces." if lang == "es"
-                               else f"{names}: they ask to wait a minute. Search again then.")
+            notices.extend(found.get("notices") or [])
+            failed, busy = found.get("failed") or [], found.get("busy") or []
+            notices += _silence(failed, busy, lang)
             for row in (found.get("results") or [])[:24]:
                 if isinstance(row, dict):
                     _place(groups, dict(row, group="free", copy=True, kind=row.get("kind") or "book", excerpt=""), topic, lang, ways)
@@ -155,18 +218,73 @@ def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None, 
                 groups["forums"] += reddit.search(reddit_key, ways, lang)
             except reddit.RedditError as problem:
                 notices.append(_reddit_said(str(problem), lang))
-    if groups["official"]:
+    _official_first(groups, lang)
+    # Simpler searches, for when there is little: each word of the subject on its own.
+    few = sum(len(rows) for name, rows in groups.items() if name != "aside") < 4
+    return {"topic": topic, "groups": groups, "notices": notices, "question": question,
+            "about": ways[0], "english": ways[1] if len(ways) > 1 else [], "simpler": ways[0] if few and len(ways[0]) > 1 else [], "understood": understood, "failed": failed, "busy": busy,
+            "reddit": {"url": reddit.page(" ".join(ways[0])), "connected": bool(reddit_key and reddit.load(reddit_key))} if "community" in wanted else None}
+
+
+def _official_first(groups, lang):
+    """What a forum says is worth less than the official documentation, and each of its rows says it."""
+    if groups["official"] or any(x.get("kind") == "official" for x in groups["link"]):
         extra = (" Si no coincide con la documentación oficial, manda la oficial." if lang == "es"
                  else " If it disagrees with the official documentation, the official one wins.")
         for row in groups["forums"]:
             if extra.strip() not in (row.get("note") or ""):
                 row["note"] = ((row.get("note") or "").rstrip() + extra)[:500]
-    question = "¿Busco más material sobre esto?" if lang == "es" else "Shall I look for more material on this?"
-    # Simpler searches, for when there is little: each word of the subject on its own.
-    few = sum(len(rows) for name, rows in groups.items() if name != "aside") < 4
-    return {"topic": topic, "groups": groups, "notices": notices, "question": question,
-            "about": ways[0], "english": ways[1] if len(ways) > 1 else [], "simpler": ways[0] if few and len(ways[0]) > 1 else [],
-            "reddit": {"url": reddit.page(" ".join(ways[0])), "connected": bool(reddit_key and reddit.load(reddit_key))} if "community" in wanted else None}
+
+
+def _themed(topic, request, understood, lang, wanted, groups, question, reddit_key):
+    """A request with subjects that are known here: each one is looked for in its own places."""
+    units, notices, failed, busy = request.units, [], [], []
+    known, plain = [u for u in units if any(a.theme for a in u)], [u for u in units if not any(a.theme for a in u)]
+    several = len(units) > 1
+    if "official" in wanted:
+        seen = set()
+        for u in known:
+            for row in official.of([k for a in u if a.theme for k in a.theme.docs], lang):
+                if row["url"] not in seen:
+                    seen.add(row["url"])
+                    row = _told(row, lang)
+                    if several:
+                        row["theme"] = themes.said(u, lang)
+                    groups["link" if row.get("copy") is False else "official"].append(dict(row, verdict="in", scope=""))
+    kinds = wanted & {"free", "community"}
+    if wanted:
+        for u in plain:  # "historia de la informatica, ajedrez": what is not computing keeps its own search
+            more = seek(themes.said(u, lang)[:80], lang, sorted(wanted), learn=None, together=True)
+            notices.extend(more["notices"])
+            failed += more.get("failed", [])
+            busy += more.get("busy", [])
+            for name, rows in more["groups"].items():
+                if name != "aside":
+                    groups[name] += [dict(row, theme=themes.said(u, lang)) for row in rows[:12] if row.get("url") not in {y.get("url") for y in groups[name]}]
+    if kinds:
+        found = themed.search(known, lang, kinds)
+        groups["free"] += [dict(row, group="free", copy=True, excerpt="", verdict="in", scope="") for row in found["free"]]
+        groups["forums"] += [dict(_told(row, lang), verdict="in", scope="") for row in found["forums"]]
+        failed, busy = list(dict.fromkeys(failed + found["failed"])), list(dict.fromkeys(busy + found["busy"]))
+        if "free" in kinds:
+            notices += _silence(found["failed"], found["busy"], lang)
+        if several and found["bare"]:
+            # When somebody did not answer, it is not known whether there is something.
+            some = found["failed"] or found["busy"]
+            notices.append((("De momento, nada libre de: " if some else "No hay nada libre de: ") if lang == "es" else ("Nothing free so far on: " if some else "There is nothing free on: ")) + _all(found["bare"], lang) + ".")
+        notices += [x for x in (_say(x, lang) for x in found["notices"]) if x]
+        if "community" in kinds and reddit_key and reddit.load(reddit_key):
+            try:
+                for u in units[:3]:  # each question spends some of what Reddit lets through in a minute
+                    words = themes.said(u, lang)
+                    rows = reddit.search(reddit_key, [asked.subject(words) or words.split()], lang)
+                    groups["forums"] += [dict(x, verdict="in", scope="", **({"theme": themes.said(u, lang)} if several else {})) for x in rows if all(themes.fits(a.theme, x["title"]) for a in u if a.theme) and x["url"] not in {y["url"] for y in groups["forums"]}]
+            except reddit.RedditError as problem:
+                notices.append(_reddit_said(str(problem), lang))
+    _official_first(groups, lang)
+    about = [themes.said(u, lang) for u in units]
+    return {"topic": topic, "groups": groups, "notices": list(dict.fromkeys(notices)), "question": question, "about": about, "english": [], "simpler": [], "understood": understood, "failed": failed, "busy": busy,
+            "reddit": {"url": reddit.page(" ".join(about[:1])), "connected": bool(reddit_key and reddit.load(reddit_key))} if "community" in wanted else None}
 
 
 def _reddit_said(why, lang):

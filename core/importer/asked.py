@@ -17,7 +17,7 @@ about all am an and any are as at be best better by can could do does easy easil
 me my need no of on or our out some step steps that the their them this to understand us use using want way we what when where which who why will with without you your
 """.split())
 # How many words what is left out may take: "sin panificadora", "without a bread machine".
-_WITHOUT = {"sin":1,"without":2}
+_WITHOUT = {"sin":1,"without":2,"sense":1,"sans":1}
 _ARTICLES = {"a","an","el","la","los","las","the","un","una","any","ningun","ninguna"}
 _MARKS = re.compile(r"[\u0300-\u036f]")
 
@@ -26,15 +26,23 @@ def fold(text):
     return _MARKS.sub("",unicodedata.normalize("NFD",str(text or "")).casefold())
 
 
+_ELSEWHERE = frozenset("curs cours amb vull aprendre apprendre pour avec les des une et dans cuina cuisine".split())
+
+
+def without(word,words):
+    """Whether a word says "without" here. "Sense" and "sans" are Catalan and French: in English one is a word and the other a kind of letter."""
+    return word in _WITHOUT and (word not in ("sense","sans") or bool(_ELSEWHERE.intersection(words)))
+
+
 def subject(text,most=6):
     """The words that say the subject, as they were written. All of them when nothing else is left."""
     words = [w.strip(".-") for w in _WORD.findall(str(text or ""))]
     # "C" and "R" are whole names. Any other letter on its own says nothing.
     words = [w for w in words if len(w)>1 or w in ("C","R")]
-    core,skip = [],0
+    core,skip,said = [],0,[fold(w) for w in words]
     for w in words:
         plain = fold(w)
-        if plain in _WITHOUT:
+        if without(plain,said):
             skip = _WITHOUT[plain]
         elif plain in _LOOSE and not (w.isupper() and not str(text).isupper()):
             skip = skip if plain in _ARTICLES else 0
@@ -61,7 +69,7 @@ def excluded(text):
     """What was asked to be left out: "sin panificadora"."""
     words,out = [fold(w).strip(".-") for w in _WORD.findall(str(text or ""))],[]
     for n,w in enumerate(words):
-        if w in _WITHOUT:
+        if without(w,words):
             rest = words[n+1:]
             while rest and rest[0] in _ARTICLES:
                 rest = rest[1:]
@@ -109,12 +117,17 @@ def _entry(page):
 def _spans(text,core):
     """Pieces of the text that begin and end in words of the subject: "bases de datos", "república romana"."""
     words,mine = [w.strip(".-") for w in _WORD.findall(str(text or ""))],set(core)
+    said = [fold(w) for w in words]
     out = []
     for n in range(len(words)):
         for m in range(n,min(n+5,len(words))):
-            if words[n] in mine and words[m] in mine and not any(fold(w) in _WITHOUT for w in words[n:m]):
+            if words[n] in mine and words[m] in mine and not any(without(fold(w),said) for w in words[n:m]):
                 out.append(words[n:m+1])
     return sorted(out,key=len,reverse=True)[:40]
+
+
+def _initials(name):
+    return "".join(w[0] for w in fold(name).split() if w not in _LOOSE)
 
 
 def english(text,core,ask):
@@ -133,6 +146,8 @@ def english(text,core,ask):
         name = title(span)
         for _ in range(3):
             name = moved.get(name,name)
+        if len(span)==1 and len(span[0])<4 and not fold(name).startswith(fold(span[0])) and _initials(name)!=fold(span[0]):
+            continue  # "cd" leads to cadmium, "ia" does to "Inteligencia artificial"
         name = _entry(pages.get(name,{}))
         # "Kafka" is a program and also a writer: a word that is already in the name stays as it is.
         if name and not (len(span)==1 and fold(span[0]) in fold(name)):

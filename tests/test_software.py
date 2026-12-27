@@ -207,6 +207,23 @@ class Terminal(unittest.TestCase):
                 out.write(str(e.code))
         return out.getvalue()
 
+    def test_what_is_looked_for_first_is_in_every_way_to_write_it(self):
+        # software._traces reads optional groups, optional letters and any letter. Anything else would need it to learn more.
+        for sid,x in software.SOFTWARE.items():
+            self.assertNotRegex(x["words"],r"[\[\]*{}^$]|\\[sdSDW]|(?<!\\)\+|\((?![^)|]*\)\?)",sid)
+            for way,hint in zip(x["words"].split("|"),software._HINTS[sid],strict=True):
+                bare = re.sub(r"\([^)]*\)\?|(?<!\\).\?","",way).replace("\\","")
+                self.assertTrue(len(hint)>1 and hint in bare,(sid,way,hint))
+
+    def test_a_long_course_says_the_same_as_a_short_one(self):
+        ways = dict(node="Node.js",postgresql="PostgreSQL",kubernetes="k8s",docker="Docker Compose",cpp="C++")
+        for sid,word in ((k,w) for k,w in ways.items() if k in software.SOFTWARE):
+            course = dict(title="Un curso",chunks=[dict(id=str(n),title="Tema",text=f"Aquí se usa {word} a diario.") for n in range(12)])
+            short = software.suggest(course)
+            self.assertIn(sid,short,word)
+            course["chunks"] += [dict(id=f"x{n}",title="Tema",text="Nada que ver.") for n in range(300)]
+            self.assertEqual(software.suggest(course),short,word)
+
     def test_lists(self):
         self.assertIn("debian-13",self.run_lab("systems"))
         self.assertIn("gitlab",self.run_lab("software"))

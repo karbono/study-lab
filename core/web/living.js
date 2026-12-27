@@ -546,8 +546,9 @@
       const shear = size === "mini" || slicesData.length <= 1 ? 0 : (size === "band" ? 1.1 : 1.75);
       const unstarted = slicesData.length > 0 && slicesData.every(s => s.done <= 0.01);
 
-      const animateEnter = mode === "initial" && !hasMountedOnce && size !== "mini" && !calm() && opts.animateEnter !== false;
-      const isSweep = mode === "sweep" && !calm() && size !== "mini";
+      const isStill = typeof document !== "undefined" && !!document.body?.classList?.contains("still");
+      const animateEnter = mode === "initial" && !hasMountedOnce && size !== "mini" && !calm() && !isStill && opts.animateEnter !== false;
+      const isSweep = mode === "sweep" && !calm() && !isStill && size !== "mini";
 
       // Capture previous slice layers before swapping when sweeping between courses.
       let outgoing = null;

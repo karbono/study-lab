@@ -754,5 +754,48 @@ class Flow(unittest.TestCase):
         self.ok("publish",{"token":extra["token"]},201)
 
 
+class LongCourse(unittest.TestCase):
+    """What makes a long course quick to build and to open says the same as reading it all."""
+    def test_only_the_lines_that_can_clash_are_compared(self):
+        import random
+        pick = random.Random(7)
+        words = "docker image file port user group owner read write execute never not always 80 443 10 644 must leer no nunca volume cache".split()
+        found = 0
+        for _ in range(60):
+            lines = []
+            for source in "abc":
+                for n in range(14):
+                    text = " ".join(pick.choices(words,k=pick.randint(4,10)))+"."
+                    lines.append((source,str(n),text,y._facts(text)))
+            worth = y._worth(lines)
+            for i,(source,_,_,fact) in enumerate(lines):
+                clash = [j for j in range(i+1,len(lines)) if lines[j][0]!=source and y._clash(fact,lines[j][3])]
+                near = list(worth(i))
+                self.assertEqual(near,sorted(near))
+                self.assertLessEqual(set(clash),set(near))
+                self.assertTrue(all(j>i and lines[j][0]!=source for j in near))
+                found += len(clash)
+        self.assertGreater(found,50)
+
+    def test_the_chapters_are_only_worked_out_again_when_something_changes(self):
+        notes = lambda source,rows:[dict(id=f"{source}{n}",source=source,file=f"{source}{n}.md",title=t,topic=t,text=text,chunks=[f"{source}{n}"])
+                                    for n,(t,text) in enumerate(rows)]
+        rows = [*notes("a",[("Volumes","A volume keeps the data of a container."),("Networks","A network joins several containers by name.")]),
+                *notes("b",[("Volumes","A volume keeps the data when the container goes.")])]
+        state = y.initial(rows,{k:dict(title=k,kind="course",date="") for k in "ab"})
+        with patch.object(y,"_group",wraps=y._group) as work:
+            first = y.synthesize(copy.deepcopy(state))
+            self.assertEqual(json.dumps(y.synthesize(copy.deepcopy(state))),json.dumps(first))
+            self.assertEqual(work.call_count,1)
+            chapter = next(u["id"] for u in first[0] if u["title"]=="Networks")
+            moved = copy.deepcopy(state)
+            moved["decisions"]["move"] = {"b0":chapter}
+            self.assertIn("b0",next(u for u in y.synthesize(moved)[0] if u["id"]==chapter)["chunks"])
+            self.assertEqual(work.call_count,2)
+            other = copy.deepcopy(state)
+            other["sections"][1]["text"] += " Now it says more."
+            self.assertIn("says more",json.dumps(y.synthesize(other)[0]))
+            self.assertEqual(work.call_count,3)
+
 if __name__=="__main__":
     unittest.main()

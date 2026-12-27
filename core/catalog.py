@@ -623,6 +623,9 @@ def _draft(body):
         body["updating"] = True
     elif ident in metadata or is_retired(ident):
         return 409,{"error":"Course already exists"}
+    # "devops con carpinteria" is two courses, whatever material comes with it.
+    if not update and isinstance(body.get("topic"),str) and gather.themes.read(body["topic"][:80]).verdict=="apart":
+        return 400,{"error":"Two subjects"}
     included,more = None,[]
     if "package" in body:
         if update:
@@ -778,7 +781,7 @@ def find(action,body):
     try:
         if action=="seek":
             # Only the written topic. The learner's files are not part of this call.
-            return 200,gather.seek(body.get("topic") or body.get("text") or "",body.get("lang") or "es",body.get("kinds"),reddit_key=_reddit())
+            return 200,gather.seek(body.get("topic") or body.get("text") or "",body.get("lang") or "es",body.get("kinds"),reddit_key=_reddit(),together=body.get("together") is True)
         if action=="bring":
             if free is None:
                 return 503,{"error":"Could not save"}
@@ -820,7 +823,7 @@ def find(action,body):
         if not SLOTS.acquire(blocking=False):
             return 409,{"error":"Busy"}
         try:
-            return 200,discover.search(body.get("text"),body.get("lang"))
+            return 200,gather.books(body.get("text"),body.get("lang"))
         finally:
             SLOTS.release()
     except (ValueError,TypeError,AttributeError) as error:

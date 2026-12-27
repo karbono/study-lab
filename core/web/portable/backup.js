@@ -31,13 +31,27 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
     if (!r.ok) throw Error(j.error || "failed");
     return j;
   }
+  const statusEl = el("p", "machine-note", "");
+  statusEl.id = "backup-status";
+  statusEl.setAttribute("role", "status");
+  const syncStatus = () => {
+    const cls = "machine-note" + (busy ? " working" : bad ? " bad" : "");
+    if (statusEl.className !== cls) statusEl.className = cls;
+    if (statusEl.textContent !== note) statusEl.textContent = note;
+  };
+  const setDisabled = off => {
+    for (const b of view.querySelectorAll("button")) b.disabled = !!off;
+  };
   const paint = () => { if (page() === "backup") show("backup"); };
   async function act(text, body, done) {
     if (busy) return;
     busy = true; note = text; bad = false;
-    paint();
+    syncStatus();
+    setDisabled(true);
+    if (!statusEl.isConnected) paint();
     try { state = await api(body); note = done(state); if (state.brought?.length) await reload().catch(() => {}); } catch (e) { note = cause(e); bad = true; state = await api().catch(() => state); }
     busy = false;
+    syncStatus();
     paint();
   }
   const save = () => (state.checked || state.sure || confirm(t("Study Lab could not check that this repository is private. If anyone can read it, they will see your material and your notes. Are you sure it is private?", "Study Lab no ha podido comprobar que este repositorio es privado. Si cualquiera puede leerlo, verá tu material y tus notas. ¿Seguro que es privado?")))
@@ -48,9 +62,8 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
         + (r.kept.length ? " " + t("Already here: ", "Ya estaban aquí: ") + r.kept.join(", ") + "." : ""));
   };
   function status() {
-    const x = el("p", "machine-note" + (busy ? " working" : bad ? " bad" : ""), note);
-    x.setAttribute("role", "status");
-    return x;
+    syncStatus();
+    return statusEl;
   }
   const off = attrs => ({ ...attrs, disabled: busy });
   function first() {
@@ -88,7 +101,12 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
   }
   return () => {
     if (!state) {
-      api().then(j => { state = j; paint(); }, e => { if (page() === "backup") view.replaceChildren(info(cause(e))); });
+      api().then(j => { state = j; paint(); }, e => {
+        if (page() !== "backup") return;
+        const msg = cause(e);
+        if (String(e?.message || "") === "Login required") view.replaceChildren(info(msg));
+        else view.replaceChildren(el("div", "stack", info(msg), row(btn(t("Try again", "Reintentar"), () => { state = null; paint(); }, true, { id: "backup-retry" }))));
+      });
       return [info("…")];
     }
     return [...(!state.available ? [box(p(WHY.nogit()))] : !state.connected ? first() : state.on ? ready() : second()),

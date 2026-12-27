@@ -28,6 +28,10 @@
   root.StudySurvey = ({ el, btn, row, info, box, head, icon, t, lang, catalog }) => {
     const nice = date => new Date(date + "T12:00").toLocaleDateString(lang(), { day: "numeric", month: "long", year: "numeric" });
     const time = min => min < 60 ? Math.round(min) + " min" : (Math.round(min / 6) / 10).toLocaleString(lang()) + " h";
+    const approx = (min, cap = false) => {
+      const es = min < 60 ? (cap ? "Unos " : "unos ") : (cap ? "Unas " : "unas ");
+      return t(cap ? "About " : "about ", es) + time(min);
+    };
     const today = () => StudyAcademy.iso();
     const TARGET = { exam: () => t("Which exam? For example, EX200", "¿Qué examen? Por ejemplo, EX200"), work: () => t("What do you need to do?", "¿Qué necesitas saber hacer?"),
       learn: () => t("What would you like to be able to do?", "¿Qué te gustaría saber hacer?"), refresh: () => t("What do you want to refresh?", "¿Qué quieres repasar?") };
@@ -146,14 +150,14 @@
 
     function timing(report, plan, edit) {
       const n = report.need, total = n.reading + n.practice + n.review, p = pace(plan, total, today());
-      const out = [el("p", "", t("About ", "Unas ") + time(total) + ": " + time(n.reading) + t(" of theory, ", " de teoría, ") + time(n.practice) + t(" of practice and ", " de práctica y ") + time(n.review) + t(" of review.", " de repaso."))];
+      const out = [el("p", "", approx(total, true) + ": " + time(n.reading) + t(" of theory, ", " de teoría, ") + time(n.practice) + t(" of practice and ", " de práctica y ") + time(n.review) + t(" of review.", " de repaso."))];
       const verdict = p.over ? ["bad", t("That date has already passed.", "Esa fecha ya ha pasado.")]
-        : !plan.minutes && p.fits === "open" ? p.minutes == null ? ["ok", t("No rush: about ", "Sin prisa: unas ") + time(total) + t(" in total, whenever you can.", " en total, cuando puedas.")]
-          : p.minutes > 240 ? ["bad", t("It would take more than 4 h every day.", "Harían falta más de 4 h todos los días.")] : [p.minutes > 90 ? "warn" : "ok", t("To arrive in time: about ", "Para llegar a tiempo: unos ") + time(p.minutes) + t(" a day.", " al día.")]
+        : !plan.minutes && p.fits === "open" ? p.minutes == null ? ["ok", t("No rush: ", "Sin prisa: ") + approx(total) + t(" in total, whenever you can.", " en total, cuando puedas.")]
+          : p.minutes > 240 ? ["bad", t("It would take more than 4 h every day.", "Harían falta más de 4 h todos los días.")] : [p.minutes > 90 ? "warn" : "ok", t("To arrive in time: ", "Para llegar a tiempo: ") + approx(p.minutes) + t(" a day.", " al día.")]
         : p.fits === "open" ? ["ok", t("At your pace you would finish around ", "A tu ritmo acabarías hacia el ") + nice(p.finish) + "."]
         : p.fits === "yes" ? ["ok", t("Yes. You have ", "Sí. Dispones de ") + time(p.have) + t(", with room to spare.", " y te sobra margen.")]
         : p.fits === "tight" ? ["warn", t("Just about. You have ", "Muy justo. Dispones de ") + time(p.have) + t(", without room for setbacks.", ", sin margen para imprevistos.")]
-        : ["bad", t("No. You have ", "No. Dispones de ") + time(p.have) + t(" and need about ", " y necesitas unas ") + time(total) + "."];
+        : ["bad", t("No. You have ", "No. Dispones de ") + time(p.have) + t(" and need ", " y necesitas ") + approx(total) + "."];
       const v = el("p", "verdict " + verdict[0], verdict[1]);
       v.id = "time-verdict";
       out.unshift(v);
@@ -208,7 +212,7 @@
     function status(plan, need) {
       const p = plan && need > 0 && (plan.date || plan.hours) ? pace(plan, need, today()) : null;
       if (!p || p.left != null && p.left < 0) return null;
-      if (!plan.minutes && p.fits === "open") return p.minutes > 240 ? ["warn", t("It would take more than 4 h a day", "Harían falta más de 4 h al día")] : p.minutes ? ["ok", t("To arrive in time: about ", "Para llegar a tiempo: unos ") + time(p.minutes) + t(" a day", " al día")] : null;
+      if (!plan.minutes && p.fits === "open") return p.minutes > 240 ? ["warn", t("It would take more than 4 h a day", "Harían falta más de 4 h al día")] : p.minutes ? ["ok", t("To arrive in time: ", "Para llegar a tiempo: ") + approx(p.minutes) + t(" a day", " al día")] : null;
       return p.fits === "no" ? ["warn", t(`Behind schedule: ${time(need)} left, ${time(p.have)} available`, `Vas con retraso: quedan ${time(need)} y dispones de ${time(p.have)}`)]
         : p.fits === "tight" ? ["warn", t("Just in time", "Vas muy justo")] : ["ok", t("On time", "Vas a tiempo")];
     }

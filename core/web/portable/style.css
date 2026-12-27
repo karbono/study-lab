@@ -35,7 +35,7 @@ input[type=file]{padding:.4rem}
 .fold-list .module-head:first-child{margin-top:0}
 
 /* ---- chapters, sources and practice ---- */
-main details.card>summary{list-style:none;min-height:30px;align-content:center;font-weight:600;padding:0 1.4rem 0 0;position:relative}
+details.card>summary{list-style:none;min-height:30px;align-content:center;font-weight:600;padding:0 1.4rem 0 0;position:relative}
 details.card>summary::-webkit-details-marker{display:none}
 details.card>summary::after{content:"›";position:absolute;right:0;top:calc(50% - .5em);font-size:1.3rem;line-height:1;color:var(--muted);transition:transform .2s}
 details.card[open]>summary::after{transform:rotate(90deg)}
@@ -409,6 +409,16 @@ details.card[open]>summary::after{transform:rotate(90deg)}
 .seek-status{margin:0;padding:.7rem .9rem;border-left:4px solid var(--accent);background:var(--panel-2);border-radius:var(--radius-sm);font-weight:600}
 .seek-status:empty{display:none}
 .seek-status.bad{border-color:var(--bad)}
+.seek-themes{align-items:center;gap:.4rem}
+.seek-understood{gap:.55rem}
+.seek-stop b{font-size:1.08rem}
+.seek-theme{justify-self:start;font-weight:700;color:var(--accent)}
+.seek-status.working::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.5em;border:2px solid var(--view);border-right-color:transparent;border-radius:50%;vertical-align:-.08em;animation:turn .9s linear infinite}
+.seek-dock{position:sticky;bottom:calc(var(--above,0px) + env(safe-area-inset-bottom));z-index:4;display:grid;gap:.55rem;max-height:40vh;overflow-y:auto;margin:0 calc(clamp(1.2rem,2.4vw,1.85rem) * -1) calc(clamp(1.2rem,2.4vw,1.85rem) * -1);padding:.75rem clamp(1.2rem,2.4vw,1.85rem) clamp(.85rem,1.8vw,1.1rem);border-top:1px solid var(--line);border-radius:0 0 var(--radius) var(--radius);background:var(--panel);box-shadow:0 -8px 24px #0004}
+:root[data-theme="light"] .seek-dock{box-shadow:0 -8px 24px #15204014}
+.seek-dock:not(:has(#seek-status:not(:empty),.seek-spare,#create-in-use)){display:none}
+#find-status:empty{display:none}
+@media (prefers-reduced-motion:reduce){.seek-status.working::before{animation:none}}
 .seek-about{margin:0;color:var(--muted)}
 .seek-only{color:var(--muted);font-weight:600}
 .seek-more>summary,.seek-own>summary,.seek-reddit summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;font-weight:650}

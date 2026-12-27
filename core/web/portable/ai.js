@@ -164,7 +164,7 @@ window.StudyAI = (t, request, source) => {
     const now = t("Currently using", "Ahora usas");
     async function load() {
       try { draw(await api()); }
-      catch (e) { wrap.replaceChildren(warning(why(e.code || (e instanceof TypeError ? "offline" : "invalid"))), button(t("Retry", "Reintentar"),load)); }
+      catch (e) { wrap.replaceChildren(node("div", "stack", warning(why(e.code || (e instanceof TypeError ? "offline" : "invalid"))), row(button(t("Retry", "Reintentar"), load)))); }
     }
     function draw(s, message = "") {
       const count = node("strong", "ai-count");
@@ -254,8 +254,10 @@ window.StudyAI = (t, request, source) => {
         node("p","plain",t("Testing sends a sample question. After saving, the provider can receive your question, exercise, recent messages, any attached checks and relevant course excerpts. Charges may apply.",
           "Al probar envías una pregunta de ejemplo. Tras guardar, el proveedor puede recibir tu pregunta, el ejercicio, los mensajes recientes, las comprobaciones que adjuntes y los fragmentos necesarios del curso. Puede costar dinero.")),
         note(t("Finding better search terms can use a second request.", "Buscar términos más precisos puede consumir otra consulta.")));
-      wrap.replaceChildren(box(head(t("Choose a provider","Elige cómo conectarte")),label(t("Connection","Conexión"),kind),form,
-        label(t("Daily limit","Tope diario"),limit),row(test,save,disconnect),output),node("div","stack ai-aside",current,privacy));
+      const next = [box(head(t("Choose a provider","Elige cómo conectarte")),label(t("Connection","Conexión"),kind),form,
+        label(t("Daily limit","Tope diario"),limit),row(test,save,disconnect),output),node("div","stack ai-aside",current,privacy)];
+      if (wrap.querySelector("#ai-kind") && window.StudyFlow?.still) window.StudyFlow.still(wrap, () => next);
+      else wrap.replaceChildren(...next);
     }
     load();
     return wrap;

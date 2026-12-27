@@ -31,13 +31,28 @@ window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page }) =
     if (!j.version) throw Error("failed");
     return j;
   }
+  const statusEl = el("p", "machine-note", "");
+  statusEl.id = "update-status";
+  statusEl.setAttribute("role", "status");
+  const syncStatus = () => {
+    const cls = "machine-note" + (waiting ? " working" : bad ? " bad" : "");
+    if (statusEl.className !== cls) statusEl.className = cls;
+    if (statusEl.textContent !== note) statusEl.textContent = note;
+  };
+  const setDisabled = off => {
+    if (page() !== "updates") return;
+    for (const b of document.querySelectorAll("#view button")) b.disabled = !!off;
+  };
   const paint = () => { if (page() === "updates") show("updates"); };
   const pause = ms => new Promise(done => setTimeout(done, ms));
   // The server goes away for a moment. The page waits for it and comes back with the new files.
   async function follow(from) {
     waiting = true;
+    syncStatus();
+    setDisabled(true);
+    if (!statusEl.isConnected) paint();
     for (let n = 0; n < 150; n++) {
-      paint();
+      syncStatus();
       await pause(1500);
       let now;
       try { now = await api(); } catch (e) {
@@ -57,27 +72,29 @@ window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page }) =
       state = {};
     }
     waiting = false;
+    syncStatus();
     paint();
   }
   async function go(action) {
     if (waiting) return;
     note = action === "check" ? t("Looking…", "Buscando…") : STEP.download(); bad = false; waiting = true;
-    paint();
+    syncStatus();
+    setDisabled(true);
+    if (!statusEl.isConnected) paint();
     const from = state.version;
     try {
       state = await api(action);
-      waiting = false;
       if (action !== "check") return void follow(from);
       note = state.latest ? "" : why("latest");
     } catch (e) { note = cause(e); bad = true; }
     waiting = false;
+    syncStatus();
     paint();
   }
   const day = text => /^\d{4}-\d\d-\d\d$/.test(text || "") ? new Date(text + "T12:00").toLocaleDateString(lang(), { day: "numeric", month: "long", year: "numeric" }) : "";
   function status() {
-    const x = el("p", "machine-note" + (waiting ? " working" : bad ? " bad" : ""), note);
-    x.setAttribute("role", "status");
-    return x;
+    syncStatus();
+    return statusEl;
   }
   function draw() {
     if (!state) {

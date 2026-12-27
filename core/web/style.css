@@ -36,7 +36,15 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-html { -webkit-text-size-adjust: 100%; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+/* Quiet repaints keep entrance animations off without stopping infinite or scroll-linked motion. */
+body.still :is(.hint.open, .fold.open > .fold-body, .living-stage.is-entering .living-slice, .living-stage.is-sweeping .living-incoming .living-slice, .entering :is(.bar > i, .progress > span), .entering .ring-fg),
+body.still .ac-pin::before,
+[data-still="1"].hint.open,
+[data-still="1"].fold.open > .fold-body,
+[data-still="1"].ac-pin::before { animation: none !important; }
+body.still :is(.bar > i, .progress > span, .sem i, .ring-fg, .living-slice, .living-slice > .living-img),
+body.still details.card > summary::after { transition: none !important; }
 /* Until the page has something to show, the browser keeps the one before. If it takes long, a mark says it is coming. */
 .opening .shell, .opening .shell .side { visibility: hidden; }
 .opening body::after { content: ">_"; position: fixed; inset: 0; display: grid; place-content: center; font: 700 2.4rem var(--mono); letter-spacing: -.05em; color: var(--muted); opacity: 0; animation: opening .9s ease-in-out .7s infinite alternate; }

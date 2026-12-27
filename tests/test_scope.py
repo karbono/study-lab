@@ -563,7 +563,7 @@ class Search(unittest.TestCase):
                     "content_license": "CC BY-SA 4.0",
                 }], "quota_remaining": 10}
             return 200, {"items": [{
-                "item_type": "answer", "title": "Target down", "answer_id": 42, "question_id": 7,
+                "item_type": "answer", "title": "Prometheus: target down", "answer_id": 42, "question_id": 7,
                 "excerpt": "<span>Mira el target.</span>", "score": 9, "is_accepted": True,
                 "creation_date": 1_700_000_000,
             }, {
@@ -585,7 +585,7 @@ class Search(unittest.TestCase):
             if "hn.algolia.com" in url:
                 return 200, {"hits": []}
             return 200, {"items": [{
-                "item_type": "answer", "title": "Sin autor", "answer_id": 9, "score": 2,
+                "item_type": "answer", "title": "Prometheus sin autor", "answer_id": 9, "score": 2,
                 "creation_date": 1_700_000_000,
             }]}
 

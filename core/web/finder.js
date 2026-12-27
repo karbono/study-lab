@@ -8,47 +8,114 @@
       picks: new Map(), job: null, told: null, queries: [], autoKey: "",
     };
     const KIND = { book: () => t("Book", "Libro"), course: () => t("Course", "Curso"), docs: () => t("Documentation", "Documentación"), video: () => t("Video", "Vídeo") };
-    const said = text => ({
-      "Invalid search": t("Write one to six words, without personal data.", "Escribe de una a seis palabras, sin datos personales."),
-      "Already working": t("Other material is still coming. Wait for it to end.", "Todavía se está trayendo otro material. Espera a que acabe."),
-      "Busy": t("The server is busy. Try again in a moment.", "El servidor está ocupado. Prueba en un momento."),
-      "No space": t("The server is short of space. Nothing was brought.", "Al servidor le queda poco espacio. No se ha traído nada."),
-      "Nothing brought": t("None of them could be brought.", "No se ha podido traer ninguno."),
-      "Could not save": t("The server could not save the material.", "El servidor no ha podido guardar el material."),
-      "Choose between 1 and 10": t("Choose between one and ten.", "Elige entre uno y diez."),
-    }[text] || text);
+    const said = text => {
+      const msg = String(text?.message ?? text ?? "");
+      if (text instanceof TypeError || text?.name === "AbortError" || /Failed to fetch|Load failed|NetworkError/i.test(msg)) {
+        return t("No connection with the server.", "Sin conexión con el servidor.");
+      }
+      if (text?.name === "TimeoutError") return t("It takes too long. Try again in a moment.", "Tarda demasiado. Prueba otra vez en un momento.");
+      return ({
+        "Invalid search": t("Write one to six words, without personal data.", "Escribe de una a seis palabras, sin datos personales."),
+        "Already working": t("Other material is still coming. Wait for it to end.", "Todavía se está trayendo otro material. Espera a que acabe."),
+        "Busy": t("The server is busy. Try again in a moment.", "El servidor está ocupado. Prueba en un momento."),
+        "No space": t("The server is short of space. Nothing was brought.", "Al servidor le queda poco espacio. No se ha traído nada."),
+        "Nothing brought": t("None of them could be brought.", "No se ha podido traer ninguno."),
+        "Could not save": t("The server could not save the material.", "El servidor no ha podido guardar el material."),
+        "Choose between 1 and 10": t("Choose between one and ten.", "Elige entre uno y diez."),
+      }[msg] || msg);
+    };
     const key = x => x.site + "|" + x.ref;
-    let area = null, polling = false;
+    let area = null, polling = false, goBtn = null, textEl = null, suggestBtns = [];
+    const statusEl = el("div", "");
+    statusEl.id = "find-status";
+    statusEl.tabIndex = -1;
+    statusEl.setAttribute("role", "status");
+    const statusDot = el("span", "job-dot");
+    const statusText = el("span", "grow", "");
+    let statusMode = "";
 
     const outside = (text, href) => { const a = el("a", "", text); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; };
     // Addresses come from other sites. Only web pages become links.
     const safe = url => /^https:\/\//.test(url);
 
+    function syncStatus() {
+      const j = s.job, d = s.told;
+      if (j) {
+        const text = t("Bringing the material: ", "Trayendo el material: ") + j.done + "/" + j.total + t(". You can leave this page.", ". Puedes salir de esta página.");
+        if (statusMode !== "job") {
+          statusEl.className = "note row";
+          statusEl.replaceChildren(statusDot, statusText);
+          statusMode = "job";
+        }
+        if (statusText.textContent !== text) statusText.textContent = text;
+        return statusEl;
+      }
+      if (d) {
+        const sig = "done:" + d.folder + ":" + (d.brought || []).length + ":" + (d.failed || []).length;
+        if (statusMode !== sig) {
+          statusEl.className = "note";
+          statusEl.replaceChildren(...[
+            el("b", "", t("Material ready in the folder ", "Material listo en la carpeta ") + "«" + d.folder + "»"),
+            el("p", "", d.brought.map(b => b.title + (b.left ? t(` (incomplete: at least ${b.left} left out)`, ` (incompleto: se han quedado fuera ${b.left} o más)`) : "")).join(" · ")),
+            d.failed.length ? el("p", "", t("Could not be brought: ", "No se ha podido traer: ") + d.failed.join(", ")) : null,
+            el("p", "", t("It is not in any course yet. The folder is already chosen above.", "Todavía no está en ningún curso. La carpeta ya está elegida arriba.")),
+          ].filter(Boolean));
+          statusMode = sig;
+        }
+        return statusEl;
+      }
+      if (statusMode !== "") {
+        statusEl.className = "";
+        statusEl.replaceChildren();
+        statusMode = "";
+      }
+      return statusEl;
+    }
+
     async function search() {
       const text = (s.text || "").trim();
       if (!text || s.busy) return;
       Object.assign(s, { busy: true, error: "", told: null });
-      paint();
+      document.getElementById("find-error")?.remove();
+      syncStatus();
+      if (goBtn) { goBtn.disabled = true; goBtn.textContent = t("Searching…", "Buscando…"); }
+      for (const b of suggestBtns) b.disabled = true;
       try {
         s.found = await api("find", { text, lang: lang() });
+        const u = s.found.understood;
+        if (u && ["apart", "nothing", "link"].includes(u.verdict)) {
+          s.found = null;
+          throw Error(u.verdict === "link" ? t("That is an address, not a subject. Bring that page from “Create a course”.", "Eso es una dirección, no un tema. Trae esa página desde «Crear un curso».") : u.verdict === "apart" ? u.sides.join(t(" and ", " y ")) + t(" do not belong together. Look for one at a time.", " no van juntos. Búscalos de uno en uno.") : t("I do not see any subject there. Write it in a few words.", "Ahí no veo ningún tema. Escríbelo en pocas palabras."));
+        }
         s.asked = text;
         s.picks.clear();
-      } catch (e) { s.error = said(e.message); }
+      } catch (e) { s.error = said(e); }
       s.busy = false;
-      paint("find-results");
+      paint();
     }
+    let sending = false;
     async function bring() {
+      if (s.job || sending) return;
+      sending = true;
       s.error = "";
+      document.getElementById("find-error")?.remove();
+      if (add) add.disabled = true;
       try {
         s.job = (await api("collect", { text: s.asked, lang: lang(), picks: [...s.picks.values()].map(x => ({ site: x.site, ref: x.ref })) })).job;
-        paint("find-status");
+        syncStatus();
+        if (area && !statusEl.isConnected) {
+          const res = [...(area.children || [])].find(c => c.id === "find-results");
+          if (res?.before) res.before(statusEl); else area.append(statusEl);
+        }
         follow();
-      } catch (e) { s.error = said(e.message); paint("find-error"); }
+      } catch (e) { s.error = said(e); paint("find-error"); }
+      finally { sending = false; }
     }
     async function follow() {
       if (polling) return;
       polling = true;
       for (let misses = 0; s.job?.state === "working";) {
+        syncStatus();
         await new Promise(r => setTimeout(r, 1000));
         try {
           const j = (await api("found", {})).job;
@@ -57,7 +124,7 @@
           if (!j || j.key !== s.job.key) { s.job = null; s.error = t("It stopped halfway. Try again.", "Se ha quedado a medias. Inténtalo otra vez."); break; }
           s.job = j;
         } catch { if (++misses > 30) { s.job = null; s.error = t("No connection with the server.", "Sin conexión con el servidor."); } }
-        paint();
+        if (s.job?.state === "working") syncStatus();
       }
       polling = false;
       const j = s.job;
@@ -67,7 +134,8 @@
         s.picks.clear();
         await done(j.folder);
       } else if (j) s.error = said(j.error);
-      paint("find-status");
+      syncStatus();
+      paint();
     }
 
     function card(x) {
@@ -107,45 +175,49 @@
       return list;
     }
     function status() {
-      const j = s.job, d = s.told;
-      if (!j && !d) return null;
-      const x = j ? el("div", "note row", el("span", "job-dot"), el("span", "grow", t("Bringing the material: ", "Trayendo el material: ") + j.done + "/" + j.total + t(". You can leave this page.", ". Puedes salir de esta página.")))
-        : el("div", "note", el("b", "", t("Material ready in the folder ", "Material listo en la carpeta ") + "«" + d.folder + "»"),
-          el("p", "", d.brought.map(b => b.title + (b.left ? t(` (incomplete: at least ${b.left} left out)`, ` (incompleto: se han quedado fuera ${b.left} o más)`) : "")).join(" · ")),
-          d.failed.length ? el("p", "", t("Could not be brought: ", "No se ha podido traer: ") + d.failed.join(", ")) : null,
-          el("p", "", t("It is not in any course yet. The folder is already chosen above.", "Todavía no está en ningún curso. La carpeta ya está elegida arriba.")));
-      x.id = "find-status";
-      x.tabIndex = -1;
-      x.setAttribute("role", "status");
-      return x;
+      return syncStatus();
     }
     function suggestions() {
+      suggestBtns = [];
       if (!s.queries.length) return null;
       const current = (s.text || "").trim();
+      suggestBtns = s.queries.map(q => {
+        const b = btn(q, () => { s.text = q; if (textEl) textEl.value = q; search(); }, false);
+        b.className = "fchip" + (current === q || s.asked === q ? " on" : "");
+        b.setAttribute("aria-pressed", current === q || s.asked === q ? "true" : "false");
+        b.disabled = s.busy;
+        return b;
+      });
       return el("div", "find-suggestions",
         el("small", "muted", t("Suggested searches", "Búsquedas sugeridas")),
-        el("div", "row", s.queries.map(q => {
-          const b = btn(q, () => { s.text = q; search(); }, false);
-          b.className = "fchip" + (current === q || s.asked === q ? " on" : "");
-          b.setAttribute("aria-pressed", current === q || s.asked === q ? "true" : "false");
-          b.disabled = s.busy;
-          return b;
-        })));
+        el("div", "row", suggestBtns));
     }
     function paint(focus) {
       if (!area) return;
-      const at = document.activeElement?.id, text = input(t("For example, Kubernetes", "Por ejemplo, Kubernetes"), s.text || "", false, { id: "find-text", type: "search" });
-      text.maxLength = 80;
-      text.oninput = () => { s.text = text.value; };
-      const label = el("label", "", t("What about?", "¿Sobre qué?"));
-      label.htmlFor = "find-text";
-      const form = el("form", "find-form", label, text, btn(s.busy ? t("Searching…", "Buscando…") : t("Search", "Buscar"), null, false, { id: "find-go", type: "submit", disabled: s.busy }));
-      form.onsubmit = e => { e.preventDefault(); search(); };
-      const bad = s.error ? el("p", "note", s.error) : null;
-      if (bad) { bad.id = "find-error"; bad.setAttribute("role", "alert"); }
-      area.replaceChildren(...[info(t("Only what its authors let anyone use for free. These words, and nothing else, are sent to ", "Solo lo que sus autores dejan usar gratis. Se envían estas palabras, y nada más, a ") + NAMES + "."), form, suggestions(), bad, status(), results()].filter(Boolean));
+      const draw = () => {
+        const text = input(t("For example, Kubernetes", "Por ejemplo, Kubernetes"), s.text || "", false, { id: "find-text", type: "search" });
+        textEl = text;
+        text.maxLength = 80;
+        text.oninput = () => { s.text = text.value; };
+        const label = el("label", "", t("What about?", "¿Sobre qué?"));
+        label.htmlFor = "find-text";
+        goBtn = btn(s.busy ? t("Searching…", "Buscando…") : t("Search", "Buscar"), null, false, { id: "find-go", type: "submit", disabled: s.busy });
+        const form = el("form", "find-form", label, text, goBtn);
+        form.onsubmit = e => { e.preventDefault(); search(); };
+        const bad = s.error ? el("p", "note", s.error) : null;
+        if (bad) { bad.id = "find-error"; bad.setAttribute("role", "alert"); bad.tabIndex = -1; }
+        return [info(t("Only what its authors let anyone use for free. These words, and nothing else, are sent to ", "Solo lo que sus autores dejan usar gratis. Se envían estas palabras, y nada más, a ") + NAMES + "."), form, suggestions(), bad, status(), results()].filter(Boolean);
+      };
+      const at = document.activeElement?.id;
+      if (typeof window !== "undefined" && window.StudyFlow?.still && area.children.length) {
+        window.StudyFlow.still(area, draw);
+      } else {
+        area.replaceChildren(...draw());
+      }
       const to = document.getElementById(focus && s.error ? "find-error" : focus || at);
-      if (to && area.contains(to)) { to.focus({ preventScroll: !focus }); if (focus) to.scrollIntoView({ block: "nearest" }); }
+      if (to && area.contains(to)) to.focus({ preventScroll: true });
+      // What went wrong is told above the results: it is brought into view, and nothing moves when it is already there.
+      if (focus && s.error) to?.scrollIntoView?.({ block: "nearest" });
     }
     // Load suggested search terms; auto-runs search only (never collects without user approval).
     function suggest(queries, { auto = false, open = true } = {}) {

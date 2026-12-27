@@ -249,6 +249,24 @@ class _Index:
 
 
 # ---- grouping ----
+_grouped = (None,None)  # the last course: each answer of the reviewer builds it again, and the chapters are almost always the same
+
+
+def _chapters(state):
+    """What _group says, without working it out again when nothing it looks at has changed."""
+    global _grouped
+    seen = hashlib.sha256()
+    for x in ([[s["id"],s["source"],s["file"],s["topic"],s.get("lesson"),s["role"],s["text"]] for s in state["sections"]],
+              state["objectives"],list(state["anchors"].items()),state["decisions"].get("move",{}),sorted(state.get("spine",[])),bool(state.get("legacy"))):
+        seen.update(json.dumps(x,ensure_ascii=False).encode("utf-8","surrogatepass"))
+    key,(last,kept) = seen.digest(),_grouped
+    if key!=last:
+        kept = [dict(u,sections=[s["id"] for s in u["sections"]]) for u in _group(state,_Index(state["sections"]))]
+        _grouped = key,kept
+    rows = {s["id"]:s for s in state["sections"]}
+    return [dict(u,sections=[rows[i] for i in u["sections"]]) for u in kept]
+
+
 def _group(state,index):
     """[{id,title,required,sections}] honouring previous units, then objectives, then similarity."""
     sections = state["sections"]
@@ -449,16 +467,50 @@ def _clash(a,b):
     return None
 
 
+def _worth(lines):
+    """For each line, the later ones of other sources that could clash with it. Comparing them all took most of the time."""
+    has,mine = {},{}  # one bit for each line
+    negated = numbers = rights = 0
+    for i,(src,_,_,(words,figures,neg,caps)) in enumerate(lines):
+        bit = 1<<i
+        mine[src] = mine.get(src,0)|bit
+        for w in words:
+            has[w] = has.get(w,0)|bit
+        negated |= bit if neg else 0
+        numbers |= bit if figures else 0
+        rights |= bit if caps else 0
+    everything = (1<<len(lines))-1
+
+    def later(i):
+        src,_,_,(words,figures,neg,caps) = lines[i]
+        once = twice = three = 0
+        for w in words:  # which lines share at least three words
+            three |= twice&has[w]
+            twice |= once&has[w]
+            once |= has[w]
+        left = three&(everything&~negated if neg else negated)
+        if figures:
+            left |= three&numbers
+            left |= rights if caps else 0
+        left &= everything&~mine[src]
+        left = left>>(i+1)<<(i+1)
+        while left:
+            low = left&-left
+            yield low.bit_length()-1
+            left ^= low
+    return later
+
+
 def _conflicts(unit,cells,decisions):
     lines = []
     for key,rows in cells.items():
         mine = [(key,s["id"],line) for s in rows if s["role"]=="theory" for line in sentences(split(s["text"])[0])[:60]]
         lines += [(*row,_facts(row[2])) for row in mine[:max(4,min(120,MAX_LINES//len(cells)))]]
     found,lines,waiting = [],lines[:MAX_LINES],0
+    worth = _worth(lines)
     for i,(src,sec,line,fact) in enumerate(lines):
-        for other,osec,oline,ofact in lines[i+1:]:
-            if other==src:
-                continue
+        for j in worth(i):
+            other,osec,oline,ofact = lines[j]
             why = _clash(fact,ofact)
             if why:
                 # Sides sorted by text: "a" means the same sentence whatever the order of the sources.
@@ -590,7 +642,7 @@ def synthesize(state,lang="es"):
         merged_labs.update({x["id"]:x for x in p["labs"]})
     units,lab_rows = [],{x["id"]:x for x in [*state["labs"],*merged_labs.values()]}
     current = {i for s in state["sections"] for i in s["chunks"]}
-    groups = _group(state,index)
+    groups = _chapters(state)
     # How many lessons of the course name each word. One that is in most of them does not tell them apart.
     own = [g for g in groups if any(s["source"] in spine for s in g["sections"])]
     heads = Counter(w for g in own for w in set(_terms(g["title"])))

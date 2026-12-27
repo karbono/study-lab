@@ -51,6 +51,8 @@ window.StudyModules = ctx => {
   };
   // Folds inside a repainted page stay as the reader left them.
   function keep(key, d) {
+    d.dataset.keep = "mod:" + key;
+    d.dataset.stillSkipOpen = "1";
     d.open = ui.open.has(key);
     d.addEventListener("toggle", () => ui.open[d.open ? "add" : "delete"](key));
     return d;
@@ -156,7 +158,7 @@ window.StudyModules = ctx => {
     const all = units(), count = all.filter(done).length, next = nextUnit(), groups = themes();
     const go = next ? btn("", () => ctx.openChapterTransition ? ctx.openChapterTransition(next.id, null) : ctx.show("path", next.id), true, { id: "next-chapter" }) : null;
     if (go) { go.className = "btn"; go.append(icon("play"), count ? t("Continue", "Seguir") : t("Start", "Empezar")); }
-    const litWord = count === 1 ? t("chapter lit", "capítulo encendido") : t("chapters lit", "capítulos encendidos");
+    const litWord = all.length === 1 ? t("chapter lit", "capítulo encendido") : t("chapters lit", "capítulos encendidos");
     const subText = count === all.length
       ? t("Every chapter is lit.", "Todos los capítulos encendidos.")
       : `${count} ${t("of", "de")} ${all.length} ${litWord}` + (next ? t(" · next “", " · sigue «") + next.title + (t("”", "»")) : "");
@@ -256,15 +258,19 @@ window.StudyModules = ctx => {
       return b;
     })), bar = el("div", "tab seg-tabs", row1);
     function paint() {
-      for (const b of row1.children) {
-        b.classList.toggle("on", b.dataset.tab === ui.tab);
-        b.setAttribute("aria-pressed", String(b.dataset.tab === ui.tab));
-      }
-      const main = el("div", "stack lec", ({ theory: () => theoryTab(u), examples: () => examplesTab(u), talks: () => talksTab(u), sources: () => [matrix(u)] }[ui.tab] ||
-        (() => mine(ui.tab).map(l => labCard(l, mine(ui.tab).length < 3))))());
-      const aside = ui.tab === "theory" ? sideOf(u, mine, paint) : null;
-      area.classList.toggle("two", !!aside);
-      area.replaceChildren(...[main, aside].filter(Boolean));
+      const render = () => {
+        for (const b of row1.children) {
+          b.classList.toggle("on", b.dataset.tab === ui.tab);
+          b.setAttribute("aria-pressed", String(b.dataset.tab === ui.tab));
+        }
+        const main = el("div", "stack lec", ({ theory: () => theoryTab(u), examples: () => examplesTab(u), talks: () => talksTab(u), sources: () => [matrix(u)] }[ui.tab] ||
+          (() => mine(ui.tab).map(l => labCard(l, mine(ui.tab).length < 3))))());
+        const aside = ui.tab === "theory" ? sideOf(u, mine, paint) : null;
+        area.classList.toggle("two", !!aside);
+        return [main, aside].filter(Boolean);
+      };
+      if (area.children.length && window.StudyFlow?.still) window.StudyFlow.still(area, render);
+      else area.replaceChildren(...render());
     }
     paint();
     if (!env) loadEnv().then(x => { if (x && area.isConnected) paint(); });
@@ -497,16 +503,32 @@ window.StudyModules = ctx => {
   }
 
   // ---- practice ----
-  async function loadEnv() {
-    try {
-      const r = await fetch("/api/labs?course=" + encodeURIComponent(ctx.id()), { cache: "no-store" });
-      env = r.ok ? await r.json() : null;
-    } catch { env = null; }
-    return env;
+  let asking = null;
+  // Everybody who needs it at the same time waits for the same answer.
+  function loadEnv() {
+    return asking ||= (async () => {
+      try {
+        const r = await fetch("/api/labs?course=" + encodeURIComponent(ctx.id()), { cache: "no-store" });
+        env = r.ok ? await r.json() : null;
+      } catch { env = null; }
+      asking = null;
+      return env;
+    })();
   }
+  const netMsg = e => {
+    if (e?.name === "TimeoutError") return t("It takes too long. Try again in a moment.", "Tarda demasiado. Prueba otra vez en un momento.");
+    const msg = String(e?.message || "");
+    if (e instanceof TypeError || e?.name === "AbortError" || /Failed to fetch|Load failed|NetworkError/i.test(msg)) {
+      return t("No connection to the server. Try again when it is back.", "Sin conexión con el servidor. Vuelve a probar cuando responda.");
+    }
+    return msg;
+  };
   async function labApi(body) {
-    const r = await fetch("/api/labs?course=" + encodeURIComponent(ctx.id()), { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(body.action === "prepare" ? 620000 : 240000) });
+    let r;
+    try {
+      r = await fetch("/api/labs?course=" + encodeURIComponent(ctx.id()), { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(body.action === "prepare" ? 620000 : 240000) });
+    } catch (e) { throw Error(netMsg(e)); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Error(j.error || `HTTP ${r.status}`);
     return j;
@@ -523,6 +545,7 @@ window.StudyModules = ctx => {
     const kinds = ["", ...Object.keys(KIND).filter(k => all.some(l => l.kind === k))];
     const chips = kinds.length > 2 ? el("div", "chip-row", kinds.map(k => {
       const b = btn(k ? KIND[k]() : t("All", "Todos"), () => { ui.kind = k; ctx.show("labs"); });
+      b.dataset.keep = "lab-filter:" + k;
       b.className = "fchip" + (ui.kind === k ? " on" : "");
       b.setAttribute("aria-pressed", String(ui.kind === k));
       return b;
@@ -602,10 +625,14 @@ window.StudyModules = ctx => {
     else if (l.variant && !env) read.push(detail(t("Without a machine", "Sin máquina"), rich(l.variant)));
     const shown = Math.min(st.hints || 0, l.hints.length);
     read.push(...l.hints.slice(0, shown).map((h, i) => el("div", "hint open", el("span", "hint-num", String(i + 1)), el("p", "", h))));
-    if (shown < l.hints.length) read.push(btn(t("Give me a hint", "Dame una pista") + ` · ${shown + 1}/${l.hints.length}`, () => {
-      ctx.state().labs[l.id] = { ...labState(l.id), hints: shown + 1 };
-      ctx.save(); redraw();
-    }));
+    if (shown < l.hints.length) {
+      const hb = btn(t("Give me a hint", "Dame una pista") + ` · ${shown + 1}/${l.hints.length}`, () => {
+        ctx.state().labs[l.id] = { ...labState(l.id), hints: shown + 1 };
+        ctx.save(); redraw();
+      });
+      hb.dataset.keep = "lab-hint:" + l.id;
+      read.push(hb);
+    }
     const work = [];
     if (at.state === "ready") {
       const prep = machines.prepareBox(l);
@@ -619,9 +646,18 @@ window.StudyModules = ctx => {
       if (st.done) { ctx.state().labs[l.id] = { ...st, done: "" }; ctx.save(); } else solve(l, "self");
       redraw();
     }, !l.checks.length && !st.done);
-    if (l.solution) out.push(detail(t("Solution", "Solución"), solution(l)));
+    manual.dataset.keep = "lab-done:" + l.id;
+    if (l.solution) {
+      const sol = detail(t("Solution", "Solución"), solution(l));
+      sol.dataset.keep = "lab-sol:" + l.id;
+      out.push(sol);
+    }
     if (l.origin === "source" && l.sources.length) out.push(excerpt(l.sources));
-    if (l.rollback) out.push(detail(t("Start again", "Volver a empezar"), copyBox(l.rollback)));
+    if (l.rollback) {
+      const roll = detail(t("Start again", "Volver a empezar"), copyBox(l.rollback));
+      roll.dataset.keep = "lab-roll:" + l.id;
+      out.push(roll);
+    }
     out.push(ctx.tutor([l.title,l.statement,...l.tasks].join(" "),
       () => ui.result[l.id] && results(ui.result[l.id]).textContent),row(manual));
     return out;
@@ -634,6 +670,7 @@ window.StudyModules = ctx => {
   }
   function checker(l, redraw) {
     const area = el("div", "stack check-result"), status = info(ui.fault[l.id] || "");
+    status.dataset.keep = "lab-status:" + l.id;
     status.setAttribute("role", "status");
     // A hint asked for meanwhile draws this again: what went wrong is kept with the exercise, not with the line on the page.
     const fail = e => { ui.fault[l.id] = e.message === "Unexpected host"
@@ -687,6 +724,11 @@ window.StudyModules = ctx => {
       area.append(info(t("Type these read-only orders on the equipment and paste the whole screen.", "Escribe estas órdenes de solo lectura en el equipo y pega toda la pantalla.")),
         ...loose.map(c => copyBox(c.dir ? "cd " + c.dir + "\n" + (c.command || c.sql) : (c.command || c.sql))), field,
         btn(t("Assess the screen", "Evaluar la pantalla"), async () => {
+          if (!field.value.trim()) {
+            status.textContent = t("Paste the output of the checker first.", "Pega antes la salida del comprobador.");
+            field.focus();
+            return;
+          }
           await ask({ action: "grade", lab: l.id, output: field.value });
         }, true, { id: "assess-gear-" + l.id }));
     }
@@ -702,6 +744,11 @@ window.StudyModules = ctx => {
       area.append(info(t("1. Run this on the practice machine. It only reads" + (runs ? ", and runs your program." : "."), "1. Ejecuta esto en la máquina de prácticas. Solo lee" + (runs ? " y ejecuta tu programa." : "."))), copyBox(ui.script[l.id]),
         info(t("2. Paste what it prints.", "2. Pega lo que escriba.")), field,
         btn(t("Assess", "Evaluar"), async () => {
+          if (!field.value.trim()) {
+            status.textContent = t("Paste the output of the checker first.", "Pega antes la salida del comprobador.");
+            field.focus();
+            return;
+          }
           await ask({ action: "grade", lab: l.id, output: field.value });
         }, true, { id: "assess-" + l.id }));
     }
@@ -774,6 +821,7 @@ window.StudyModules = ctx => {
       const b = el("button", "tile compact" + (c.mode === k ? " chosen" : ""), el("span", "tile-title", name()), el("span", "tile-text", text()));
       b.type = "button";
       b.dataset.mode = k;
+      b.dataset.keep = "mode:" + k;
       b.setAttribute("aria-pressed", String(c.mode === k));
       b.onclick = () => { if (k !== c.mode) ui.target = k === env.config.mode ? null : { mode: k, caps: [...env.defaults[k]] }; ctx.show("target"); };
       return b;
@@ -852,6 +900,7 @@ window.StudyModules = ctx => {
     const scope = !pending.length && ui.scope === "pending" ? (r.update ? "changed" : "all") : ui.scope;
     root.append(el("div", "chip-row", scopes.map(([k, label]) => {
       const b = btn(label, () => { ui.scope = k; ctx.refresh(); });
+      b.dataset.keep = "rv-scope:" + k;
       b.className = "fchip" + (scope === k ? " on" : "");
       b.setAttribute("aria-pressed", String(scope === k));
       return b;
@@ -943,7 +992,7 @@ window.StudyModules = ctx => {
   function aiPanel(draft, token, apply) {
     const status = info(ui.note || "");
     status.setAttribute("role", "status");
-    const fail = (name, e) => { ui.note = name + e.message; ctx.refresh(); };
+    const fail = (name, e) => { ui.note = name + netMsg(e); ctx.refresh(); };
     const file = el("input", "");
     file.type = "file";
     file.accept = ".json,application/json";
@@ -959,7 +1008,10 @@ window.StudyModules = ctx => {
         await apply("proposal", { proposal: JSON.parse(raw) });
         ui.open.delete("rv-ai");
         ctx.refresh();
-      } catch (e) { fail(t("Proposal rejected: ", "Propuesta rechazada: "), e); }
+      } catch (e) {
+        const err = e instanceof SyntaxError ? Error(t("Invalid JSON file.", "Archivo JSON no válido.")) : e;
+        fail(t("Proposal rejected: ", "Propuesta rechazada: "), err);
+      } finally { file.value = ""; }
     };
     return keep("rv-ai", detail(t("Improve the writing with AI (optional)", "Mejorar la redacción con IA (opcional)"),
       p(t("Download the assignment, give it to a capable model of your choice, and load its answer here. The app never sends it by itself.",

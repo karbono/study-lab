@@ -239,6 +239,26 @@ class Reddit(unittest.TestCase):
         with patch.object(gather.discover,"ways",side_effect=AssertionError("asked outside")):
             self.assertTrue(gather.seek("Prometheus","es",["official"])["groups"]["official"])
 
+    def test_reddit_looks_for_the_words_and_not_for_the_exact_phrase(self):
+        asked_for = []
+        def search(key,ways,lang="es"):
+            asked_for.append(ways)
+            return []
+        with patch.object(gather.reddit,"load",return_value=dict(id="a",secret="b")),patch.object(gather.reddit,"search",side_effect=search), \
+             patch.object(gather.themed,"search",return_value=dict(free=[],forums=[],notices=[],failed=[],busy=[],bare=[])):
+            gather.seek("docker compose, redes de ordenadores","es",["community"],reddit_key=Path("key"))
+        self.assertEqual(len(asked_for),2)
+        self.assertTrue(asked_for)
+        self.assertTrue(all(" " not in w for ways in asked_for for way in ways for w in way),asked_for)
+        self.assertFalse({"de","y"}&{w.lower() for ways in asked_for for way in ways for w in way})
+
+    def test_what_a_forum_says_gives_way_to_the_official_pages(self):
+        row = lambda:dict(title="Docker volumes",url="https://stackoverflow.com/q/1",site="stackexchange",note="",theme="Docker")
+        with patch.object(gather.themed,"search",return_value=dict(free=[],forums=[row()],notices=[],failed=[],busy=[],bare=[])):
+            for lang,said in (("es","manda la oficial"),("en","the official one wins")):
+                self.assertIn(said,gather.seek("docker",lang,["official","community"])["groups"]["forums"][0]["note"])
+                self.assertNotIn(said,gather.seek("docker",lang,["community"])["groups"]["forums"][0].get("note") or "")
+
     def test_reddit_is_not_read_through_another_address(self):
         class Line:
             def __init__(self,*a,**k): pass

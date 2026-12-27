@@ -20,6 +20,7 @@ from urllib import error, parse, request
 import asked
 import engine
 import official
+import quality
 
 SITES = {"archive":"Internet Archive","wikipedia":"Wikipedia","wikibooks":"Wikibooks","wikiversity":"Wikiversity","github":"GitHub","peertube":"PeerTube"}
 HOSTS = ("archive.org","wikipedia.org","wikibooks.org","wikiversity.org","api.github.com","raw.githubusercontent.com","sepiasearch.org")
@@ -57,6 +58,9 @@ _LOCALE = re.compile(r"(?:^|/)(?:content|docs|i18n|translations|locales?)/([a-z]
 _PAID = re.compile(r"(?i)\b(?:udemy|coursera|pluralsight|lynda\.com|linkedin learning|skillshare|packt(?:pub)?|cbt ?nuggets|a cloud guru|acloudguru|masterclass|domestika|platzi|kodekloud|whizlabs|crehana)\b")
 # Words that say what kind of thing it is, not what it is about.
 _COMMON = re.compile(r"(?i)(?:introducci[oó]n|introduction|cursos?|courses?|tutorial(?:es|s)?|gu[ií]as?|guides?|manual(?:es|s)?|libros?|books?|apuntes|notes|b[aá]sico|basics?|avanzado|advanced|aprender|learn(?:ing)?|gratis|free|de|del|la|el|los|las|en|para|sobre|the|an?|of|to|for|and|y|con|with)")
+# What the encyclopaedia adds to the name of a subject when its page is about the subject.
+_GENERAL = frozenset("history historia outline anexo glossary glosario science ciencia music musica language idioma lengua cuisine gastronomia theory teoria technique tecnica programming programacion software computing informatica art arte ancient antigua modern moderna".split())
+_TEACHES = re.compile(r"(?i)\b(?:learn\w*|aprend\w+|lessons?|lecci\w+|courses?|cursos?|grammar|gram[aá]tica|vocabular\w+|phrase\w*|frases|pronunci\w+|conversa\w+|dictionar\w+|diccionario|m[eé]todo|method|exercises|ejercicios|for beginners|principiantes|primer|verbs?|verbos?|speak\w*|hablar|textbook|workbook|manual|guide|gu[ií]a|tutorial)\b")
 lock = threading.Lock()
 job = None
 _few = threading.BoundedSemaphore(3)  # Wikimedia asks for no more than three requests at once
@@ -79,7 +83,7 @@ def _allowed(url):
         raise ValueError("Unexpected address")
 
 
-def _get(url,limit=MAX_REPLY,timeout=15,data=None,tries=3,patience=20):
+def _get(url,limit=MAX_REPLY,timeout=15,data=None,tries=2,patience=8):
     """Bytes of one public address. A reply over the limit is refused, not cut."""
     _allowed(url)
     for left in reversed(range(tries)):
@@ -90,9 +94,9 @@ def _get(url,limit=MAX_REPLY,timeout=15,data=None,tries=3,patience=20):
         except http.client.HTTPException as problem:
             raise OSError("Answer cut short") from problem
         except error.HTTPError as problem:
-            wait = problem.headers.get("Retry-After","")
+            wait = (problem.headers or {}).get("Retry-After","")
             # The site asks to slow down. Somebody looking at the page is told, instead of waiting that long.
-            if problem.code not in (429,503) or not left or wait.isdecimal() and int(wait)>2*patience:
+            if problem.code not in (429,503) or not left or wait and (not wait.isdecimal() or len(wait)>5 or int(wait)>patience):
                 raise
             time.sleep(min(patience,int(wait) if wait.isdecimal() else 5))
     if len(raw)>limit:
@@ -128,7 +132,13 @@ def _line(value,limit=200):
     return " ".join(text.split())[:limit]
 
 
-def _paid(x):
+_COPIED = re.compile(r"(?i)\[(?:epl|ocr|epub)\b|\bepub ?libre\b|\blectulandia\b|\bz-?lib(?:rary)?\b|\blibgen\b|\bpdfdrive\b|\bPDF Room\b")
+
+
+def _paid(x,book=True):
+    # A book of the last decades given up by nobody knows whom is a copy, whatever its page says.
+    if _COPIED.search(_line(x.get("title"),400)+" "+_line(x.get("identifier"))) or book and "publicdomain" in _line(x.get("licenseurl")) and re.match(r"(?:19[6-9]|20)\d",_line(x.get("year"))):
+        return True
     return bool(_PAID.search(" ".join(_line(x.get(k),4000) for k in ("identifier","title","name","creator","description","subject"))))
 
 
@@ -149,7 +159,7 @@ def licence(url):
 
 def _lang(value):
     value = _line(value).lower()
-    return next((k for k,names in LANGS.items() if value in names or value[:2]==k and len(value)<=5),"")
+    return next((k for k,names in LANGS.items() if value in names or value[:2]==k and len(value)<=5),"other" if value and value not in ("und","unknown") else "")
 
 
 def _row(site,ref,title,url,rights,author="",kind="book",lang="",note="",year=""):
@@ -166,10 +176,23 @@ def _archive(words,lang):
         found = _json("https://archive.org/advancedsearch.php",q=f"{field} AND licenseurl:*creativecommons* AND mediatype:{media}{also}",
                       **{"fl[]":["identifier","title","licenseurl","creator","language","year","description","subject"],"sort[]":"downloads desc"},rows=8,output="json")
         for x in found["response"]["docs"]:
-            if (rights := licence(_line(x.get("licenseurl")))) and not _paid(x):
+            if (rights := licence(_line(x.get("licenseurl")))) and not _paid(x,media=="texts"):
                 out.append(_row("archive",x["identifier"],x.get("title"),"https://archive.org/details/"+parse.quote(x["identifier"]),rights,x.get("creator"),
                                 "book" if media=="texts" else "video",_lang(x.get("language")),x.get("description"),x.get("year")))
     return out
+
+
+def _alone(page,book,words):
+    """Whether a page of a book about something else is about this. "Unattended cooking and teenagers" is not, nor is the lesson on guitars of a book to learn Spanish."""
+    import themes
+    speaks = lambda text: any(themes.field_of(w)=="languages" for w in re.findall(r"[^\W\d_]{4,}",asked.fold(text)))
+    if speaks(book) and not speaks(" ".join(words)):
+        return False
+    if re.match(r"(?i)(?:recetas|recipes)/",page):
+        return True
+    leaf = re.sub(r"[^\w\s]"," ",page.split("/")[-1]).split()
+    more = [w for w in leaf if len(w)>3 and not any(asked.says(w,mine) for mine in words) and asked.fold(w) not in _GENERAL and not _COMMON.fullmatch(w)]
+    return len(more)<2 and not re.match(r"(?i)(?:chapter|cap[ií]tulo|unit|unidad)\s+\d",page.split("/")[-1])
 
 
 def _wiki(site):
@@ -182,11 +205,13 @@ def _wiki(site):
         out,seen = [],set()
         for x in found["query"]["search"]:
             # The whole book when the book is about it. When only one page is, as a recipe of a cookbook, that page.
-            if re.search(r"(?i)\b(?:puede referirse|puede hacer referencia|may (?:also )?refer to)\b",_line(x.get("snippet"))):
+            if re.search(r"(?i)\b(?:puede referirse|puede hacer referencia|may (?:also )?refer to)\b",_line(x.get("snippet"))) or re.search(r"\((?:desambiguaci[oó]n|disambiguation)\)",x["title"]):
                 continue  # a list of other pages
             title = x["title"].removeprefix("Cookbook:")
             book,_,page = title.partition("/") if site!="wikipedia" else (title,"","")
             whole = not page or asked.share(book,[words])>0
+            if not whole and (not asked.share(page.split("/")[-1],[words]) or not quality.chapter(page,book) or site in ("wikibooks","wikiversity") and not _alone(page,book,words)):
+                continue
             name = book if whole and title==x["title"] else x["title"]
             if name in seen or len(seen)==(4 if site=="wikipedia" else 12):
                 continue
@@ -241,12 +266,34 @@ def _entries(titles):
                       ppprop="disambiguation",lllang="en",lllimit=50,redirects=1,format="json",formatversion=2)
 
 
+def fields(words):
+    """What the encyclopaedia files each word under: "macrame" under textile arts, "istio" under software."""
+    import themes
+    names = {w[:1].upper()+w[1:]:w for w in words[:8]}
+    out = {}
+    for code in ("es","en"):
+        ask = [k for k,w in names.items() if not out.get(w)]
+        if not ask:
+            break
+        found = _wikimedia(f"https://{code}.wikipedia.org/w/api.php",action="query",titles="|".join(ask),prop="categories|description|pageprops",clshow="!hidden",cllimit=100,
+                           ppprop="disambiguation",redirects=1,format="json",formatversion=2)["query"]
+        moved = {x["to"]:x["from"] for k in ("normalized","redirects") for x in found.get(k,[])}
+        for page in found.get("pages",[]):
+            word = names.get(page["title"]) or names.get(moved.get(page["title"],""))
+            if word and not page.get("missing") and "disambiguation" not in (page.get("pageprops") or {}):
+                out[word] = themes.guess(" ".join([str(page.get("description") or ""),*(c["title"].partition(":")[2] for c in page.get("categories",[]))]))
+    return {w:f for w,f in out.items() if f}
+
+
 def ways(text,lang="es"):
     """The subject as it was written, and in English when it was written in Spanish."""
     _words(text)
     core = [w for w in asked.subject(text) if not _COMMON.fullmatch(w)] or asked.subject(text)
     also = []
     if lang=="es":
+        import themes
+        if ready := themes.in_english(core):
+            return [core,ready]
         try:
             also = asked.english(text,core,_entries)
         except (OSError,ValueError,KeyError,TypeError,AttributeError):
@@ -266,43 +313,89 @@ def search(text,lang="es",said=None):
                 try:
                     answers[plan] = found.result()
                 except error.HTTPError as problem:
-                    (busy if problem.code==429 else failed).add(plan[0])
+                    (busy if problem.code in (403,429,503) else failed).add(plan[0])
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,error.URLError):
                     logging.warning("No answer from %s",plan[0])
                     failed.add(plan[0])
     unwanted = asked.excluded(text)
+    noise = re.compile(r"[■█▶★◆∀∈]")
+    import themes
+    fields = {f for w in core if (f := themes.field_of(w)) and f!="it"}
+    # "Historia de Roma" is about Rome: the history of anything else is not it.
+    own = [w for w in core if asked.fold(w) not in _GENERAL] or core
+    primary = [*own[:1],*themes.in_english(own[:1])] if lang=="es" else own[-1:]
+    # A medium or a scripting language can stand alone when the full phrase is too narrow.
+    anchor = core[0] if len(core)>1 and asked.fold(core[1]) in ("scripting","painting","programming") else ""
+    if anchor:
+        primary = [anchor,*themes.in_english([anchor])]
     def about(x):
         if any(asked.says(x["title"],w) for w in unwanted):
             return 0
-        return asked.share(x["title"]+(" "+x["note"] if x["site"] not in wiki else ""),said)
+        head = x["title"]
+        if x["site"]=="github" or x["site"] not in wiki and asked.share(head,said[:2]):
+            head += " "+re.split(r"[.!?]\s",x["note"],maxsplit=1)[0]
+        share = asked.share(head,said[:2])
+        if len(core)>1 and share<1 and not any(asked.says(head if x["site"]=="github" else x["title"],w) for w in primary):
+            return 0
+        return share
     def rows():
         lists,seen = list(answers.values()),{}
         for n in range(max(map(len,lists),default=0)):
             for x in lists:
                 if n<len(x):
                     seen.setdefault((x[n]["site"],x[n]["ref"]),x[n])
-        # A catalogue also returns whatever names the subject in passing.
-        # In a cookbook one word of two is enough: bread, or cheese. A video or a project that shares only one is about something else.
-        return [x for x in seen.values() if about(x)>(.49 if x["site"] in wiki else .4 if x["site"]=="archive" and x["kind"]=="book" else .99)]
+        words = [w for way in said for w in way]
+        def useful(x):
+            if noise.search(x["title"]) or not quality.useful(x,query=text):
+                return False
+            # "Kiplinger Personal Finance" is a magazine: the page of a subject has no more words than the subject.
+            if x["site"]=="wikipedia" and any(len(w)>3 and not any(asked.says(w,mine) for mine in words) for w in re.sub(r"\(.*?\)|[^\w\s]"," ",x["title"]).split() if asked.fold(w) not in _GENERAL and not _COMMON.fullmatch(w)):
+                return False
+            # "English" in a title is nearly always the language of the film or of the translation, not what it teaches.
+            if fields=={"languages"} and x["site"] in ("archive","peertube","github") and not _TEACHES.search(x["title"]):
+                return False
+            if anchor and about(x)<1:
+                return quality.level(x)>=3 and any(asked.says(x["title"],w) for w in primary) and about(x)>0
+            if fields and x["site"] not in wiki:
+                prose = x["title"] if x["site"]=="peertube" else quality.text_of(x)
+                if not themes.speaks(prose,fields,words) and not (quality.lesson(x["title"]) and asked.share(x["title"],said[:2])==1):
+                    return False
+            # A cookbook can cover bread without also covering cheese.
+            threshold = .49 if x["site"] in wiki else .4 if x["site"]=="archive" and x["kind"]=="book" else .99
+            return about(x)>threshold
+        return [x for x in seen.values() if useful(x)]
     foreign = also[0] if also else core
     plans = {(k,tuple(core),lang) for k in SEARCH}|({(k,tuple(foreign),"en") for k in (SEARCH if also else wiki)} if lang!="en" else set())
     ask(sorted(plans))
-    if len(rows())<5:
+    if anchor and sum(about(x)==1 for x in rows())<3:
+        broader = {(k,(w,),l) for w,l in [(anchor,lang),*((w,"en") for w in primary[1:])]
+                   for k in SEARCH if k not in failed and k not in busy}
+        ask(sorted(broader-plans))
+    elif not anchor and len(rows())<5:
         # Few books are about everything that was written at once. The first word of the subject alone, and the sure part of the English.
-        looser = {(k,(w[0],),l) for w,l in [(core,lang),*((x,"en") for x in also)] if len(w)>1 for k in ("archive",) if k not in failed}
+        looser = {(k,(w[0],),l) for w,l in [(core,lang),*((x,"en") for x in also)] if len(w)>1 for k in ("archive",) if k not in failed and k not in busy}
         ask(sorted(looser-plans))
     def rank(x):
         # A book or a recipe about half of the subject teaches more than an encyclopaedia entry about all of it.
-        return (-round(about(x)+.6*(x["site"] in ("wikibooks","wikiversity")),2),x["lang"] not in (lang,""),x["lang"]!=lang,x["site"]=="wikipedia",-asked.share(x["title"],said))
+        return (x["site"]=="wikipedia",about(x)<1,-quality.level(x),-about(x),x["lang"]!=lang)
     out,titles,partly = [],set(),0
-    for x in sorted(rows(),key=rank):
+    candidates = sorted(rows(),key=rank)
+    if anchor:
+        exact = [x for x in candidates if about(x)==1]
+        candidates = exact if len(exact)>=3 else exact+[x for x in candidates if about(x)<1]
+    for x in candidates:
         # The same bulletin year after year, and long lists of old books that share one word.
-        if (x["site"],x["lang"],asked.fold(x["title"])) in titles or x["site"]=="archive" and about(x)<1 and (partly>3 or x["lang"]!=lang):
+        if (x["site"],x["lang"],asked.fold(x["title"])) in titles or not anchor and x["site"]=="archive" and about(x)<1 and (partly>3 or x["lang"]!=lang):
             continue
         titles.add((x["site"],x["lang"],asked.fold(x["title"])))
         partly += x["site"]=="archive" and about(x)<1
         out.append(x)
-    return dict(results=out[:40],failed=[SITES[k] for k in SEARCH if k in failed],busy=[SITES[k] for k in SEARCH if k in busy],sites=list(SITES.values()))
+    notices = []
+    if len(core)>1 and not any(about(x)==1 for x in out):
+        # When somebody did not answer, it is not known whether there is something.
+        notices.append((f"De momento, nada específico sobre «{text}»." if failed or busy else f"No hay material libre específico sobre «{text}».") if lang=="es"
+                       else f"Nothing specifically on “{text}” so far." if failed or busy else f"No free material specifically on “{text}”.")
+    return dict(results=quality.limited(out,3 if notices and not anchor else 8),notices=notices,failed=[SITES[k] for k in SEARCH if k in failed],busy=[SITES[k] for k in SEARCH if k in busy],sites=list(SITES.values()))
 
 
 # ---- bringing what was chosen ----
@@ -318,7 +411,7 @@ def _take_archive(ref,folder,room):
     data = _json("https://archive.org/metadata/"+parse.quote(ref))
     meta = data["metadata"]
     rights = licence(_line(meta.get("licenseurl")))
-    if not rights or _paid(meta):
+    if not rights or _paid(meta,meta.get("mediatype")!="movies"):
         raise ValueError("No free licence")
     video = meta.get("mediatype")=="movies"
     row = _row("archive",ref,meta.get("title"),"https://archive.org/details/"+parse.quote(ref),rights,meta.get("creator"),"video" if video else "book",_lang(meta.get("language")),"",meta.get("year") or meta.get("date"))

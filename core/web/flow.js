@@ -522,11 +522,334 @@ window.StudyFlow = (() => {
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) away(); });
 
+  // ---- quiet repaint ----
+  let stillDepth = 0, stillSeq = 0, lastPressed = null, lastPressedAt = 0;
+  const minHeightGuards = new WeakMap();
+  const normText = s => String(s || "").replace(/\s+/g, " ").trim();
+  const cssEsc = s => (typeof CSS !== "undefined" && CSS.escape) ? CSS.escape(s) : String(s).replace(/["\\]/g, "\\$&");
+  const recordPress = e => {
+    const target = e.target?.closest?.("button, a, summary, input, select, textarea, [data-keep]");
+    if (target) { lastPressed = target; lastPressedAt = performance.now(); }
+  };
+  document.addEventListener?.("pointerdown", recordPress, { capture: true, passive: true });
+  document.addEventListener?.("click", recordPress, { capture: true, passive: true });
+  function clearMinHeight(host) {
+    if (!host) return;
+    const prev = minHeightGuards.get(host);
+    if (prev) { window.removeEventListener?.("scroll", prev); minHeightGuards.delete(host); }
+    host.style.minHeight = "";
+  }
+  function isPinned(el, root) {
+    for (let n = el; n && n !== root && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const pos = getComputedStyle(n).position;
+      if (pos === "fixed" || pos === "sticky") return true;
+    }
+    return false;
+  }
+  // What the line of a repeated button says: ten "Delete" are told apart by what each one deletes.
+  const rowOf = x => normText((x.closest("li, tr, article, .row, .card") || x.parentElement)?.querySelector("b, h2, h3, h4, a, td")?.textContent).slice(0, 80);
+  // A list that changed: its place no longer says which one it was.
+  function sameOf(list, desc) {
+    const x = list.length === desc.of ? list[desc.nth] : null;
+    return x && (desc.of === 1 || rowOf(x) === desc.row) ? x : null;
+  }
+  function describeEl(host, target) {
+    if (!target || !host.contains(target) || target === host) return null;
+    if (target.id) return { id: target.id };
+    if (target.dataset?.keep) return { keep: target.dataset.keep };
+    const tag = target.tagName;
+    const aria = target.getAttribute?.("aria-label");
+    if (aria) {
+      const list = [...host.querySelectorAll(tag)].filter(x => x.getAttribute?.("aria-label") === aria);
+      return { tag, aria, nth: Math.max(0, list.indexOf(target)), of: list.length, row: list.length > 1 ? rowOf(target) : "" };
+    }
+    const text = normText(target.textContent);
+    if (text && text.length <= 160) {
+      const list = [...host.querySelectorAll(tag)].filter(x => normText(x.textContent) === text);
+      return { tag, text, nth: Math.max(0, list.indexOf(target)), of: list.length, row: list.length > 1 ? rowOf(target) : "" };
+    }
+    const nm = target.getAttribute?.("name");
+    if (nm) {
+      const list = [...host.querySelectorAll(tag)].filter(x => x.getAttribute?.("name") === nm);
+      return { tag, name: nm, nth: Math.max(0, list.indexOf(target)), of: list.length, row: list.length > 1 ? rowOf(target) : "" };
+    }
+    return null;
+  }
+  function findEl(host, desc) {
+    if (!desc) return null;
+    if (desc.id) return host.querySelector("#" + cssEsc(desc.id));
+    if (desc.keep) return host.querySelector('[data-keep="' + cssEsc(desc.keep) + '"]');
+    if (desc.aria) {
+      const list = [...host.querySelectorAll(desc.tag)].filter(x => x.getAttribute?.("aria-label") === desc.aria);
+      return sameOf(list, desc);
+    }
+    if (desc.text) {
+      const list = [...host.querySelectorAll(desc.tag)].filter(x => normText(x.textContent) === desc.text);
+      return sameOf(list, desc);
+    }
+    if (desc.name) {
+      const list = [...host.querySelectorAll(desc.tag)].filter(x => x.getAttribute?.("name") === desc.name);
+      return sameOf(list, desc);
+    }
+    return null;
+  }
+  function detailsKey(d, counts) {
+    if (d.id) return "id:" + d.id;
+    if (d.dataset?.keep) return "keep:" + d.dataset.keep;
+    if (d.dataset?.lab) return "lab:" + d.dataset.lab;
+    if (d.dataset?.unit) return "unit:" + d.dataset.unit;
+    const sum = d.querySelector(":scope > summary");
+    const base = "sum:" + normText(sum?.textContent);
+    const n = counts.get(base) || 0;
+    counts.set(base, n + 1);
+    return base + "#" + n;
+  }
+  function scrollKey(node, counts) {
+    if (node.id) return "id:" + node.id;
+    if (node.dataset?.keep) return "keep:" + node.dataset.keep;
+    const base = node.tagName + "|" + (typeof node.className === "string" ? node.className : "");
+    const n = counts.get(base) || 0;
+    counts.set(base, n + 1);
+    return base + "#" + n;
+  }
+  function statusKey(node) {
+    if (node.id) return "id:" + node.id;
+    if (node.dataset?.keep) return "keep:" + node.dataset.keep;
+    return "";
+  }
+  function syncStatusNode(prev, next) {
+    if (prev.className !== next.className) prev.className = next.className;
+    if (prev.hidden !== next.hidden) prev.hidden = next.hidden;
+    if (prev.tabIndex !== next.tabIndex) prev.tabIndex = next.tabIndex;
+    const oldKids = [...prev.children], newKids = [...next.children];
+    if (!oldKids.length && !newKids.length) {
+      if (prev.textContent !== next.textContent) prev.textContent = next.textContent;
+      return;
+    }
+    const sameShape = oldKids.length === newKids.length
+      && prev.childNodes.length === next.childNodes.length
+      && oldKids.every((c, i) => c.tagName === newKids[i].tagName && c.className === newKids[i].className && !c.children.length && !newKids[i].children.length);
+    if (sameShape) {
+      for (let i = 0; i < oldKids.length; i++) {
+        if (oldKids[i].textContent !== newKids[i].textContent) oldKids[i].textContent = newKids[i].textContent;
+      }
+      for (let i = 0; i < prev.childNodes.length; i++) {
+        if (prev.childNodes[i].nodeType === 3 && next.childNodes[i].nodeType === 3 && prev.childNodes[i].nodeValue !== next.childNodes[i].nodeValue) {
+          prev.childNodes[i].nodeValue = next.childNodes[i].nodeValue;
+        }
+      }
+      return;
+    }
+    prev.replaceChildren(...next.childNodes);
+  }
+  const asPainted = new WeakMap();  // how each <details> came out of the page
+  function still(host, paint) {
+    if (!host || typeof paint !== "function") return typeof paint === "function" ? paint() : undefined;
+    const outer = stillDepth === 0;
+    const prevMinH = host.style.minHeight;
+    const guard = minHeightGuards.get(host);
+    if (guard) { window.removeEventListener?.("scroll", guard); minHeightGuards.delete(host); }
+    const prevX = window.scrollX || 0, prevY = window.scrollY || 0;
+    const prevHostH = Math.ceil(host.getBoundingClientRect().height);
+    const active = document.activeElement;
+    const hadFocus = !!(active && active !== host && host.contains(active));
+    const anchorEl = hadFocus ? active : (lastPressed && performance.now() - lastPressedAt < 500 && host.contains(lastPressed) ? lastPressed : null);
+    const anchorDesc = describeEl(host, anchorEl);
+    let anchorTop = null;
+    if (anchorEl && !isPinned(anchorEl, host)) {
+      const r = anchorEl.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < window.innerHeight && (r.width > 0 || r.height > 0)) anchorTop = r.top;
+    }
+    let sel = null;
+    if (hadFocus && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
+      try {
+        sel = { start: active.selectionStart, end: active.selectionEnd, dir: active.selectionDirection, top: active.scrollTop, left: active.scrollLeft };
+      } catch {}
+    }
+    const savedFields = new Map(), fCounts = new Map();
+    for (const f of host.querySelectorAll("input, textarea")) {
+      if (f.tagName === "INPUT" && !/^(|text|search|url|tel|password)$/i.test(f.type || "")) continue;
+      const base = f.id ? "id:" + f.id : f.dataset?.keep ? "keep:" + f.dataset.keep : f.tagName + "|" + (f.getAttribute?.("name") || "");
+      const n = fCounts.get(base) || 0;
+      fCounts.set(base, n + 1);
+      if (f === active) continue;
+      const k = base.startsWith("id:") || base.startsWith("keep:") ? base : base + "#" + n;
+      try {
+        const start = f.selectionStart, end = f.selectionEnd;
+        if ((start > 0 || end > 0) || f.scrollTop > 0 || f.scrollLeft > 0) {
+          savedFields.set(k, { start, end, dir: f.selectionDirection, top: f.scrollTop, left: f.scrollLeft });
+        }
+      } catch {}
+    }
+    const savedDetails = new Map(), dCounts = new Map();
+    // What the person opened or closed is kept, and the one being used. The rest is as the page wants it now.
+    for (const d of host.querySelectorAll("details")) {
+      const k = detailsKey(d, dCounts);
+      if ((asPainted.has(d) ? asPainted.get(d) !== d.open : d.open) || anchorEl && d.contains(anchorEl)) savedDetails.set(k, d.open);
+    }
+    const savedScrolls = new Map(), sCounts = new Map();
+    for (const n of host.querySelectorAll("*")) {
+      const k = scrollKey(n, sCounts);
+      if (n.scrollTop > 0 || n.scrollLeft > 0) savedScrolls.set(k, { top: n.scrollTop, left: n.scrollLeft });
+    }
+    const oldImgs = [...host.querySelectorAll("img")], oldImgSet = new Set(oldImgs);
+    const oldStatus = new Map();
+    for (const st of host.querySelectorAll('[data-keep-node]')) {
+      const k = statusKey(st);
+      if (k) oldStatus.set(k, st);
+    }
+    if (prevY > 0 && prevHostH > 0) host.style.minHeight = prevHostH + "px";
+    if (outer) {
+      clearTimeout(enter.off);
+      document.body.classList.remove("entering");
+      document.body.classList.add("still");
+    }
+    const mySeq = outer ? ++stillSeq : stillSeq;
+    stillDepth++;
+    let ok = false;
+    let result;
+    let matchEl = null;
+    try {
+      result = paint();
+      if (Array.isArray(result)) host.replaceChildren(...result.filter(c => c != null && c !== false));
+      else if (result && typeof result === "object" && "nodeType" in result) host.replaceChildren(result);
+      // Reuse <img> nodes with matching src and className when neither has own handlers.
+      const newImgs = [...host.querySelectorAll("img")], newImgSet = new Set(newImgs);
+      const pool = new Map();
+      for (const img of oldImgs) {
+        if (newImgSet.has(img) || img.onclick || img.onload || img.onerror) continue;
+        const k = (img.src || img.getAttribute("src") || "") + "\0" + (img.className || "");
+        let q = pool.get(k);
+        if (!q) { q = []; pool.set(k, q); }
+        q.push(img);
+      }
+      for (const img of newImgs) {
+        if (oldImgSet.has(img) || img.onclick || img.onload || img.onerror) continue;
+        const k = (img.src || img.getAttribute("src") || "") + "\0" + (img.className || "");
+        const q = pool.get(k);
+        const reused = q?.shift();
+        if (!reused) continue;
+        if (reused.alt !== img.alt) reused.alt = img.alt;
+        if (reused.title !== img.title) reused.title = img.title;
+        if (reused.style.objectPosition !== img.style.objectPosition) reused.style.objectPosition = img.style.objectPosition;
+        img.replaceWith(reused);
+      }
+      // A line of status that asks for it stays the same node. The others may be held by the code that painted them.
+      for (const st of [...host.querySelectorAll('[data-keep-node]')]) {
+        const k = statusKey(st), prev = k && oldStatus.get(k);
+        if (prev && prev !== st && prev.tagName === st.tagName) {
+          syncStatusNode(prev, st);
+          st.replaceWith(prev);
+          oldStatus.delete(k);
+        }
+      }
+      // Restore <details> state unless explicitly managed elsewhere.
+      const dCounts2 = new Map();
+      for (const d of host.querySelectorAll("details")) {
+        const k = detailsKey(d, dCounts2);
+        asPainted.set(d, d.open);
+        if (d.dataset?.stillSkipOpen) continue;
+        if (savedDetails.has(k)) {
+          const want = savedDetails.get(k);
+          if (d.open !== want) d.open = want;
+        }
+      }
+      for (const x of host.querySelectorAll(".hint.open, .fold.open, .ac-pin")) x.dataset.still = "1";
+      // Restore inner scroll positions.
+      if (savedScrolls.size) {
+        const sCounts2 = new Map();
+        for (const n of host.querySelectorAll("*")) {
+          const k = scrollKey(n, sCounts2);
+          const pos = savedScrolls.get(k);
+          if (pos) { n.scrollTop = pos.top; n.scrollLeft = pos.left; }
+        }
+      }
+      // Restore focus and text selection.
+      matchEl = findEl(host, anchorDesc);
+      if (savedFields.size) {
+        const fCounts2 = new Map();
+        for (const f of host.querySelectorAll("input, textarea")) {
+          if (f.tagName === "INPUT" && !/^(|text|search|url|tel|password)$/i.test(f.type || "")) continue;
+          const base = f.id ? "id:" + f.id : f.dataset?.keep ? "keep:" + f.dataset.keep : f.tagName + "|" + (f.getAttribute?.("name") || "");
+          const n = fCounts2.get(base) || 0;
+          fCounts2.set(base, n + 1);
+          const k = base.startsWith("id:") || base.startsWith("keep:") ? base : base + "#" + n;
+          const fs = savedFields.get(k);
+          if (!fs) continue;
+          if (hadFocus && f === matchEl) continue;
+          try {
+            if (fs.start != null && fs.end != null && (fs.start > 0 || fs.end > 0)) f.setSelectionRange(fs.start, fs.end, fs.dir || "none");
+            f.scrollTop = fs.top;
+            f.scrollLeft = fs.left;
+          } catch {}
+        }
+      }
+      if (hadFocus && matchEl?.focus) {
+        matchEl.focus({ preventScroll: true });
+        if (sel && (matchEl.tagName === "INPUT" || matchEl.tagName === "TEXTAREA")) {
+          try {
+            if (sel.start != null && sel.end != null) matchEl.setSelectionRange(sel.start, sel.end, sel.dir || "none");
+            matchEl.scrollTop = sel.top;
+            matchEl.scrollLeft = sel.left;
+          } catch {}
+        }
+      }
+      ok = true;
+    } finally {
+      stillDepth--;
+      if (!ok) {
+        host.style.minHeight = prevMinH;
+        if (outer) document.body.classList.remove("still");
+      }
+    }
+    if (!outer) {
+      host.style.minHeight = prevMinH;
+      return result;
+    }
+    if (window.scrollY !== prevY) window.scrollTo(prevX, prevY);
+    let targetY = prevY;
+    if (anchorTop !== null && matchEl && !isPinned(matchEl, host)) {
+      const mr = matchEl.getBoundingClientRect();
+      if (mr.width > 0 || mr.height > 0) {
+        const delta = mr.top - anchorTop;
+        if (Math.abs(delta) > 0.5) targetY = Math.max(0, Math.round(prevY + delta));
+      }
+    }
+    host.style.minHeight = "";
+    const naturalHostH = host.offsetHeight;
+    const naturalMaxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if (prevY > 0 && targetY > naturalMaxScroll) {
+      host.style.minHeight = Math.ceil(naturalHostH + (targetY - naturalMaxScroll)) + "px";
+      const onScroll = () => {
+        const y = window.scrollY || 0;
+        if (y <= naturalMaxScroll) {
+          host.style.minHeight = "";
+          window.removeEventListener("scroll", onScroll);
+          minHeightGuards.delete(host);
+        } else {
+          host.style.minHeight = Math.ceil(naturalHostH + (y - naturalMaxScroll)) + "px";
+        }
+      };
+      window.addEventListener("scroll", onScroll, { passive: true });
+      minHeightGuards.set(host, onScroll);
+    } else if (prevY === 0) {
+      targetY = Math.min(targetY, naturalMaxScroll);
+    }
+    window.scrollTo(prevX, targetY);
+    const release = () => { if (stillSeq === mySeq && stillDepth === 0) document.body.classList.remove("still"); };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(release));
+    else setTimeout(release, 0);
+    return result;
+  }
+  // A page painted from nothing starts again: no height is kept, and its folds are as it wanted them.
+  still.clear = clearMinHeight;
+  still.fresh = host => { for (const d of host?.querySelectorAll?.("details") || []) asPainted.set(d, d.open); };
+
   // ---- motion ----
   const SOFT = "cubic-bezier(.2,.8,.2,1)";
   // A new page comes in piece by piece. The content is already there: only its look moves.
   function enter(area, side = 0) {
-    if (calm() || !area?.animate) return;
+    if (calm() || !area?.animate || document.body.classList.contains("still")) return;
     document.body.classList.add("entering");
     clearTimeout(enter.off);
     enter.off = setTimeout(() => document.body.classList.remove("entering"), 900);
@@ -593,9 +916,9 @@ window.StudyFlow = (() => {
     return card;
   }
   // The other side of a card.
-  const slide = (card, side = 1) => { if (!calm()) card?.animate([{ opacity: 0, transform: `translateX(${side * 46}px)` }, { opacity: 1, transform: "none" }], { duration: 300, easing: SOFT }); };
+  const slide = (card, side = 1) => { if (!calm() && !document.body.classList.contains("still")) card?.animate([{ opacity: 0, transform: `translateX(${side * 46}px)` }, { opacity: 1, transform: "none" }], { duration: 300, easing: SOFT }); };
   function flip(card) {
-    if (!calm()) card?.animate([{ transform: "perspective(1100px) rotateY(-82deg)", opacity: .3 }, { transform: "perspective(1100px) rotateY(0)", opacity: 1 }], { duration: 420, easing: SOFT });
+    if (!calm() && !document.body.classList.contains("still")) card?.animate([{ transform: "perspective(1100px) rotateY(-82deg)", opacity: .3 }, { transform: "perspective(1100px) rotateY(0)", opacity: 1 }], { duration: 420, easing: SOFT });
   }
-  return { setup, start, open, forward, finish, paint, live, limit, pace, enter, burst, cheer, swipe, flip, slide, calm, round, dismiss };
+  return { setup, start, open, forward, finish, paint, live, limit, pace, still, enter, burst, cheer, swipe, flip, slide, calm, round, dismiss };
 })();

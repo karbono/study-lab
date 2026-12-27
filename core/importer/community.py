@@ -226,6 +226,9 @@ def _fill_authors(site, rows, transport, notices, now):
     except (OSError, ValueError, TypeError):
         notices.append(site + " no ha dado el autor. No se copia el texto.")
         return False
+    if status in (403, 429):
+        notices.append("Stack Exchange pide esperar. No se siguen más sitios.")
+        return True
     if status != 200 or not isinstance(payload, dict):
         notices.append(site + " no ha dado el autor. No se copia el texto.")
         return False
@@ -296,6 +299,8 @@ def search(topic, *, transport=None, now=None, sites=None, ways=None):
     ways = ways or [asked.subject(topic)]
     core, said = ways[0], ways[-1]
     daily = everyday(ways)
+    # These forums are in English, where "pan" is not bread.
+    heard = ways[1:] or [[w for w in core if len(w) > 3 or w.isupper()] or core]
     rows, stop = [], False
     for site in (sites or daily or sites_for(" ".join(w for way in ways for w in way)))[:2]:
         if stop or site not in STACK:
@@ -308,6 +313,9 @@ def search(topic, *, transport=None, now=None, sites=None, ways=None):
         except (OSError, ValueError, TypeError):
             notices.append(site + " no responde.")
             continue
+        if status in (403, 429):
+            notices.append("Stack Exchange pide esperar. No se siguen más sitios.")
+            break
         if status != 200 or not isinstance(payload, dict):
             notices.append(site + " no responde.")
             continue
@@ -321,7 +329,7 @@ def search(topic, *, transport=None, now=None, sites=None, ways=None):
         if not stop:
             stop = _fill_authors(site, batch, transport, notices, now)
         # The words may be anywhere in a long answer. The title says what the question is about.
-        rows.extend(row for row in batch if not daily or asked.share(row["title"], ways) > 0.4 or row["copy"] and asked.share(row["excerpt"][:1500], ways) == 1)
+        rows.extend(row for row in batch if asked.share(row["title"], heard) > 0.4 or row["copy"] and asked.share(row["excerpt"][:1500], heard) == 1)
     if not daily:
         rows += _links("https://hn.algolia.com/api/v1/search?" + parse.urlencode({"query": " ".join(core), "tags": "story", "hitsPerPage": "15"}),
                        "hits", _hn, "Hacker News", transport, notices, ways)
@@ -331,6 +339,58 @@ def search(topic, *, transport=None, now=None, sites=None, ways=None):
     for row in rows:
         row.pop("answer_id", None)
     return {"rows": rows[:12], "notices": notices}
+
+
+def tagged(subjects, details=(), *, transport=None, now=None):
+    """The questions that a forum itself files under a subject, the most useful first: (rows, notices)."""
+    transport, now, notices = transport or _fetch, time_now() if now is None else now, []
+    first = next((t for t in reversed(subjects) if t.forum), None)
+    if not first:
+        return [], []
+    site, tag = first.forum
+    others = [t.names[0] for t in subjects if t is not first][:1] + list(details)[:2]
+    ask = {"order": "desc", "sort": "relevance" if others else "votes", "tagged": tag, "site": site, "pagesize": "12", "filter": "default"}
+    if not tag:
+        del ask["tagged"]
+    # A whole forum for the subject ("unix") still has to be asked about something.
+    if not tag and not others:
+        others = [first.names[0]]
+        ask["sort"] = "relevance"
+    if others:
+        ask["q"] = " ".join(others)
+    try:
+        status, payload = transport("https://api.stackexchange.com/2.3/" + ("search/advanced?" if others else "questions?") + parse.urlencode(ask))
+    except (OSError, ValueError, TypeError):
+        status, payload = 0, None
+    if status != 200 or not isinstance(payload, dict):
+        if status in (403, 429):
+            return [], ["Stack Exchange pide esperar. No se siguen más sitios."]
+        return [], [site + " no responde."]
+    rows = []
+    for item in payload.get("items") or []:
+        number, answer = item.get("question_id"), item.get("accepted_answer_id")
+        if not isinstance(number, int) or item.get("closed_date") or int(item.get("score") or 0) < 1:
+            continue
+        host, title = STACK[site], _plain(item.get("title"))[:200]
+        old = _stale(item, now) and bool(_OLD.search(title))
+        rows.append({
+            "group": "forums", "site": "stackexchange", "title": title, "url": f"https://{host}/a/{answer}" if isinstance(answer, int) else f"https://{host}/questions/{number}",
+            "author": "", "licence": "", "terms": "", "copy": False, "date": str(_year(item.get("creation_date"), now)), "note": "Pregunta del foro. Solo el enlace.", "excerpt": "", "stale": old,
+            "kind": "community", "score": int(item.get("score") or 0), "accepted": isinstance(answer, int), "answer_id": answer if isinstance(answer, int) else None, "why": "Una duda en el foro. Solo el enlace.",
+        })
+    rows = [row for row in rows if not row["stale"]][:8]
+    if payload.get("quota_remaining") == 0:
+        notices.append("Se ha agotado el cupo diario de Stack Exchange.")
+    elif payload.get("backoff"):
+        notices.append("Stack Exchange pide esperar. No se siguen más sitios.")
+    else:
+        _fill_authors(site, rows, transport, notices, now)
+    for row in rows:
+        row.pop("answer_id", None)
+        if row["copy"]:
+            row["why"] = "Una duda frecuente en el foro, no una fuente oficial."
+    rows.sort(key=lambda row: not row["copy"])
+    return rows, notices
 
 
 def time_now():

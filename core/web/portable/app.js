@@ -1,8 +1,10 @@
 "use strict";
 (() => {
 const $ = id => document.getElementById(id);
-const view = $("view"), params = new URLSearchParams(location.search);
+const viewEl = $("view"), params = new URLSearchParams(location.search);
+let view = viewEl;
 let lang = "en", theme = "light", course, courseMeta = null, id, catalog = { courses: [], lang: "en" }, key, state, cards, exercises, scenarios = [], page = "plan", timer, keyFn = null, epoch = 0;
+let renderedSpot = "", navSig = "", dockSig = "";
 let sheets = [];
 let syncBase = null, syncOnline = false, syncTimer = null, syncBusy = false, syncPending = false, syncHeld = false, pendingNotice = "";
 const createState = {
@@ -244,7 +246,7 @@ async function pushProgress() {
       setSyncMeta({ base: syncBase, dirty: false });
       buildDeck();
       const msg = conflictNotice();
-      if (page !== "create") show(page);
+      if (page !== "create") refresh();
       $("notice").textContent = msg;
       return false;
     }
@@ -503,6 +505,13 @@ let appearance;
 const privacy = () => t("Check personal data, secrets and sharing rights before exchanging material. Progress is excluded.",
   "Revisa datos personales, secretos y derechos del material antes de compartirlo. Se excluye el progreso.");
 const inside = () => page !== "academy" && !!id && !courseMeta?.native;
+function syncTheme() {
+  const choice = StudyAcademy.theme();
+  theme = StudyAcademy.paintTheme(choice);
+  StudyAcademy.syncTheme?.(choice);
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = theme === "dark" ? "#0d0e11" : "#f3f4f7";
+}
 function chrome() {
   let prefs;
   try { prefs = JSON.parse(read("cover:"+id)); } catch {}
@@ -517,7 +526,7 @@ function chrome() {
   const foot = $("foot");
   StudyAcademy.foot(foot, { language: lang, theme: StudyAcademy.theme(),
     extra: inside() ? el("div", "foot-more", NAV().filter(x => ABOUT.includes(x[1])).map(([, k, ic, , label]) => {
-      const b = btn("", () => { show(k); setMenu(false); });
+      const b = btn("", () => { show(k, undefined, { top: true }); setMenu(false); });
       b.className = "foot-row";
       b.dataset.view = k;
       b.append(el("span", "nav-ic", icon(ic)), el("span", "nav-label", label));
@@ -526,12 +535,14 @@ function chrome() {
     setLanguage: l => {
       lang = l;
       write("study-language", lang);
+      navSig = "";
+      dockSig = "";
       chrome();
-      if (page === "academy") academy(); else if (course) refresh();
+      if (page === "academy") academy(); else if (course) refresh({ chrome: true });
     },
     setTheme: next => {
       theme = StudyAcademy.setTheme(next);
-      chrome();
+      syncTheme();
     } });
   StudyPWA.mount({ id: inside() ? id : "", catalog, lang, bar: foot, color: theme === "dark" ? "#0d0e11" : "#f3f4f7" });
 }
@@ -543,21 +554,29 @@ const inPlace = k => PLACES[k].filter(shown);
 function places(current) {
   const at = current === "plan" ? "plan" : ["path", "lessons", "videos"].includes(current) ? "path" : ["practise", ...PLACES.practise, "target"].includes(current) ? "practise" : ["exams", ...PLACES.exams].includes(current) ? "exams" : "";
   const topics = course.units?.length ? "path" : "lessons";
-  StudyAcademy.dock([
-    ["plan", "today", t("Today", "Hoy"), () => show("plan")],
-    ["path", "chapters", t("Topics", "Temas"), () => show(topics, "")],
-    inPlace("practise").length ? ["practise", "practise", t("Practise", "Practicar"), () => show("practise")] : null,
-    inPlace("exams").some(k => k !== "weak") ? ["exams", "exam", courseMeta?.plan?.goal && courseMeta.plan.goal !== "exam" ? t("Check", "Comprobar") : t("Exam", "Examen"), () => show("exams")] : null,
-  ].filter(Boolean), at);
+  const items = [
+    ["plan", "today", t("Today", "Hoy"), () => show("plan", undefined, { top: true })],
+    ["path", "chapters", t("Topics", "Temas"), () => show(topics, "", { top: true })],
+    inPlace("practise").length ? ["practise", "practise", t("Practise", "Practicar"), () => show("practise", undefined, { top: true })] : null,
+    inPlace("exams").some(k => k !== "weak") ? ["exams", "exam", courseMeta?.plan?.goal && courseMeta.plan.goal !== "exam" ? t("Check", "Comprobar") : t("Exam", "Examen"), () => show("exams", undefined, { top: true })] : null,
+  ].filter(Boolean);
+  const sig = JSON.stringify([lang, at, items.map(x => [x[0], x[2]])]);
+  if (sig === dockSig) return;
+  dockSig = sig;
+  StudyAcademy.dock(items, at);
 }
 function navigation(current) {
-  if (!inside()) { StudyAcademy.dock([]); return academyMenu(page); }
+  if (!inside()) { dockSig = ""; navSig = ""; StudyAcademy.dock([]); return academyMenu(page); }
   places(current);
   const out = [], badge = {
     path: course?.units?.length ? course.units.filter(modules.done).length + "/" + course.units.length : "",
     labs: course?.labs?.length ? course.labs.filter(l => state.labs[l.id]?.done).length + "/" + course.labs.length : "",
     recall: due().length || "", weak: misses().length || "",
   };
+  const visible = modulesOf().filter(x => shown(x[1]) && !ABOUT.includes(x[1]));
+  const sig = JSON.stringify([lang, current, placeAdd, badge, visible.map(x => [x[1], x[4]])]);
+  if (sig === navSig) return;
+  navSig = sig;
   let group = "";
   const add = [];
   if (courseMeta) {
@@ -570,11 +589,11 @@ function navigation(current) {
     add.push(b);
   }
   // Settings and help open from «More», like the theme.
-  for (const [g, k, ic, color, label] of modulesOf().filter(x => shown(x[1]) && !ABOUT.includes(x[1]))) {
+  for (const [g, k, ic, color, label] of visible) {
     // What you study ends with a way to bring more of it.
     if (g !== group && group) out.push(...add.splice(0));
     if (g !== group) out.push(el("div", "nav-group", group = g));
-    const mark = el("span", "nav-ic", icon(ic)), b = btn("", () => { show(k, k === "path" ? "" : undefined); setMenu(false); });
+    const mark = el("span", "nav-ic", icon(ic)), b = btn("", () => { show(k, k === "path" ? "" : undefined, { top: true }); setMenu(false); });
     mark.setAttribute("aria-hidden", "true");
     b.append(mark, el("span", "nav-label", label));
     b.dataset.tip = label;
@@ -609,6 +628,9 @@ function academyMenu(current) {
 // The front door: every course, how it goes and what to do today.
 async function academy() {
   page = "academy";
+  renderedSpot = "";
+  dockSig = "";
+  navSig = "";
   chrome();
   StudyAcademy.dock([]);
   academyMenu("academy");
@@ -616,10 +638,14 @@ async function academy() {
   try {
     await StudyAcademy.load(catalog);
     if (page !== "academy") return;
-    view.replaceChildren(...StudyAcademy.view());
+    if (viewEl.querySelector(".ac-cover, .course-card, .pan")) {
+      StudyFlow.still(viewEl, () => StudyAcademy.view());
+    } else {
+      viewEl.replaceChildren(...StudyAcademy.view());
+    }
     academyMenu("academy");
   } catch {
-    if (!view.querySelector(".course-card, .pan")) view.replaceChildren(info(retry()), btn(t("Retry", "Reintentar"), academy));
+    if (!viewEl.querySelector(".course-card, .pan, .ac-cover")) viewEl.replaceChildren(info(retry()), btn(t("Retry", "Reintentar"), academy));
   }
 }
 const EXTRA = {
@@ -655,7 +681,7 @@ function destination(next, q) {
 function hrefOf(dest) {
   return location.pathname + (StudyPlaces.address(dest) || "");
 }
-function recordPlace(next, q) {
+function recordPlace(next, q, prevScrollY = window.scrollY) {
   if (!window.StudyPlaces || historyQuiet) return;
   const dest = destination(next, q);
   const href = hrefOf(dest);
@@ -673,7 +699,7 @@ function recordPlace(next, q) {
     const from = history.state?.kind === "place" ? history.state : {};
     const entry = StudyPlaces.step(from, dest, "view");
     if (!entry) return;
-    if (history.state?.kind === "place") history.replaceState(StudyPlaces.leave(history.state, window.scrollY), "", location.href);
+    if (history.state?.kind === "place") history.replaceState(StudyPlaces.leave(history.state, prevScrollY), "", location.href);
     history.pushState(entry, "", href);
   } catch {}
 }
@@ -692,7 +718,7 @@ function applyHistory() {
   historyQuiet = true;
   const next = dest.view === "add" ? "create" : (dest.view || (id ? "plan" : "create"));
   const arg = ["path", "labs"].includes(dest.view) ? dest.item || "" : dest.view === "find" ? dest.q : undefined;
-  show(next, arg, true);
+  show(next, arg, { quiet: true, history: true });
   if (page === "labs" && arg && course?.labs?.some(l => l.id === arg)) modules.openLab(arg);
   historyQuiet = false;
 }
@@ -735,7 +761,26 @@ function bindHistory() {
     applyHistory();
   });
 }
-function show(next, q, still = false) {
+function spotOf(next, nextItem, nextLab, nextQuery) {
+  if (next === "path") return "path|" + nextItem;
+  if (next === "labs") return "labs|" + nextLab;
+  if (next === "find") return "find|" + nextQuery;
+  if (next === "create") {
+    const phase = createState.publishedId ? "pub:" + createState.publishedId
+      : createState.draft ? (createState.draft.doubts?.length ? "doubts" : createState.stage) + ":" + createState.token
+      : createState.step;
+    return ["create", placeAdd ? "add" : "new", phase, createState.selectedPath?.id || ""].join("|");
+  }
+  if (next === "mock") {
+    const m = state?.exam ? (state.exam.finished ? "exam-review" : "exam")
+      : state?.hands ? (state.hands.results ? "hands-results" : "hands") : "idle";
+    return "mock|" + m;
+  }
+  if (next === "settings") return "settings|" + (heldAside ? "aside" : "ok");
+  return next;
+}
+function show(next, q, opts = false) {
+  const opt = typeof opts === "object" && opts ? opts : { quiet: !!opts };
   if (next === "exam" || next === "practise" || next === "exams") {
     const place = next === "practise" ? "practise" : "exams", all = id && !courseMeta?.native ? inPlace(place) : [];
     next = all.length > 1 ? place : all[0] || "plan";
@@ -744,58 +789,98 @@ function show(next, q, still = false) {
   holdNav();
   if (next === "path") {
     if (q !== undefined) placeItem = String(q || "");
-    else if (!still) placeItem = "";
+    else if (!opt.quiet && !opt.stay) placeItem = "";
   }
   // The exercise that was opened by its address stays in it until another page is opened.
   if (next === "labs") {
     if (q !== undefined) placeLab = String(q || "");
-    else if (!still && page !== "labs") placeLab = "";
+    else if (!opt.quiet && !opt.stay && page !== "labs") placeLab = "";
   }
   if (next === "find") {
     if (q !== undefined) placeQuery = String(q || "");
-    else if (!still) placeQuery = "";
+    else if (!opt.quiet && !opt.stay) placeQuery = "";
   }
-  if (!still && !vtActive && !document.body.classList.contains("nav-open") && window.StudyLiving && ["plan", "path"].includes(page) && ["plan", "path"].includes(next) && page !== next && !q) {
+  const nextSpot = spotOf(next, placeItem, placeLab, placeQuery);
+  const sameSpot = !!renderedSpot && renderedSpot === nextSpot && !["recall", "practice"].includes(next);
+  if (sameSpot && opt.top) {
+    StudyFlow.still.clear(viewEl);
+    setMenu(false);
+    window.scrollTo(0, 0);
+    return;
+  }
+  const stay = !opt.top && !opt.history && !restoreScroll && (sameSpot || (!!opt.stay && page === next && !["recall", "practice"].includes(next)));
+  const prevScrollY = window.scrollY;
+  if (!stay && !opt.quiet && !vtActive && !document.body.classList.contains("nav-open") && window.StudyLiving && ["plan", "path"].includes(page) && ["plan", "path"].includes(next) && page !== next && !q) {
     vtActive = true;
-    const vt = StudyLiving.transition(() => { show(next, q, true); });
+    const vt = StudyLiving.transition(() => { show(next, q, { quiet: true }); });
     if (vt && vt.finished) vt.finished.catch(() => {}).finally(() => { vtActive = false; });
     else vtActive = false;
     return;
   }
-  epoch++;
+  const myEpoch = ++epoch;
   clearInterval(timer);
   keyFn = null;
-  if (!still && window.StudyFlow?.dismiss) StudyFlow.dismiss();
+  if (!stay && !opt.quiet && window.StudyFlow?.dismiss) StudyFlow.dismiss();
   // The same page painted again, once its data arrives, leaves an open menu alone.
   if (page !== next) setMenu(false);
   page = next;
   document.body.classList.remove("academy-live");
   if (createState.busy && page !== "create") StudyAcademy.watch(() => page === "create");
-  view.replaceChildren();
-  $("notice").textContent = "";
+  if (!stay || pendingNotice) $("notice").textContent = "";
   document.body.dataset.page = next;
   navigation(next);
   const [, label, sub] = EXTRA[next]?.() || (([, k, , , name, text]) => [k, name, text])(NAV().find(x => x[1] === next) || ["", "", "", "",
     createState.draft ? t("Review draft", "Revisar borrador") : placeAdd ? t("Add material", "Añadir material") : t("Create a course", "Crear un curso"),
     t("Several sources in, one course out. You decide what is published.", "Entran varias fuentes y sale un curso. Tú decides qué se publica.")]);
-  if (!["plan", "path"].includes(next)) StudyAcademy.stage({ picture: scene(next), title: label, sub });
+  if ((!stay || opt.chrome) && !["plan", "path"].includes(next)) StudyAcademy.stage({ picture: scene(next), title: label, sub });
   document.title = label + " · " + (course?.title || "Study Lab");
-  ({ plan, path: () => modules.path(q !== undefined ? q : (still ? undefined : "")), lessons, scenarios: scenariosView, practice, recall: () => drill(due()), mock, find: () => find(q || ""), notes, weak,
+  const handlers = {
+    plan, path: () => modules.path(q !== undefined ? q : (stay || opt.quiet ? undefined : "")), lessons, scenarios: scenariosView, practice, recall: () => drill(due()), mock, find: () => find(q || ""), notes, weak,
     sessions, reference, settings, help, create, labs: modules.labs, target: modules.target, coverage: modules.coverage,
-    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()), ai: () => put(ai.settings({input,select,box,head,kicker,icon,lang:()=>lang,catalog})), backup: () => put(backup()), updates: () => put(updates()) })[next]();
+    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()), ai: () => put(ai.settings({input,select,box,head,kicker,icon,lang:()=>lang,catalog})), backup: () => put(backup()), updates: () => put(updates())
+  };
+  const renderIntoFrag = () => {
+    const frag = document.createDocumentFragment();
+    const prevView = view;
+    view = frag;
+    try { handlers[next](); }
+    finally { view = prevView; }
+    if (epoch !== myEpoch) return null;
+    return frag;
+  };
+  if (stay) {
+    StudyFlow.still(viewEl, renderIntoFrag);
+    if (epoch !== myEpoch) return;
+  } else {
+    StudyFlow.still.clear(viewEl);
+    if (next === "recall" || next === "practice") {
+      view = viewEl;
+      viewEl.replaceChildren();
+      handlers[next]();
+      if (epoch !== myEpoch) return;
+    } else {
+      const frag = renderIntoFrag();
+      if (epoch !== myEpoch) return;
+      if (frag) viewEl.replaceChildren(frag);
+    }
+  }
+  if (!stay) StudyFlow.still.fresh(viewEl);
+  renderedSpot = nextSpot;
   if (pendingNotice) {
     $("notice").textContent = pendingNotice;
     pendingNotice = "";
   }
-  recordPlace(next, q);
-  if (restoreScroll) {
-    const y = restoreY;
-    restoreScroll = false;
-    window.scrollTo(0, y);
-    requestAnimationFrame(() => { if (!restoreScroll) window.scrollTo(0, y); });
-  } else window.scrollTo(0, 0);
+  recordPlace(next, q, prevScrollY);
+  if (!stay) {
+    if (restoreScroll) {
+      const y = restoreY;
+      restoreScroll = false;
+      window.scrollTo(0, y);
+      requestAnimationFrame(() => { if (!restoreScroll) window.scrollTo(0, y); });
+    } else window.scrollTo(0, 0);
+  }
   StudyFlow.paint();
-  if (!still) StudyFlow.enter(view);
+  if (!stay && !opt.quiet) StudyFlow.enter(viewEl);
 }
 // Ways to practise and to check yourself, each with where you are.
 function doors(place) {
@@ -814,18 +899,12 @@ function doors(place) {
 }
 const many = (n, one, more) => n + " " + (n === 1 ? one : more);
 // Repaint the current page without losing the reading position or the keyboard focus.
-function refresh() {
-  const y = window.scrollY, same = "button,input,select,textarea,summary", at = document.activeElement;
-  const label = x => x.id || x.getAttribute("aria-label") || x.textContent, name = view.contains(at) ? label(at) : "";
-  const nth = name ? [...view.querySelectorAll(same)].filter(x => label(x) === name).indexOf(at) : -1;
+function refresh(opts) {
   const menu = ["nav-open", "more-open"].some(x => document.body.classList.contains(x));
-  show(page, undefined, true);
+  const was = page, prevY = window.scrollY;
+  show(page, undefined, { quiet: true, ...opts });
+  if (page === was && ["recall", "practice"].includes(page)) window.scrollTo(0, prevY);
   setMenu(menu);
-  window.scrollTo(0, y);
-  if (nth >= 0) {
-    const like = [...view.querySelectorAll(same)].filter(x => label(x) === name);
-    (like[nth] || like[0])?.focus({ preventScroll: true });
-  }
 }
 function pct(n, total) { return total ? Math.round(n * 100 / total) + "%" : "—"; }
 function due() {
@@ -913,15 +992,17 @@ function settings() {
   const short=input(t("Short name","Nombre corto"),appearance.short);
   mono.maxLength=2;
   short.maxLength=20;
-  const left = el("div", "stack",
-    StudyAcademy.coverCard({ id, meta: courseMeta, title: course.title, saved: () =>
-      StudyAcademy.stage({ picture: cover(), title: $("page-title").textContent, sub: $("page-sub").textContent }) }),
-    detail(t("Colour and short name on this device","Color y nombre corto en este dispositivo"),
+    const colorFold = detail(t("Colour and short name on this device","Color y nombre corto en este dispositivo"),
       el("div","create-grid",[mono,short,color].map(x=>el("label","create-field",info(x.getAttribute("aria-label")),x))),
       row(btn(t("Apply","Aplicar"),()=>{
         write("cover:"+id,JSON.stringify({color:color.value,icon:mono.value.trim()||appearance.icon,short:short.value.trim()||appearance.short}));
         chrome(); show("plan");
-      }),btn(t("Reset","Restablecer"),()=>{write("cover:"+id,"null"); chrome();show("plan");}))),
+      }),btn(t("Reset","Restablecer"),()=>{write("cover:"+id,"null"); chrome();show("plan");})));
+    colorFold.dataset.keep = "settings-color";
+    const left = el("div", "stack",
+    StudyAcademy.coverCard({ id, meta: courseMeta, title: course.title, saved: () =>
+      StudyAcademy.stage({ picture: cover(), title: $("page-title").textContent, sub: $("page-sub").textContent }) }),
+    colorFold,
     planCard());
   const right = el("div", "stack",
     box(head(t("Modules", "Módulos")), info(t("Turn off what you do not need. Nothing is deleted.", "Apaga lo que no necesites. No se borra nada.")), el("div", "settings-mods",
@@ -1310,10 +1391,12 @@ function lessons() {
       view.append(el("h2", "module-head", currentMod[0].toUpperCase() + currentMod.slice(1)));
     }
     const k = lessonKey(l), done = state.read[k];
-    const d = detail((done ? "✓ " : "") + l.title, p(l.summary), excerpt(l.sources), row(
-      btn(done ? t("Mark unread", "Marcar pendiente") : t("Mark complete", "Completar"), () => {
-        state.read[k] = !done; save(); show("lessons");
-      }, true), tutor(l.title)));
+    const toggle = btn(done ? t("Mark unread", "Marcar pendiente") : t("Mark complete", "Completar"), () => {
+      state.read[k] = !done; save(); show("lessons");
+    }, true);
+    toggle.dataset.keep = "lesson-toggle:" + k;
+    const d = detail((done ? "✓ " : "") + l.title, p(l.summary), excerpt(l.sources), row(toggle, tutor(l.title)));
+    d.dataset.keep = "lesson:" + k;
     d.open = l === first;
     view.append(d);
   }
@@ -1331,6 +1414,13 @@ function scenariosView() {
     const tasks = Array.isArray(sc.tasks) ? sc.tasks.filter(x => x && x !== sc.statement) : [];
     const list = tasks.length ? el("ul", "", tasks.map(x => el("li", "", String(x)))) : null;
     const sol = sc.solution ? detail(t("Solution", "Solución"), el("p", "answer", String(sc.solution))) : null;
+    if (sol) sol.dataset.keep = "scenario-sol:" + scKey;
+    const toggle = btn(done ? t("Mark pending", "Marcar pendiente") : t("Mark solved", "Marcar resuelto"), () => {
+      state.scenarios[scKey] = !done;
+      save();
+      show("scenarios");
+    }, !done);
+    toggle.dataset.keep = "scenario-toggle:" + scKey;
     view.append(box(
       tags ? kicker(tags) : null,
       head((done ? "✓ " : "") + String(sc.title || scKey)),
@@ -1339,11 +1429,7 @@ function scenariosView() {
       sol,
       tutor([sc.title,sc.statement,...tasks].filter(Boolean).join(" ")),
       row(
-        btn(done ? t("Mark pending", "Marcar pendiente") : t("Mark solved", "Marcar resuelto"), () => {
-          state.scenarios[scKey] = !done;
-          save();
-          show("scenarios");
-        }, !done),
+        toggle,
         btn(t("Save to notebook", "Guardar en el cuaderno"), () => jot(`${sc.title || scKey}\n${sc.statement || ""}`)),
       ),
     ));
@@ -1559,6 +1645,7 @@ async function generate() {
 }
 function notes() {
   const area = input(t("Notes", "Notas"), state.notes, true);
+  area.dataset.keep = "notes-area";
   area.rows = 15;
   area.oninput = () => { state.notes = area.value; save(); };
   const exp = btn(t("Export JSON", "Exportar JSON"), () => {
@@ -1597,6 +1684,7 @@ function notes() {
       state = next;
       save(); buildDeck(); show("notes");
     } catch { $("notice").textContent = t("Invalid backup file.", "Archivo de copia no válido."); }
+    finally { file.value = ""; }
   };
   const imp = el("label", "btn file-btn", t("Import JSON", "Importar JSON"), file);
   const editor = box(
@@ -1671,18 +1759,31 @@ function mock() {
     tick();
     view.append(el("div", "clock", info(t("Time left", "Tiempo restante")), clock));
   } else view.append(info(t("Compare and grade each answer.", "Compara y puntúa cada respuesta.")));
+  const mockQuestion = c => {
+    const raw = String(c.question || "").trim();
+    if (!isTemplateQ(raw)) return raw;
+    const stripped = raw.replace(/^(Resume el punto clave de |Summarise the key point of )/i, "").trim();
+    const subject = stripped.split(" · ")[0].replace(/[.…]+$/, "").trim();
+    return subject ? t(`What is the core idea of “${subject}”?`, `¿Qué es lo esencial de «${subject}»?`) : raw;
+  };
+  const mockStatus = el("p", "machine-note bad", "");
+  mockStatus.setAttribute("role", "status");
   items.forEach((c, i) => {
-    const question = head((i + 1) + ". " + c.question);
+    const question = head((i + 1) + ". " + mockQuestion(c));
     const field = input(t("Your answer", "Tu respuesta") + " " + (i + 1), exam.answers[i] || "", true);
     field.oninput = () => { if (time()) { exam.answers[i] = field.value; save(); } };
     if (!finished) view.append(box(question, field));
     else view.append(box(question, p(field.value || "—"), el("p", "answer", c.answer),
       select(t("Score", "Nota") + " " + (i + 1), [["", "—"], ["0", t("Missed", "Fallo")], ["1", t("Correct", "Acierto")]],
-        exam.marks[i] || "", v => { exam.marks[i] = v; save(); })));
+        exam.marks[i] || "", v => { exam.marks[i] = v; mockStatus.textContent = ""; save(); })));
   });
-  view.append(btn(finished ? t("Save result", "Guardar resultado") : t("Finish and review", "Terminar y revisar"), () => {
+  view.append(mockStatus, btn(finished ? t("Save result", "Guardar resultado") : t("Finish and review", "Terminar y revisar"), () => {
     if (!finished) { exam.finished = true; save(); show("mock"); return; }
-    if (items.some((c, i) => !exam.marks[i])) {
+    const missing = items.filter((c, i) => !exam.marks[i]).length;
+    if (missing) {
+      mockStatus.textContent = missing === 1
+        ? t("Grade every answer before saving (1 left).", "Puntúa todas las respuestas antes de guardar (falta 1).")
+        : t(`Grade every answer before saving (${missing} left).`, `Puntúa todas las respuestas antes de guardar (faltan ${missing}).`);
       Array.from(view.querySelectorAll("select")).find(x => !x.value)?.focus();
       return;
     }
@@ -1702,16 +1803,21 @@ function find(q) {
     ["quiz", t("Quiz me", "Pregúntame")], ["exercise", t("Similar exercise", "Ejercicio similar")],
   ], "explain", () => {});
   const search = el("button", "primary", t("Search", "Buscar"));
+  const findStatus = el("p", "machine-note", "");
+  findStatus.dataset.keep = "course-find-status";
+  findStatus.setAttribute("role", "status");
   const results = el("div", "stack");
   let seq = 0, asking = false;
   async function ask(action) {
     const query = field.value.trim();
     if (!query) { field.focus(); return; }
     // An answer on its way can be stopped with its button: neither a second question nor a search takes its place.
-    if (asking) return void results.scrollIntoView({ block: "nearest" });
+    if (asking) return;
     const n = ++seq;
     if (action === "tutor") {
       asking = true;
+      findStatus.className = "machine-note";
+      findStatus.textContent = "";
       const out = el("div", "stack");
       results.replaceChildren(out);
       return ai.run(out, async signal => {
@@ -1721,17 +1827,26 @@ function find(q) {
         out.replaceChildren(ai.reply(r,mode.value,r.answer && btn(t("Save to notebook", "Guardar en el cuaderno"), () => jot(note))));
       }).finally(() => { asking = false; });
     }
-    results.replaceChildren(info(t("Looking through this course…", "Consultando el curso…")));
+    findStatus.className = "machine-note working";
+    findStatus.textContent = t("Looking through this course…", "Consultando el curso…");
     try {
       const r = await studyRequest(action, { query });
       if (n !== seq) return;
-      results.replaceChildren(...r.sources.map(source));
-      if (!r.sources.length) results.append(info(t("No matches. Try another term.", "No hay resultados. Prueba otro término.")));
-    } catch { if (n === seq) results.replaceChildren(info(retry())); }
+      findStatus.className = "machine-note";
+      findStatus.textContent = "";
+      const nodes = r.sources.length ? r.sources.map(source) : [info(t("No matches. Try another term.", "No hay resultados. Prueba otro término."))];
+      StudyFlow.still(results, () => nodes);
+    } catch {
+      if (n === seq) {
+        findStatus.className = "machine-note bad";
+        findStatus.textContent = retry();
+        results.replaceChildren();  // what was found before does not answer this question
+      }
+    }
   }
   const form = el("form", "stack", field, row(search, mode, btn(t("Ask tutor", "Consultar al tutor"), () => ask("tutor"))));
   form.onsubmit = e => { e.preventDefault(); ask("search"); };
-  view.append(box(form, info(t("Questions may reach your chosen model. Omit private data.", "Las consultas pueden llegar al modelo que elijas. Evita datos privados."))), results);
+  view.append(box(form, info(t("Questions may reach your chosen model. Omit private data.", "Las consultas pueden llegar al modelo que elijas. Evita datos privados.")), findStatus), results);
   if (q) ask("search");
 }
 // The next free one, so that a second course on the same topic does not stop at the end.
@@ -1750,10 +1865,13 @@ function slugifyFolder(name) {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
 }
-async function loadInbox() {
+async function loadInbox(opts) {
+  const isOpts = opts && typeof opts === "object" && !("target" in opts);
+  const startPaint = !!(isOpts && opts.startPaint);
+  const endPaint = !(isOpts && opts.endPaint === false);
   createState.loading = true;
   createState.error = "";
-  if (page === "create") show("create");
+  if (startPaint && page === "create") show("create");
   try {
     const [r, pr] = await Promise.all([
       fetch("/api/import/inbox", { cache: "no-store" }),
@@ -1786,10 +1904,10 @@ async function loadInbox() {
   } catch (e) {
     createState.loaded = true;
     createState.folders = [];
-    createState.error = e.message || t("Could not load inbox.", "No se pudo cargar inbox/.");
+    createState.error = netError(e) || t("Could not load inbox.", "No se pudo cargar inbox/.");
   } finally {
     createState.loading = false;
-    if (page === "create") show("create");
+    if (endPaint && page === "create") show("create");
     resume();
   }
 }
@@ -1824,6 +1942,7 @@ const problem = text => ({
   "No space": t("The server is short of space. Nothing was brought.", "Al servidor le queda poco espacio. No se ha traído nada."),
   "Nothing brought": t("It could not be brought: the site does not answer or there is no text inside. Try another one.", "No se ha podido traer: la web no responde o no tiene texto dentro. Prueba con otro."),
   "Could not save": t("The server could not save the material.", "El servidor no ha podido guardar el material."),
+  "Two subjects": t("Those subjects do not belong together. Make one course of each.", "Esos temas no van juntos. Haz un curso de cada uno."),
   "Invalid search": t("Write a subject in a few words, without personal data.", "Escribe el tema en pocas palabras y sin datos personales."),
   "Already added": t("This material is already in the course.", "Ese material ya está en el curso."),
   "Course already exists": t("That course ID is taken.", "Ese ID de curso ya existe."),
@@ -1871,9 +1990,20 @@ function savedDrafts(adding) {
   card.id = "saved-drafts";
   return card;
 }
+function netError(e) {
+  if (e?.name === "TimeoutError") return t("It takes too long. Try again in a moment.", "Tarda demasiado. Prueba otra vez en un momento.");
+  const msg = String(e?.message || "");
+  if (e instanceof TypeError || e?.name === "AbortError" || /Failed to fetch|Load failed|NetworkError/i.test(msg)) {
+    return t("No connection to the server. Try again when it is back.", "Sin conexión con el servidor. Vuelve a probar cuando responda.");
+  }
+  return msg || t("Could not connect to the server.", "No se pudo conectar con el servidor.");
+}
 async function importApi(action, body) {
-  const r = await fetch("/api/import/" + action, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(120000) });
+  let r;
+  try {
+    r = await fetch("/api/import/" + action, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(120000) });
+  } catch (e) { throw Error(netError(e)); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(problem(j.error) || `HTTP ${r.status}`);
   if (["revise", "review", "proposal", "open"].includes(action) && (!j.draft || !j.token)) throw Error(t("Incomplete answer from the server.", "Respuesta incompleta del servidor."));
@@ -1898,7 +2028,10 @@ async function change(action, body) {
 async function publish() {
   if (createState.publishing) return;
   Object.assign(createState, { publishing: true, error: "" });
-  refresh();
+  const pubBtn = $("create-publish-btn");
+  if (pubBtn) { pubBtn.disabled = true; pubBtn.textContent = t("Publishing…", "Publicando…"); }
+  const discBtn = $("create-discard-btn");
+  if (discBtn) discBtn.disabled = true;
   try {
     // Somebody who asked for more material is shown where to look for it.
     createState.wanted = !!createState.draft.plan && createState.draft.plan.search !== "no" && !!createState.draft.report?.missing?.some(x => ["theory", "single", "official"].includes(x.id));
@@ -1908,7 +2041,7 @@ async function publish() {
     const pubPath = createState.draft?.path || createState.pathId || "";
     Object.assign(createState, { publishedId: j.id, publishedLab: pubLab, publishedPath: pubPath, links: "", notes: "", files: [], draft: null, token: "", revising: false, step: "material", plan: null, title: "", id: "", idTouched: false, stage: "review", made: "", previous: null, unsaved: j.plan === false, selectedPath: null, pathId: "", objectives: [], usedFolders: foldersInUse(), kept: createState.later?.length ? { files: createState.files, notes: createState.notes, links: createState.links } : null, seek: [], ...clean() });
     await fetchCatalog();
-    await loadInbox();
+    await loadInbox({ startPaint: false, endPaint: false });
     chrome();
   } catch (e) { createState.error = e.message; }
   createState.publishing = false;
@@ -2023,12 +2156,16 @@ async function runSeek(query = "") {
   const kinds = seekKinds();
   if (!topic) throw Error(t("Write the topic first.", "Escribe antes el tema."));
   if (!kinds.length) throw Error(t("Choose what to look for, or “No, only mine”.", "Elige qué buscar, o «No, solo lo mío»."));
-  const found = await importApi("seek", { topic: query || topic, lang: createState.lang === "es" ? "es" : "en", kinds });
+  const asked = (query || topic).trim();
+  // The results of before stay in sight only while they answer the same words.
+  if (createState.found && createState.foundFor !== asked) createState.found = null;
+  const found = await importApi("seek", { topic: asked, lang: createState.lang === "es" ? "es" : "en", kinds, ...(createState.together === asked ? { together: true } : {}) });
+  createState.theme = "";
   // The subject or the places changed meanwhile: these results belong to another question.
-  if ((createState.topic || "").trim() === topic && seekKinds().join() === kinds.join()) createState.found = found;
+  if ((createState.topic || "").trim() === topic && seekKinds().join() === kinds.join()) Object.assign(createState, { found, foundFor: asked });
 }
 // What belongs to one course and must not reach the next one.
-const clean = () => ({ taken: null, spare: [], told: "", paste: null, brought: [], picked: false, none: false, keep: [], omit: [], answers: {}, topic: "", found: null });
+const clean = () => ({ together: "", theme: "", taken: null, spare: [], told: "", paste: null, brought: [], picked: false, none: false, keep: [], omit: [], answers: {}, topic: "", found: null });
 const folderNames = () => [...createState.folders, ...createState.free, ...createState.examples];
 // The folders this course is made from: the ones brought for it, and the one of the list when it was chosen or there is nothing else.
 function foldersInUse() {
@@ -2088,23 +2225,82 @@ async function bringRows(rows) {
     });
     taken(loose, saved.folder);
   }
-  await loadInbox();
+  await loadInbox({ startPaint: false, endPaint: false });
   if (failed) throw failed;
+}
+// What was understood, before any result. When it does not make one course nothing was looked for, and there is always a way on.
+function understoodCard(f, look) {
+  const u = f?.understood;
+  if (!u) return null;
+  const pick = words => btn(words, () => { if (createState.busy) return; createState.topic = words; look(words); }, false, { disabled: createState.busy });
+  if (u.verdict === "nothing") return el("div", "note stack seek-stop", el("b", "", t("I do not see any subject there", "Ahí no veo ningún tema")),
+    el("p", "", t("Say what the course is about in a few words: “Kubernetes”, “home-made bread”, “history of Rome”.", "Di de qué es el curso en pocas palabras: «Kubernetes», «pan casero», «historia de Roma».")));
+  if (u.verdict === "link") return el("div", "note stack seek-stop", el("b", "", t("That is an address, not a subject", "Eso es una dirección, no un tema")),
+    row(btn(t("Bring that page", "Traer esa página"), () => { createState.paste = { url: createState.topic, text: "", title: "" }; createState.topic = ""; createState.found = { groups: {}, about: [], notices: [], reddit: null }; show("create"); }, true)));
+  if (u.verdict !== "ok" && !f.about?.length) {
+    const names = u.sides.join(t(" and ", " y "));
+    return el("div", "note stack seek-stop", el("b", "", u.verdict === "apart" ? names + t(" do not belong together", " no van juntos") : t("Do ", "¿Van juntos ") + names + t(" go together?", "?")),
+      el("p", "", u.verdict === "apart" ? t("They are different courses, so I have not looked for anything. Choose which one goes first.", "Son cursos distintos, así que no he buscado nada. Elige con cuál empiezas.")
+        : t("They look like different courses. Choose one, or tell me that you do want both in the same one.", "Parecen cursos distintos. Elige uno, o dime que sí los quieres en el mismo.")),
+      row(...u.sides.map(pick), u.verdict === "doubt" ? btn(t("Yes, together", "Sí, juntos"), () => { if (createState.busy) return; const words = (createState.topic || "").trim(); createState.together = words; look(words); }, false, { disabled: createState.busy }) : null));
+  }
+  const fixed = Object.entries(u.fixed || {}), parts = [];
+  if (fixed.length) parts.push(info(fixed.map(([was, now]) => t(`You wrote “${was}”: I have looked for ${now}.`, `Has escrito «${was}»: he buscado ${now}.`)).join(" ")));
+  if (u.themes.length > 1) {
+    const chip = (key, words) => { const b = btn(words, () => { createState.theme = key; show("create"); }); b.className = "fchip" + ((createState.theme || "") === key ? " on" : ""); b.setAttribute("aria-pressed", String((createState.theme || "") === key)); b.dataset.keep = "theme-" + (key || "all"); return b; };
+    parts.push(el("div", "row seek-themes", el("span", "", t(`I see ${u.themes.length} subjects:`, `Veo ${u.themes.length} temas:`)), chip("", t("All", "Todos")), ...u.themes.map(x => chip(x, x))));
+  }
+  if (u.left?.length) parts.push(el("div", "row seek-themes", el("span", "", t("Left for another search:", "Quedan para otra búsqueda:")), ...u.left.map(pick)));
+  if (u.parts?.length) parts.push(el("div", "row seek-themes", el("span", "", t("It is a wide subject. Only one part:", "Es un tema amplio. Solo una parte:")), ...u.parts.map(pick)));
+  return parts.length ? el("div", "stack seek-understood", ...parts) : null;
 }
 const isTaken = r => foldersInUse().includes(createState.taken?.get(r.url));
 function readable(url) {
   const bare = String(url).replace(/^https:\/\//, "");
   try { return decodeURI(bare); } catch { return bare; }
 }
-async function working(fn) {
+const waitingEl = (() => {
+  const dot = el("span", "job-dot"), txt = el("span", "grow", "");
+  const box = el("div", "note row", dot, txt);
+  box.id = "create-waiting";
+  box.setAttribute("role", "status");
+  return box;
+})();
+const syncWaiting = text => {
+  const txt = waitingEl.querySelector(".grow");
+  if (txt && txt.textContent !== text) txt.textContent = text;
+};
+const readyStatusEl = (() => {
+  const x = el("p", "machine-note", "");
+  x.id = "ready-status";
+  x.setAttribute("role", "status");
+  return x;
+})();
+async function working(fn, trigger, label) {
+  if (createState.busy) return;
   Object.assign(createState, { busy: true, error: "", told: "", bad: false, spare: [] });
-  show("create");
+  const text = label || t("Working…", "Trabajando…");
+  const statusEl = $("seek-status");
+  if (statusEl) {
+    statusEl.className = "seek-status working";
+    statusEl.textContent = text;
+  }
+  const btnEl = trigger instanceof Element ? trigger : null;
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.setAttribute("aria-busy", "true");
+    if (btnEl.id === "seek-go") btnEl.textContent = t("Searching…", "Buscando…");
+  }
+  const seekGo = $("seek-go"), topicNext = $("topic-next");
+  if (seekGo && seekGo !== btnEl) seekGo.disabled = true;
+  if (topicNext) topicNext.disabled = true;
+  const seekInputs = document.querySelectorAll?.("#seek-question input") || [];
+  for (const x of seekInputs) x.disabled = true;
   try { await fn(); }
-  catch (e) { createState.told = e.name === "TimeoutError" ? t("It takes too long. Try again in a moment.", "Tarda demasiado. Prueba otra vez en un momento.") : e.message; createState.bad = true; }
+  catch (e) { createState.told = netError(e); createState.bad = true; }
   createState.busy = false; createState.bringing = "";
   if (page !== "create") return;
   show("create");
-  if (createState.told) $("seek-status")?.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 // What a machine may not read, a person can: open it, copy and paste.
 function ownPage(found) {
@@ -2113,15 +2309,15 @@ function ownPage(found) {
   url.maxLength = 1500; url.oninput = () => { s.url = url.value; };
   text.rows = 4; text.oninput = () => { s.text = text.value; };
   const label = (words, node) => { const l = el("label", "", words); l.htmlFor = node.id; return el("div", "stack tight", l, node); };
-  const go = btn(t("Bring that page", "Traer esa página"), () => working(async () => {
+  const go = btn(t("Bring that page", "Traer esa página"), e => working(async () => {
     if (!s.url.trim()) throw Error(t("Paste the address of the page first.", "Pega antes la dirección de la página."));
     const j = await importApi("page", { url: s.url, text: s.text, topic: (createState.topic || "").trim(), lang: createState.lang === "es" ? "es" : "en" });
     if (createState.paste !== s) return;  // another course was opened meanwhile
     bringFolder(j.folder);
     createState.told = t("Brought: ", "Traída: ") + j.title;
     createState.paste = null;
-    await loadInbox();
-  }), false, { id: "page-go", disabled: createState.busy });
+    await loadInbox({ startPaint: false, endPaint: false });
+  }, e?.currentTarget, t("Bringing it…", "Trayéndolo…")), false, { id: "page-go", disabled: createState.busy });
   const card = el("details", "seek-own", el("summary", "", t("Have you found something yourself? Bring any page", "¿Has encontrado algo por tu cuenta? Trae cualquier página")),
     el("div", "stack",
       label(t("Address", "Dirección"), url),
@@ -2135,7 +2331,7 @@ function redditCard(place) {
   if (!place) return null;
   const out = outside(t("Search in Reddit", "Buscar en Reddit"), place.url);
   out.className = "btn";
-  const forget = btn(t("Disconnect", "Desconectar"), () => working(async () => { await importApi("reddit", { forget: true }); place.connected = false; }), false, { disabled: createState.busy });
+  const forget = btn(t("Disconnect", "Desconectar"), e => working(async () => { await importApi("reddit", { forget: true }); place.connected = false; }, e?.currentTarget, t("Disconnecting…", "Desconectando…")), false, { disabled: createState.busy });
   if (place.connected) return el("div", "seek-reddit row", el("span", "grow", t("Reddit is connected: its conversations come with the forums.", "Reddit está conectado: sus conversaciones salen con los foros.")), out, forget);
   const ident = input(t("Identifier", "Identificador"), "", false, { id: "reddit-id", autocomplete: "off" }), secret = input(t("Secret", "Secreto"), "", false, { id: "reddit-secret", type: "password", autocomplete: "off" });
   const label = (words, node) => { const l = el("label", "", words); l.htmlFor = node.id; return el("div", "stack tight", l, node); };
@@ -2145,7 +2341,7 @@ function redditCard(place) {
       el("div", "stack",
         el("p", "plain", t("Since November 2025 Reddit approves each application by hand, and it does not always say yes. If you have one of type “script”, its key makes the conversations come out here.", "Desde noviembre de 2025 Reddit aprueba cada aplicación a mano y no siempre dice que sí. Si tienes una de tipo «script», con su clave las conversaciones salen aquí.")),
         label(t("Identifier (client ID)", "Identificador (client ID)"), ident), label(t("Secret", "Secreto"), secret),
-        el("div", "row", btn(t("Try and connect", "Probar y conectar"), () => { const body = { id: ident.value, secret: secret.value }; return working(async () => { await importApi("reddit", body); place.connected = true; await runSeek(); }); }, false, { id: "reddit-go", disabled: createState.busy }),
+        el("div", "row", btn(t("Try and connect", "Probar y conectar"), e => { const body = { id: ident.value, secret: secret.value }; return working(async () => { await importApi("reddit", body); place.connected = true; await runSeek(); }, e?.currentTarget, t("Connecting…", "Conectando…")); }, false, { id: "reddit-go", disabled: createState.busy }),
           outside(t("My applications in Reddit", "Mis aplicaciones en Reddit"), "https://www.reddit.com/prefs/apps"),
           info(t("The key stays on your server.", "La clave se queda en tu servidor."))))));
 }
@@ -2157,6 +2353,7 @@ function topicCard(adding = false, next = null) {
   const field = input(t("Prometheus, bread, the Roman republic…", "Prometheus, el pan, la república romana…"), createState.topic || "", false, { id: "create-topic" });
   field.maxLength = 80;
   field.oninput = () => { createState.topic = field.value; createState.found = null; field.closest(".create-topic")?.querySelector(".seek-results")?.remove(); };
+  field.onkeydown = e => { if (e.key === "Enter" && !createState.busy && !chosen.has("none")) { e.preventDefault(); search.click(); } };
   const options = [
     ["official", "reference", t("Official documentation", "Documentación oficial")],
     ["free", "chapters", t("Free material", "Material libre")],
@@ -2169,7 +2366,9 @@ function topicCard(adding = false, next = null) {
     c.type = "checkbox";
     c.id = "seek-" + key;
     c.checked = chosen.has(key);
+    c.disabled = createState.busy;
     c.onchange = () => {
+      if (createState.busy) return;
       const next = new Set(createState.seek || []);
       if (key === "none") createState.seek = c.checked ? ["none"] : [];
       else {
@@ -2185,7 +2384,8 @@ function topicCard(adding = false, next = null) {
   });
   const ask = el("fieldset", "seek-ask", el("legend", "", adding ? t("Where I look", "Dónde busco") : t("Shall I look for more material on this?", "¿Busco más material sobre esto?")), el("div", "seek-grid", boxes));
   ask.id = "seek-question";
-  const groups = createState.found && createState.found.groups;
+  const groups = createState.found?.groups && { ...createState.found.groups };
+  if (groups && createState.theme) for (const key of Object.keys(groups)) groups[key] = groups[key].filter(r => r.theme === createState.theme);
   const names = [["official", t("Official", "Oficial")], ["free", t("Free", "Libre")], ["link", t("Free, link only", "Gratis, solo enlace")], ["forums", t("Forums", "Foros")], ["aside", t("This does not seem on topic", "No parece del tema")]];
   const f = createState.found || {}, total = groups ? names.reduce((n, [key]) => n + (key === "aside" ? 0 : (groups[key] || []).length), 0) : 0;
   const item = (r, key) => {
@@ -2194,9 +2394,10 @@ function topicCard(adding = false, next = null) {
       el("div", "seek-item-copy",
         el("strong", "", r.title || r.url),
         r.url ? el("div", "seek-item-url", outside(readable(r.url), r.url)) : null,
+        r.theme && !createState.theme ? el("small", "seek-theme", r.theme) : null,
         info([r.author, r.licence, r.date || r.year, r.why || r.note].filter(Boolean).join(" · ")),
         only && key !== "aside" ? el("small", "seek-only", t("Only its link is kept", "Solo se guarda su enlace")) : null),
-      btn(taken ? t("Added", "Añadido") : only ? t("Add its link", "Añadir su enlace") : t("Add this one", "Añadir este"), () => working(() => bringRows([r])), false, { disabled: createState.busy || taken }));
+      btn(taken ? t("Added", "Añadido") : only ? t("Add its link", "Añadir su enlace") : t("Add this one", "Añadir este"), e => working(() => bringRows([r]), e?.currentTarget, t("Bringing it…", "Trayéndolo…")), false, { disabled: createState.busy || taken }));
   };
   const list = (rows, key) => {
     const more = rows.slice(8);
@@ -2204,7 +2405,8 @@ function topicCard(adding = false, next = null) {
       more.length ? el("details", "seek-more", el("summary", "", t(`See ${more.length} more`, `Ver ${more.length} más`)), el("ul", "seek-list", more.map(r => item(r, key)))) : null];
   };
   const results = groups ? el("div", "seek-results",
-    el("p", "plain seek-about", t("I have looked for: ", "He buscado: ") + (f.about || []).join(", ") + (f.english?.length ? t(" · in English: ", " · en inglés: ") + f.english.join(", ") : "") + "."),
+    understoodCard(f, words => working(() => runSeek(words), null, t("Searching…", "Buscando…"))),
+    !f.about?.length || f.understood?.themes?.length > 1 ? null : el("p", "plain seek-about", t("I have looked for: ", "He buscado: ") + (f.about || []).join(", ") + (f.english?.length ? t(" · in English: ", " · en inglés: ") + f.english.join(", ") : "") + "."),
     ...(f.notices || []).map(n => info(n)),
     ...names.map(([key, label]) => {
       const rows = groups[key] || [];
@@ -2213,21 +2415,24 @@ function topicCard(adding = false, next = null) {
       return el("div", "seek-group",
         el("div", "seek-group-head",
           el("h3", "", label + " · " + rows.length),
-          rows.length > 1 && rows.length < 9 ? btn(t("Add this group", "Añadir este grupo"), () => working(() => bringRows(rows.filter(r => !isTaken(r)))), false, { disabled: createState.busy || rows.every(isTaken) }) : null),
+          rows.length > 1 && rows.length < 9 ? btn(t("Add this group", "Añadir este grupo"), e => working(() => bringRows(rows.filter(r => !isTaken(r))), e?.currentTarget, t("Bringing them…", "Trayéndolos…")), false, { disabled: createState.busy || rows.every(isTaken) }) : null),
         ...list(rows, key));
     }).filter(Boolean),
-    total ? null : el("div", "note", el("b", "", t("There is nothing free with those words", "No hay nada libre con esas palabras")),
+    total || !f.about?.length ? null : el("div", "note", el("b", "", t("There is nothing free with those words", "No hay nada libre con esas palabras")),
       el("p", "", t("Try simpler words, bring a page you like, or add your own files below.", "Prueba con palabras más sencillas, trae una página que te guste o añade abajo tus archivos."))),
-    f.simpler?.length ? el("div", "row seek-simpler", el("span", "", t("Look only for:", "Buscar solo:")), ...f.simpler.map(w => btn(w, () => working(() => runSeek(w)), false, { disabled: createState.busy }))) : null,
+    f.simpler?.length ? el("div", "row seek-simpler", el("span", "", t("Look only for:", "Buscar solo:")), ...f.simpler.map(w => btn(w, e => working(() => runSeek(w), e?.currentTarget, t("Searching…", "Buscando…")), false, { disabled: createState.busy }))) : null,
     redditCard(f.reddit),
     ownPage(),
   ) : null;
-  const search = btn(createState.busy && !createState.bringing ? t("Searching…", "Buscando…") : t("Search", "Buscar"), () => working(() => runSeek()), true, { id: "seek-go", disabled: createState.busy || chosen.has("none") });
+  const search = btn(createState.busy && !createState.bringing ? t("Searching…", "Buscando…") : t("Search", "Buscar"), e => working(() => runSeek(), e?.currentTarget, t("Searching…", "Buscando…")), true, { id: "seek-go", disabled: createState.busy || chosen.has("none") });
   const spare = createState.spare, basket = next && createState.brought.length ? inUse() : null;
   basket?.append(row(btn(t("Go on with this", "Seguir con esto"), next, true, { id: "topic-next", disabled: createState.busy })));
-  const status = el("p", "seek-status" + (createState.bad ? " bad" : ""), createState.bringing || createState.told || "");
+  const status = el("p", "seek-status" + (createState.busy ? " working" : "") + (createState.bad ? " bad" : ""), createState.bringing || createState.told || "");
   status.id = "seek-status";
+  status.dataset.keepNode = "";
   status.setAttribute("role", "status");
+  const spareRow = spare?.length && !createState.busy ? el("div", "row seek-spare", btn(t("Keep only the link", "Guardar solo el enlace"), e => working(() => bringRows(spare.map(r => ({ ...r, copy: false }))), e?.currentTarget, t("Saving…", "Guardando…")))) : null;
+  const seekDock = el("div", "seek-dock", status, spareRow, basket);
   return el("section", "card create-topic",
     el("div", "topic-head",
       ...(adding ? [] : [el("span", "topic-kicker", t("Step 1 · Your subject", "Paso 1 · Tu tema"))]),
@@ -2235,10 +2440,8 @@ function topicCard(adding = false, next = null) {
       info(adding ? t("Optional. Say what is missing and where I should look. You choose what goes in.", "Opcional. Di qué falta y dónde busco. Tú eliges lo que entra.") : t("Any subject, whether it is about computers or not. With your own material, with what I find, or with both.", "Cualquier tema, sea o no de informática. Con tu material, con lo que yo encuentre o con las dos cosas."))),
     el("div", "create-topic-bar", field, search),
     ask,
-    status,
-    spare?.length && !createState.busy ? el("div", "row seek-spare", btn(t("Keep only the link", "Guardar solo el enlace"), () => working(() => bringRows(spare.map(r => ({ ...r, copy: false })))))) : null,
-    basket,
     results,
+    seekDock,
   );
 }
 const hasOwnInput = () => !!(createState.links?.trim() || createState.notes?.trim() || createState.files?.length);
@@ -2274,12 +2477,17 @@ function pickPath(item) {
   });
   show("create");
 }
-async function publishExample(ex) {
+async function publishExample(ex, trigger) {
   if (!ex || createState.publishingExample || createState.busy) return;
   Object.assign(createState, { publishingExample: ex.folder, error: "", publishedId: "" });
-  show("create");
+  const btnEl = trigger instanceof Element ? trigger : null;
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = t("Publishing…", "Publicando…"); }
+  readyStatusEl.className = "machine-note working";
+  readyStatusEl.textContent = t("Publishing ", "Publicando ") + ex.title + "…";
   try {
     const j = await importApi("example", { folder: ex.folder, id: ex.id });
+    readyStatusEl.className = "machine-note";
+    readyStatusEl.textContent = "";
     Object.assign(createState, {
       publishedId: j.id,
       publishedLab: ex.lab || "theory",
@@ -2289,11 +2497,14 @@ async function publishExample(ex) {
       publishingExample: "",
     });
     await fetchCatalog();
-    await loadInbox();
+    await loadInbox({ startPaint: false, endPaint: false });
     chrome();
   } catch (e) {
-    createState.error = e.message || t("Could not publish course.", "No se pudo publicar el curso.");
+    const msg = e.message || t("Could not publish course.", "No se pudo publicar el curso.");
+    createState.error = msg;
     createState.publishingExample = "";
+    readyStatusEl.className = "machine-note bad";
+    readyStatusEl.textContent = msg;
   }
   if (page === "create") show("create");
 }
@@ -2342,10 +2553,24 @@ async function resume() {
   if (page === "create") show("create"); else StudyAcademy.watch(() => page === "create");
 }
 async function analyse(adding, ai, replaces) {
+  if (createState.busy) return;
   const folders = foldersInUse();
   const cleanObjs = (!adding && createState.pathId) ? (createState.objectives || []).filter(o => o.on && o.text.trim()).map(o => o.text.trim()) : [];
   Object.assign(createState, { busy: true, error: "", publishedId: "" });
-  show("create");
+  const label = createState.title.trim() || createState.id;
+  syncWaiting(t("Reading the material of ", "Leyendo el material de ") + label + t(". A long course takes a few minutes. You can leave this page: it goes on, and you will be told how it ends.", ". Un curso largo tarda unos minutos. Puedes salir de esta página: sigue solo y te aviso de cómo acaba."));
+  const host = $("create-course-view");
+  if (host && !waitingEl.isConnected) {
+    const line = host.querySelector(":scope > .steps-line");
+    if (line) line.after(waitingEl); else host.prepend(waitingEl);
+  }
+  // What the attempt before said is over.
+  for (const x of host?.querySelectorAll('[role="alert"], #create-published') || []) x.remove();
+  if (page === "create" && !waitingEl.isConnected) show("create");
+  for (const idName of ["create-draft-btn", "create-next", "create-back"]) {
+    const x = $(idName);
+    if (x) x.disabled = true;
+  }
   try {
     const selected = createState.files || [];
     if (selected.length > 12 || selected.reduce((n, f) => n + f.size, 0) > 16000000)
@@ -2372,8 +2597,8 @@ async function analyse(adding, ai, replaces) {
       ...(createState.keep?.length ? { keep: createState.keep } : {}),
       ...(createState.omit?.length ? { omit: createState.omit } : {}),
     });
-    createState.waiting = createState.title.trim() || createState.id;
-    if (page === "create") show("create");
+    createState.waiting = label;
+    syncWaiting(t("Reading the material of ", "Leyendo el material de ") + createState.waiting + t(". A long course takes a few minutes. You can leave this page: it goes on, and you will be told how it ends.", ". Un curso largo tarda unos minutos. Puedes salir de esta página: sigue solo y te aviso de cómo acaba."));
     await finished(job.key);
     createState.made = createState.token;
     createState.touched = false;
@@ -2398,7 +2623,7 @@ function create() {
     else if (reqMode === "ready") createState.mode = "ready";
     else createState.mode = "path";
   }
-  if (!createState.loaded && !createState.loading) { loadInbox(); return; }
+  if (!createState.loaded && !createState.loading) loadInbox({ startPaint: false, endPaint: true });
   // No form until the folders are known. Drawing it twice would lose what is typed in between.
   if (!createState.loaded) return void view.append(info(t("Loading…", "Cargando…")));
 
@@ -2407,17 +2632,13 @@ function create() {
   view.append(root);
 
   if (createState.waiting) {
-    const wait = el("div", "note row", el("span", "job-dot"), el("span", "grow", t("Reading the material of ", "Leyendo el material de ") + createState.waiting + t(". A long course takes a few minutes. You can leave this page: it goes on, and you will be told how it ends.", ". Un curso largo tarda unos minutos. Puedes salir de esta página: sigue solo y te aviso de cómo acaba.")));
-    wait.id = "create-waiting";
-    wait.setAttribute("role", "status");
-    root.append(wait);
+    syncWaiting(t("Reading the material of ", "Leyendo el material de ") + createState.waiting + t(". A long course takes a few minutes. You can leave this page: it goes on, and you will be told how it ends.", ". Un curso largo tarda unos minutos. Puedes salir de esta página: sigue solo y te aviso de cómo acaba."));
+    root.append(waitingEl);
   }
   if (createState.error) {
     const alertBox = el("div", "note", createState.error);
     alertBox.setAttribute("role", "alert");
-    root.append(alertBox);
-    // In front of whatever the page puts before it: it says why nothing moved.
-    queueMicrotask(() => root.prepend(alertBox));
+    root.prepend(alertBox);
   }
   if (createState.publishedId) {
     const pubMeta = catalog.courses.find(c => c.id === createState.publishedId);
@@ -2586,7 +2807,7 @@ function create() {
         } else if (key === "path") {
           createState.selectedPath = null;
         }
-        show("create");
+        show("create", undefined, { stay: true });
       }, false, { id: "create-mode-" + key });
       b.className = "create-mode" + (createState.mode === key ? " on" : "");
       b.setAttribute("role", "tab");
@@ -2616,16 +2837,12 @@ function create() {
   const submitStep1 = async e => {
     e.preventDefault();
     const stop = text => { createState.error = text; show("create"); };
-    if (!adding && !(createState.seek || []).length) return stop(t("Say whether I should look for more material.", "Di si busco más material."));
+    if (!adding && !createState.selectedPath && !(createState.seek || []).length) return stop(t("Say whether I should look for more material.", "Di si busco más material."));
     if (!adding && seekKinds().length && (createState.topic || "").trim() && !createState.found) {
-      createState.busy = true;
-      createState.error = "";
-      show("create");
-      try { await runSeek(); }
-      catch (err) { createState.error = err.message || String(err); }
-      finally { createState.busy = false; }
-      return show("create");
+      return working(() => runSeek(), e?.submitter, t("Searching…", "Buscando…"));
     }
+    if (!adding && seekKinds().length && createState.found?.understood && !createState.found.about?.length && (createState.topic || "").trim()) return stop(createState.found.understood.verdict === "nothing" || createState.found.understood.verdict === "link"
+      ? t("Say first what the course is about.", "Di antes de qué es el curso.") : t("Choose first which of those subjects the course is about.", "Elige antes de cuál de esos temas es el curso."));
     if (!hasMaterial()) return stop(createState.selectedPath
       ? t("Bring free material above or add your own files, notes or links first.", "Trae antes material libre arriba o añade tus propios archivos, apuntes o enlaces.")
       : t("Add some material first: files, notes, links or a folder. Or approve a search result.", "Añade antes algo de material: archivos, apuntes, enlaces o una carpeta. O aprueba un resultado de la búsqueda."));
@@ -2695,9 +2912,9 @@ function create() {
           row(
             ex.installed
               ? btn(t("Open course", "Abrir curso"), () => switchCourse(ex.id), true, { id: "path-ready-open" })
-              : btn(createState.publishingExample === ex.folder ? t("Publishing…", "Publicando…") : t("Publish now", "Publicar ya"), () => publishExample(ex), true, { id: "path-ready-publish", disabled: !!createState.publishingExample || busy }),
+              : btn(createState.publishingExample === ex.folder ? t("Publishing…", "Publicando…") : t("Publish now", "Publicar ya"), e => publishExample(ex, e?.currentTarget), true, { id: "path-ready-publish", disabled: !!createState.publishingExample || busy }),
           ))) : null;
-      if (readyBanner) readyBanner.className = "card path-ready-banner";
+      if (readyBanner) { readyBanner.className = "card path-ready-banner"; readyBanner.append(readyStatusEl); }
       const ownForm = el("form", "stack",
         head(t("Your own material (optional if you bring free material)", "Tu propio material (opcional si traes material libre)")),
         inUse(),
@@ -2871,11 +3088,16 @@ function create() {
     const shown = filterLang === "all" ? allReady : allReady.filter(ex => ex.lang === filterLang);
     const langBtns = el("div", "row", [["es", "Español"], ["en", "English"], ["all", t("All", "Todos")]].map(([code, label]) => {
       const b = btn(label, () => { createState.readyLang = code; show("create"); }, false);
+      b.dataset.keep = "ready-lang:" + code;
       b.className = "fchip" + (filterLang === code ? " on" : "");
       b.setAttribute("aria-pressed", filterLang === code ? "true" : "false");
       return b;
     }));
-    root.append(el("div", "ready-toolbar", langBtns, el("small", "muted small", `${shown.length} ${t("available", shown.length === 1 ? "disponible" : "disponibles")}`)));
+    if (!createState.publishingExample && !createState.error) {
+      readyStatusEl.className = "machine-note";
+      readyStatusEl.textContent = "";
+    }
+    root.append(el("div", "ready-toolbar", langBtns, el("small", "muted small", `${shown.length} ${t("available", shown.length === 1 ? "disponible" : "disponibles")}`)), readyStatusEl);
     if (!shown.length) {
       root.append(box(head(t("No ready-made courses in this language", "No hay cursos listos en este idioma")),
         row(btn(t("Show all languages", "Ver todos los idiomas"), () => { createState.readyLang = "all"; show("create"); }))));
@@ -2895,6 +3117,7 @@ function create() {
       const chaptersFold = ex.chapter_titles?.length ? el("details", "ready-chapters",
         el("summary", "", t("See chapters", "Ver capítulos") + " · " + ex.chapter_titles.length),
         el("ol", "", ex.chapter_titles.map(ct => el("li", "", ct)))) : null;
+      if (chaptersFold) chaptersFold.dataset.keep = "ready-ch:" + ex.folder;
       const busyThis = createState.publishingExample === ex.folder;
       return el("article", "card ready-card",
         coverBox,
@@ -2910,7 +3133,7 @@ function create() {
             ex.installed
               ? [btn(t("Open course", "Abrir curso"), () => switchCourse(ex.id), true),
                 ex.lab !== "theory" ? btn(t("Configure machine", "Configurar máquina"), () => location.assign("index.html?course=" + encodeURIComponent(ex.id) + "&view=target"), false) : null]
-              : btn(busyThis ? t("Publishing…", "Publicando…") : t("Publish course", "Publicar curso"), () => publishExample(ex), true, { disabled: !!createState.publishingExample || busy }))));
+              : btn(busyThis ? t("Publishing…", "Publicando…") : t("Publish course", "Publicar curso"), e => publishExample(ex, e?.currentTarget), true, { disabled: !!createState.publishingExample || busy }))));
     }));
     root.append(cardsGrid);
     return;
@@ -2972,7 +3195,7 @@ function create() {
   const pkgFold = !adding ? (() => {
     const file = input("*.study.json", "", false, { type: "file", id: "package-file" });
     file.accept = ".json";
-    return detail(t("Import portable course", "Importar curso portable"), info(privacy()), file,
+    const pkg = detail(t("Import portable course", "Importar curso portable"), info(privacy()), file,
       btn(t("Review package", "Revisar paquete"), async () => {
         if (createState.busy || !file.files.length) return;
         createState.busy = true;
@@ -2985,6 +3208,8 @@ function create() {
         } catch { createState.error = t("Check package (16 MB) and choose an unused course ID.", "Revisa el paquete (16 MB) y elige un ID de curso libre."); }
         finally { createState.busy = false; show("create"); }
       }));
+    pkg.dataset.keep = "create-pkg";
+    return pkg;
   })() : null;
   const sideCol = el("div", "stack create-side", ...[adding ? topicCard(true) : null, savedDrafts(adding), params.has("find") ? finder.view(adding ? courseMeta.title : createState.title, true) : null, pkgFold].filter(Boolean));
   if (!adding) root.append(topicCard(), createOr(), modesBar());
@@ -3010,18 +3235,18 @@ const finder = StudyFinder({ el, btn, row, info, input, t, lang: () => lang, api
   const name = folder.replace(/^\w+ - | \(\d+\)$/g, "");
   if (name && !createState.title) createState.title = name[0].toUpperCase() + name.slice(1);
   if (!createState.idTouched) createState.id = freeId(name);
-  await loadInbox();
+  await loadInbox({ startPaint: false, endPaint: true });
 } });
 const survey = StudySurvey({ el, btn, row, info, box, head, icon, t, lang: () => lang, catalog: () => catalog });
-const modules = StudyModules({ el, icon, btn, box, row, tutor, p, info, detail, select, input, t, excerpt, copyBox, kicker, ring, view, show, refresh, save, jot, lessonKey, revise,
+const modules = StudyModules({ el, icon, btn, box, row, tutor, p, info, detail, select, input, t, excerpt, copyBox, kicker, ring, get view() { return view; }, show, refresh, save, jot, lessonKey, revise,
   course: () => course, meta: () => courseMeta, cover, cards: () => cards, grade, many, state: () => state, page: () => page, id: () => id, lang: () => lang, coursePieces, openChapterTransition,
   ask: deck => deck?.length && StudyFlow.round({ items: deck, grade, label: t("This chapter", "Este capítulo") }) });
 const updates = StudyUpdates({ el, btn, box, row, p, info, t, copyBox, show, page: () => page });
-const backup = StudyBackup({ el, btn, box, row, p, info, detail, input, t, copyBox, view, show, page: () => page, reload: fetchCatalog });
+const backup = StudyBackup({ el, btn, box, row, p, info, detail, input, t, copyBox, view: viewEl, show, page: () => page, reload: fetchCatalog });
 async function boot() {
   bindHistory();
   document.addEventListener("keydown", e => { if (keyFn) keyFn(e); });
-  StudyAcademy.sidebar(() => { theme = document.documentElement.dataset.theme; chrome(); });
+  StudyAcademy.sidebar(() => { syncTheme(); });
   try {
     const listing = fetchCatalog();
     listing.catch(() => {});  // whoever is not signed in goes to the login first
@@ -3084,7 +3309,9 @@ async function boot() {
       show(["credits", "backup", "updates", "ai"].includes(reqView) ? reqView : "create");
       return;
     }
-    const [loadedCourse, loadedScenarios] = await Promise.all([fetchCourseOverview(id), fetchScenarios(id), modules.loadEnv()]);
+    const [loadedCourse, loadedScenarios] = await Promise.all([fetchCourseOverview(id), fetchScenarios(id),
+      // The page does not wait for the practice machine to answer. The pages that need it ask for it.
+      Promise.race([modules.loadEnv(), new Promise(done => setTimeout(done, 400))])]);
     try {
       const result = await fetch("/courses/" + encodeURIComponent(id) + "/data/cheats.json");
       if (result.ok) sheets = (await result.json()).sheets.filter(s => s.title && Array.isArray(s.rows));
@@ -3144,7 +3371,7 @@ async function boot() {
 }
 // The language is known once it has started.
 boot().finally(() => {
-  StudyAcademy.opened(view);
+  StudyAcademy.opened(viewEl);
   StudyAcademy.watch(() => page === "create");
 });
 })();

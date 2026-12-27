@@ -413,10 +413,23 @@ def install(folder,ident,what,progress=lambda name:None):
     return machines.test(folder,ident)
 
 
+def _traces(words):
+    """A piece of plain text that each way to write it always has: without any of them there is nothing to count."""
+    plain = re.sub(r"\([^)]*\)\?|\w\?|\\b","\0",words).replace("\\","")  # what may be missing says nothing
+    return [max(re.split(r"\0|[.?]",x),key=len) for x in plain.split("|")]
+
+
+_HINTS = {k:_traces(x["words"]) for k,x in SOFTWARE.items()}
+
+
 def suggest(course):
     """Software a course talks about, the most mentioned first. Only counts words."""
-    text = json.dumps({k:v for k,v in course.items() if k not in ("photos","cover")},ensure_ascii=False,default=lambda x:"").lower()
-    found = {k:len(re.findall(rf"(?<![\w-])(?:{x['words']})(?![\w-])",text)) for k,x in SOFTWARE.items()}
+    # The chapters, the cards and the exercises come from the pieces of the sources: a long course is read once, not four times.
+    many = len(course.get("chunks") or ())>200
+    kept = {k:v for k,v in course.items() if (k in ("title","chunks","labs") if many else k not in ("photos","cover"))}
+    text = json.dumps([[c.get("title",""),c.get("text","")] for c in kept.pop("chunks")] if many else [],ensure_ascii=False)
+    text = (text+json.dumps(kept,ensure_ascii=False,default=lambda x:"")).lower()
+    found = {k:len(re.findall(rf"(?<![\w-])(?:{x['words']})(?![\w-])",text)) if any(h in text for h in _HINTS[k]) else 0 for k,x in SOFTWARE.items()}
     top = sorted((k for k,n in found.items() if n>=5),key=lambda k:-found[k])
     top = [k for n,k in enumerate(top) if SOFTWARE[k].get("rival") not in top[:n]]
     return [k for k in top if found[k]*8>=found[top[0]]][:4]

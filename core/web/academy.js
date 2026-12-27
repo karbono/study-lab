@@ -201,17 +201,19 @@ window.StudyAcademy = (() => {
   // size: full (a course or the academy), mid (a chapter) or slim (everything else).
   // A separator never starts a line.
   const whole = text => String(text).replace(/ ([·/–—-]) /g, "\u00a0$1 ");
-  let stageLivingHandle = null;
+  let stageLivingHandle = null, stageLivingSig = "";
   function stage({ size = "slim", picture, living: livingOpts, livingOverlay = false, title, sub = "", more = [], back, vtClass = "" }) {
     step = null;  // Only the front page of the academy turns.
     const node = document.getElementById("stage");
     const head = document.getElementById("page-title");
     const line = document.getElementById("page-sub");
     const extra = document.getElementById("stage-more");
+    const isStill = document.body.classList.contains("still");
 
     if (livingOpts && window.living) {
       for (const img of node.querySelectorAll(":scope > img")) img.remove();
-      node.className = "stage stage-living" + (livingOverlay ? " is-overlay" : "") + (vtClass ? " " + vtClass : "");
+      const cls = "stage stage-living" + (livingOverlay ? " is-overlay" : "") + (vtClass ? " " + vtClass : "");
+      if (node.className !== cls) node.className = cls;
       let livingHost = node.querySelector(":scope > .stage-living-host");
       if (!livingHost) {
         livingHost = el("div", "stage-living-host living-vt-course");
@@ -220,22 +222,29 @@ window.StudyAcademy = (() => {
         livingHost.classList.add("living-vt-course");
         if (livingOverlay && node.firstChild !== livingHost) node.prepend(livingHost);
       }
+      const nextSig = JSON.stringify([livingOpts.photo, livingOpts.color, livingOpts.title, livingOpts.current, livingOpts.lang, (livingOpts.pieces || []).map(x => [x.id, x.done, x.fading, x.state, x.due, x.title])]);
       if (stageLivingHandle && livingHost.firstChild) {
-        stageLivingHandle.update({ ...livingOpts, size: "band" });
+        if (nextSig !== stageLivingSig) {
+          stageLivingSig = nextSig;
+          stageLivingHandle.update({ ...livingOpts, size: "band" });
+        }
       } else {
         stageLivingHandle?.destroy?.();
+        stageLivingSig = nextSig;
         stageLivingHandle = window.living(livingHost, { ...livingOpts, size: "band" });
       }
     } else {
       stageLivingHandle?.destroy?.();
       stageLivingHandle = null;
+      stageLivingSig = "";
       node.querySelector(":scope > .stage-living-host")?.remove();
       const old = [...node.querySelectorAll(":scope > img")].at(-1);
-      node.className = "f stage " + size + (vtClass ? " " + vtClass : "");
+      const cls = "f stage " + size + (vtClass ? " " + vtClass : "");
+      if (node.className !== cls) node.className = cls;
       const photo = StudyPhotos.img(picture, { big: size !== "slim", lang: size === "full" ? ctx.lang() : "" });
       // The same photo stays in place, so moving between pages does not blink.
       if (!old || new URL(old.src).pathname !== new URL(photo.src).pathname || old.style.objectPosition !== photo.style.objectPosition) {
-        if (old && !StudyFlow.calm()) {
+        if (old && !StudyFlow.calm() && !isStill) {
           // The new photo fades in over the old one, once it is there.
           old.after(photo);
           photo.style.opacity = 0;
@@ -248,18 +257,29 @@ window.StudyAcademy = (() => {
         } else { old?.remove(); node.prepend(photo); }
       }
     }
-    head.textContent = whole(title);
-    head.className = title.length > 44 ? "long vast" : title.length > 16 ? "long" : "";
-    line.replaceChildren(...[sub].flat().filter(Boolean));
+    const nextTitle = whole(title);
+    if (head.textContent !== nextTitle) head.textContent = nextTitle;
+    const headCls = title.length > 44 ? "long vast" : title.length > 16 ? "long" : "";
+    if (head.className !== headCls) head.className = headCls;
+    const subNodes = [sub].flat().filter(Boolean);
+    const sameSub = subNodes.length === 1 && typeof subNodes[0] === "string" && line.childNodes.length === 1 && line.firstChild.nodeType === 3 && line.textContent === subNodes[0];
+    if (!sameSub) line.replaceChildren(...subNodes);
     line.hidden = !line.childNodes.length;
-    extra.replaceChildren(...more.filter(Boolean));
+    const moreNodes = more.filter(Boolean);
+    if (moreNodes.length || extra.childNodes.length) extra.replaceChildren(...moreNodes);
     way = back;
     paintHome();
   }
   // Top left: one step back inside a course, or the academy.
-  let way = null;
+  let way = null, homeSig = "";
   function paintHome() {
     const node = document.getElementById("top-home");
+    const sig = way ? "back:" + way.label : document.body.dataset.page === "academy" ? "brand:" + ctx.brand() : "home:" + t("Academy", "Academia");
+    if (sig === homeSig && node.firstChild) {
+      if (way && node.firstChild.tagName === "BUTTON") node.firstChild.onclick = way.go;
+      return;
+    }
+    homeSig = sig;
     if (way) return node.replaceChildren(button("top-back", way.go, icon("back"), way.label));
     if (document.body.dataset.page === "academy") return node.replaceChildren(el("span", "top-brand", ctx.brand()));
     const a = plain("", "/portable/index.html", icon("back"), t("Academy", "Academia"));
@@ -426,7 +446,7 @@ window.StudyAcademy = (() => {
   }
   function heroSentence(c) {
     if (!c.total) return t("Ready to add chapters.", "Listo para añadir capítulos.");
-    const litWord = c.done === 1 ? t("chapter lit", "capítulo encendido") : t("chapters lit", "capítulos encendidos");
+    const litWord = c.total === 1 ? t("chapter lit", "capítulo encendido") : t("chapters lit", "capítulos encendidos");
     const fadingCount = Array.isArray(c.pieces) ? c.pieces.filter(p => p.state === "fading" || (p.done >= 0.99 && p.fading > 0.02)).length : 0;
     const dueCount = c.due || 0;
     if (finished(c)) {
@@ -455,7 +475,12 @@ window.StudyAcademy = (() => {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw Error(j.error || "HTTP " + r.status);
         location.assign("/portable/index.html?course=" + encodeURIComponent(row.id) + "&view=settings");
-      } catch (e) { alert(e.message || t("It could not be brought back.", "No se ha podido recuperar.")); }
+      } catch (e) {
+        const msg = e instanceof TypeError || /Failed to fetch|Load failed|NetworkError/i.test(String(e?.message || ""))
+          ? t("No connection to the server. Try again when it is back.", "Sin conexión con el servidor. Vuelve a probar cuando responda.")
+          : (e.message || t("It could not be brought back.", "No se ha podido recuperar."));
+        alert(msg);
+      }
     }, t("Bring back ", "Recuperar ") + row.title);
   }
   function view(list = rows) {
@@ -560,7 +585,7 @@ window.StudyAcademy = (() => {
       front.querySelector(".ac-pin")?.remove();
       if (label) front.append(label);
       const clear = () => old?.remove();
-      if (!old || StudyFlow.calm()) return clear();
+      if (!old || StudyFlow.calm() || document.body.classList.contains("still")) return clear();
       picture.style.opacity = 0;
       const show = () => { picture.style.opacity = ""; picture.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" }).finished.then(clear, clear); };
       picture.decode().then(show, show);
@@ -925,7 +950,7 @@ window.StudyAcademy = (() => {
       group.setAttribute("aria-labelledby", kicker.id);
       const buttons = options.map(opt => {
         const on = opt.value === current;
-        const b = button("choice-opt" + (on ? " on" : ""), () => { if (opt.value !== current) onPick(opt.value); }, ...(opt.icon ? [icon(opt.icon)] : []), ...opt.nodes);
+        const b = button("choice-opt" + (on ? " on" : ""), () => { if (b.getAttribute("aria-checked") !== "true") onPick(opt.value); }, ...(opt.icon ? [icon(opt.icon)] : []), ...opt.nodes);
         b.id = groupId + "-" + opt.value;
         b.setAttribute("role", "radio");
         b.setAttribute("aria-checked", String(on));
@@ -1032,10 +1057,14 @@ window.StudyAcademy = (() => {
         b.setAttribute("aria-pressed", String(on));
         return b;
       };
-      area.replaceChildren(...[shot, el("p", "muted small", t("Tap the part of the photo you want to keep in view.", "Toca la parte de la foto que quieras que se vea.")),
+      const photosFold = el("details", "card", el("summary", "", t("Photos of the app", "Fotos de la app")), el("div", "covers", Object.entries(StudyPhotos.list).map(([k, x]) => option({ id: k }, now.id === k, x[ctx.lang() === "es" ? 2 : 1], { photo: k }))));
+      photosFold.dataset.keep = "cover-photos";
+      const nodes = [shot, el("p", "muted small", t("Tap the part of the photo you want to keep in view.", "Toca la parte de la foto que quieras que se vea.")),
         el("div", "row", button("btn", () => file.click(), t("Upload a picture", "Subir una imagen")), button("", () => send({}), t("Automatic", "Automática"))), file,
         j.pictures.length ? el("div", "stack", el("h3", "", t("From your material", "De tu material")), el("div", "covers", j.pictures.map((x, i) => option({ file: x }, chosen.file === x, t("Picture ", "Imagen ") + (i + 1), { file: x })))) : null,
-        el("details", "card", el("summary", "", t("Photos of the app", "Fotos de la app")), el("div", "covers", Object.entries(StudyPhotos.list).map(([k, x]) => option({ id: k }, now.id === k, x[ctx.lang() === "es" ? 2 : 1], { photo: k }))))].filter(Boolean));
+        photosFold].filter(Boolean);
+      if (area.childNodes.length && window.StudyFlow?.still) window.StudyFlow.still(area, () => nodes);
+      else area.replaceChildren(...nodes);
     }
     paint({ pictures: meta.cover?.file ? [meta.cover.file] : [] });
     fetch("/api/cover?course=" + encodeURIComponent(id), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => { if (j && area.isConnected) { meta.cover = j.cover; paint(j); } }).catch(() => {});
@@ -1112,6 +1141,7 @@ window.StudyAcademy = (() => {
     watching = true;
     const strip = el("div", "job-strip");
     strip.setAttribute("role", "status");
+    const dot = el("span", "job-dot"), workingText = el("span", "grow", "");
     const put = (...children) => { strip.replaceChildren(...children); if (!strip.isConnected) document.body.append(strip); };
     try {
       for (let misses = 0; misses < 20;) {
@@ -1120,7 +1150,10 @@ window.StudyAcademy = (() => {
         // The page that prepares courses shows this itself.
         if (!job || here()) return strip.remove();
         if (job.state === "working") {
-          put(el("span", "job-dot"), el("span", "grow", t("Preparing ", "Preparando ") + job.title + t(". You can keep studying.", ". Puedes seguir estudiando.")));
+          const msg = t("Preparing ", "Preparando ") + job.title + t(". You can keep studying.", ". Puedes seguir estudiando.");
+          if (workingText.textContent !== msg) workingText.textContent = msg;
+          if (!dot.isConnected || strip.children.length !== 2) put(dot, workingText);
+          else if (!strip.isConnected) document.body.append(strip);
           await new Promise(r => setTimeout(r, 3000));
           continue;
         }
@@ -1147,6 +1180,16 @@ window.StudyAcademy = (() => {
     return root.dataset.theme = choice === "auto" ? matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark" : choice;
   }
   function setTheme(choice) { keep("study-theme", choice); return paintTheme(choice); }
+  function syncTheme(choice = theme()) {
+    const group = at("btn-theme");
+    if (!group) return;
+    for (const b of group.querySelectorAll(".choice-opt")) {
+      const on = b.id === "btn-theme-" + choice;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+  }
   const wide = () => matchMedia("(min-width: 1100px)").matches, folded = () => document.documentElement.dataset.nav === "icons", at = id => document.getElementById(id);
   function openMenu(open) {
     document.body.classList.toggle("nav-open", open && !wide());
@@ -1221,7 +1264,7 @@ window.StudyAcademy = (() => {
     scrolled();
   }
     return {
-      theme, setTheme, paintTheme, sidebar, sideNames, openMenu, ask, watch, opened, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence,
+      theme, setTheme, paintTheme, syncTheme, sidebar, sideNames, openMenu, ask, watch, opened, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence,
       ring, foot, iso, spread, icon, style, el, button, t, photo
     };
 })();
