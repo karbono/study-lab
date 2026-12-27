@@ -1,4 +1,4 @@
-"""Tells a Telegram chat about a version, with the notes of its release.json.
+"""Tells a Telegram chat about a version, with the notes of its release.json. The chat can be a channel, as @name.
 
   python3 tools/announce.py release.json --repo OWNER/NAME [--previous vX.Y.Z] [--dry-run]
 
@@ -31,7 +31,7 @@ def message(release):
             key = ""
         groups[key].append("• "+html.escape(note,quote=False))
     out = [f"🚀 <b>Study Lab {html.escape(release['version'])}</b> ya está disponible"]
-    end = ["","Para instalarla: <b>Más → Actualizaciones</b>.","¿Algo falla? Cuéntalo aquí: qué hacías, qué esperabas y qué pasó."]
+    end = ["","Para instalarla: <b>Más → Actualizaciones</b>.","¿Algo falla? Cuéntalo en el grupo «Mesa de bugs»: qué hacías, qué esperabas y qué pasó."]
     # Whole notes only: a cut tag would make Telegram refuse the message.
     room = LIMIT-len("\n".join(out+end))-40
     left = 0
