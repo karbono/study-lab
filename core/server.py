@@ -7,6 +7,8 @@ import json
 import logging
 import os
 import fcntl
+import gzip
+from io import BytesIO
 import re
 import secrets
 import subprocess
@@ -432,6 +434,32 @@ IMPORT = {"/api/import/"+x for x in ("draft","publish","review","proposal","brie
 # Both interfaces use one stylesheet and one icon set. The alias keeps them inside the offline scope.
 SHARED = {"/portable/shell.css":["style.css"],"/portable/living.css":["living.css"],"/portable/session.css":["session.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
           "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/flow.js":["flow.js"],"/portable/living.js":["living.js"],"/portable/session.js":["session.js"]}
+# The app travels compressed, and the address of each file says which one it is. The browser keeps it until it changes.
+SHELL = {".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".html":"text/html; charset=utf-8",".json":"application/json"}
+_shell,_shell_lock,SHELL_MAX = {},threading.Lock(),32_000_000
+
+
+def shell_file(path):
+    """(mark of its content, bytes, compressed) of a file of the page or of the data of a course."""
+    info = os.stat(path)
+    stamp = info.st_mtime_ns,info.st_ctime_ns,info.st_ino,info.st_size
+    with _shell_lock:
+        kept = _shell.pop(path,None)
+        if kept and kept[0]==stamp:
+            _shell[path] = kept  # the last one used goes last
+            return kept[1]
+    raw = Path(path).read_bytes()  # outside the lock: a large course does not hold up the rest
+    kept = (stamp,(hashlib.sha256(raw).hexdigest()[:16],raw,gzip.compress(raw,6,mtime=0)))
+    with _shell_lock:
+        _shell[path] = kept
+        room = SHELL_MAX-sum(len(raw)+len(small) for _,(_,raw,small) in _shell.values())
+        while room<0:  # the oldest leave when there is no room
+            _,(_,raw,small) = _shell.pop(next(iter(_shell)))
+            room += len(raw)+len(small)
+    return kept[1]
+
+
+_REF = re.compile(r'(<(?:script|link)\b[^>]*?\b(?:src|href)=")([\w/-]+\.(?:js|css))(")')
 # Free photos and fonts of the app. The login page needs them too.
 ASSET = re.compile(r"/portable/(photos/[a-z]+(-s)?\.webp|fonts/[a-z]+\.woff2)")
 COVER = re.compile(r"/portable/covers/([a-z0-9][a-z0-9_-]{0,62})/([a-z0-9-]+\.[a-z]+)")
@@ -709,6 +737,8 @@ def front_machine(ident):
 
 class Handler(SimpleHTTPRequestHandler):
     requested_course = None
+    asked_mark = None
+    kept = False  # whether the browser may keep this answer
     timeout = 20
 
     def __init__(self,*args,**kwargs):
@@ -730,6 +760,7 @@ class Handler(SimpleHTTPRequestHandler):
         if len(ids)!=1 or (ids[0] is not None and ids[0] not in catalog.metadata and not retired) or (ids[0] is None and path=="/api/progress"):
             self.send_error(404)
             return False
+        self.asked_mark,self.kept = urllib.parse.parse_qs(query).get("v",[None])[0],False
         self.requested_course = ids[0] if "course" in urllib.parse.parse_qs(query,keep_blank_values=True) else None
         self.course = ids[0] or ""
         self.today = urllib.parse.parse_qs(query).get("today",[None])[0]
@@ -781,6 +812,27 @@ class Handler(SimpleHTTPRequestHandler):
             return ""
         return str(full) if full.is_file() else ""
 
+    def send_shell(self,path,kind):
+        """A page, a script, a style or the data of a course. A page names each file with its mark, so an old one is never used."""
+        mark,raw,small = shell_file(path)
+        if kind==".html":
+            def named(m):
+                file = self.translate_path(urllib.parse.urljoin(self.path,m[2]))
+                return m[1]+m[2]+("?v="+shell_file(file)[0] if file else "")+m[3]
+            raw = _REF.sub(named,raw.decode()).encode()
+            small = gzip.compress(raw,6,mtime=0)
+        self.kept = kind in (".js",".css") and self.asked_mark==mark
+        zipped = re.search(r"\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))",self.headers.get("Accept-Encoding") or "")
+        body = small if zipped else raw
+        self.send_response(200)
+        self.send_header("Content-Type",SHELL[kind])
+        self.send_header("Vary","Accept-Encoding")
+        if zipped:
+            self.send_header("Content-Encoding","gzip")
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        return BytesIO(body)
+
     def send_head(self):
         if self.path.startswith("/c/"):
             ident = self.path[3:]
@@ -815,7 +867,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404)
             return None
         if self.path=="/language-default.js":
-            from io import BytesIO
             own = '/^es\\b/i.test(navigator.language) ? "es" : "en"' if catalog.AUTO else json.dumps(catalog.LANGUAGE)
             data = ("window.STUDY_DEFAULT_LANGUAGE = "+own+";\n").encode()
             self.send_response(200)
@@ -823,6 +874,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length",str(len(data)))
             self.end_headers()
             return BytesIO(data)
+        if not rng and (kind := os.path.splitext(path)[1]) in SHELL and (kind==".json" and os.path.getsize(path)<8_000_000 or Path(path).is_relative_to(WEB)):
+            try:
+                return self.send_shell(path,kind)
+            except OSError:  # it went away between looking for it and reading it
+                self.send_error(404)
+                return None
         if not rng or not os.path.isfile(path):
             return super().send_head()
         m = re.match(r"bytes=(\d*)-(\d*)$", rng.strip())
@@ -871,7 +928,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
         self.send_header("X-Frame-Options","DENY")
-        if self.path.startswith(("/data/", "/courses/", "/api/")) or self.path.endswith((".js", ".css", ".html", "/")):
+        if self.kept:
+            self.send_header("Cache-Control","private, max-age=31536000, immutable")
+        elif self.path.startswith(("/data/", "/courses/", "/api/")) or self.path.endswith((".js", ".css", ".html", "/")):
             self.send_header("Cache-Control", "no-store")
         elif ASSET.fullmatch(self.path):
             self.send_header("Cache-Control", "public, max-age=604800")
@@ -1195,6 +1254,11 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
 
+class Server(ThreadingHTTPServer):
+    # A page asks for its twenty files at once. The five places Python gives by default leave some of them outside.
+    request_queue_size = 256
+
+
 def main():
     catalog.init(PROGRESS/".drafts",shelf(),PROGRESS/".free")
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8010
@@ -1214,7 +1278,7 @@ def main():
     missing = [name for name,mod in (("pg8000","pg8000"),("PyMySQL","pymysql"),("pymongo","pymongo"),("python-tds","pytds"),("oracledb","oracledb")) if importlib.util.find_spec(mod) is None]
     if notice := connector_notice(missing):
         print(notice, flush=True)
-    srv = ThreadingHTTPServer((HOST, port), Handler)
+    srv = Server((HOST, port), Handler)
     print(f"Study Lab · http://{HOST}:{port}/ · {len(catalog.courses)} courses · labs enabled: {LAB_ENABLED}",
           flush=True)
     try:

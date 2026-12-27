@@ -2889,6 +2889,8 @@ async function boot() {
   document.addEventListener("keydown", e => { if (keyFn) keyFn(e); });
   StudyAcademy.sidebar(() => { theme = document.documentElement.dataset.theme; chrome(); });
   try {
+    const listing = fetchCatalog();
+    listing.catch(() => {});  // whoever is not signed in goes to the login first
     try {
       const auth = await fetch("/api/auth", { cache: "no-store" });
       if (auth.ok) {
@@ -2896,7 +2898,7 @@ async function boot() {
         if (aj.required && !aj.ok) { location.replace("/login.html"+(params.has("course")?"?course="+encodeURIComponent(params.get("course")):"")); return; }
       }
     } catch {}
-    await fetchCatalog();
+    await listing;
     const available = catalog.courses;
     createState.lab=catalog.defaultLab || "theory";
     const preferred = read("study-language") || (catalog.autoLang ? navigator.language.slice(0, 2).toLowerCase() : catalog.lang);
@@ -3007,5 +3009,8 @@ async function boot() {
   }
 }
 // The language is known once it has started.
-boot().finally(() => StudyAcademy.watch(() => page === "create"));
+boot().finally(() => {
+  StudyAcademy.opened(view);
+  StudyAcademy.watch(() => page === "create");
+});
 })();

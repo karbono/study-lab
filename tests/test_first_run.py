@@ -61,7 +61,7 @@ class OwnKey(unittest.TestCase):
         env = {k:v for k,v in os.environ.items() if not k.startswith(("STUDY_","RHCSA_"))}
         env.update(STUDY_AUTO_KEY="1",STUDY_LANGUAGE="auto",STUDY_COURSES_DIR=str(self.folder/"none"),PYTHONPATH=str(BASE/"core"))
         code = ("import sys,server\n"
-                "server.ThreadingHTTPServer=type('S',(),dict(__init__=lambda s,*a:None,serve_forever=lambda s:None))\n"
+                "server.Server=type('S',(),dict(__init__=lambda s,*a:None,serve_forever=lambda s:None))\n"
                 "sys.argv=['x','0']\nserver.main()")
         env["STUDY_PROGRESS_DIR"] = str(self.folder)
         first,second = (subprocess.run([sys.executable,"-c",code,str(self.folder)],env=env,capture_output=True,text=True,timeout=30) for _ in range(2))

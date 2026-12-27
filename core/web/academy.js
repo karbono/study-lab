@@ -1092,6 +1092,21 @@ window.StudyAcademy = (() => {
   };
   const jobLink = job => "/portable/index.html?" + (job.update ? "course=" + encodeURIComponent(job.id) + "&view=add" : "view=create") + "&ready=1";
   let watching = false;
+  // The page has something to show (style.css, .opening).
+  // The dots are the page before its first content, or one that is leaving for another. «Loading» waits less: its answer is usually on its way.
+  function opened(main) {
+    if (document.documentElement.dataset.missing) return;
+    const start = performance.now();
+    const look = () => {
+      const said = main?.textContent.trim(), limit = said === "…" ? 8000 : said === "Loading…" || said === "Cargando…" ? 600 : 0;
+      if (performance.now() - start < limit) setTimeout(look, 16);
+      else {
+        document.documentElement.classList.remove("opening");
+        try { sessionStorage.removeItem("study-retry"); } catch {}
+      }
+    };
+    look();
+  }
   async function watch(here = () => false) {
     if (watching) return;
     watching = true;
@@ -1206,7 +1221,7 @@ window.StudyAcademy = (() => {
     scrolled();
   }
     return {
-      theme, setTheme, paintTheme, sidebar, sideNames, openMenu, ask, watch, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence,
+      theme, setTheme, paintTheme, sidebar, sideNames, openMenu, ask, watch, opened, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence,
       ring, foot, iso, spread, icon, style, el, button, t, photo
     };
 })();

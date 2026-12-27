@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark" data-nav="wide">
+<html lang="en" class="opening" data-theme="dark" data-nav="wide">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,6 +14,38 @@
     root.dataset.themeChoice = choice;
     root.dataset.nav = localStorage.getItem("study-nav") === "icons" ? "icons" : "wide";
   } catch (e) {}
+  </script>
+  <script>
+  (function () {
+    var root = document.documentElement, tried = 0, told = false;
+    function waiting() { return root.classList.contains("opening"); }
+    function tell() {
+      if (told || !waiting()) return;
+      if (!document.body) return void setTimeout(tell, 50);
+      told = true;
+      var es, box = document.createElement("div"), text = document.createElement("p"), again = document.createElement("button");
+      try { es = localStorage.getItem("study-language"); } catch (e) {}
+      es = (es || navigator.language || "").slice(0, 2) === "es";
+      box.id = "stuck";
+      box.setAttribute("role", "alert");
+      text.textContent = es ? "Study Lab no ha terminado de abrirse. Falta algún fichero por llegar." : "Study Lab did not finish opening. Some of its files did not arrive.";
+      again.type = "button";
+      again.textContent = es ? "Volver a intentarlo" : "Try again";
+      again.onclick = function () { try { sessionStorage.removeItem("study-retry"); } catch (e) {} location.reload(); };
+      box.append(text, again);
+      document.body.append(box);
+    }
+    // A file that does not arrive leaves the page empty: it is asked for again twice, and then the page says so.
+    addEventListener("error", function (e) {
+      var el = e.target, tag = el && el.tagName;
+      if (tried || !waiting() || tag !== "SCRIPT" && !(tag === "LINK" && el.rel === "stylesheet")) return;
+      tried = 1;
+      root.dataset.missing = "1";  // the rest of the scripts do not open a page with a piece less
+      try { tried += Number(sessionStorage.getItem("study-retry")) || 0; sessionStorage.setItem("study-retry", tried); } catch (e) { tried = 3; }
+      if (tried > 2) tell(); else setTimeout(function () { location.reload(); }, 300 * tried);
+    }, true);
+    setTimeout(tell, 15000);
+  })();
   </script>
   <title>Study Lab</title>
   <link rel="icon" href="favicon.ico" sizes="any">

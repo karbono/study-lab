@@ -37,6 +37,14 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 html { -webkit-text-size-adjust: 100%; }
+/* Until the page has something to show, the browser keeps the one before. If it takes long, a mark says it is coming. */
+.opening .shell, .opening .shell .side { visibility: hidden; }
+.opening body::after { content: ">_"; position: fixed; inset: 0; display: grid; place-content: center; font: 700 2.4rem var(--mono); letter-spacing: -.05em; color: var(--muted); opacity: 0; animation: opening .9s ease-in-out .7s infinite alternate; }
+.opening:has(#stuck) body::after { content: none; }
+#stuck { display: none; }
+.opening #stuck { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; text-align: center; }
+#stuck p { max-width: 34ch; margin: 0; font-size: 1.15rem; }
+@keyframes opening { from { opacity: .25; } to { opacity: .9; } }
 body { background: var(--bg); color: var(--text); font: 450 16.5px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: var(--text); text-decoration-color: var(--accent); text-underline-offset: 3px; }
 a:hover { color: var(--accent); }
