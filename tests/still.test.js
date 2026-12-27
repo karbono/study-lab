@@ -11,6 +11,8 @@ const portableStyleSrc = fs.readFileSync(path.join(root, "core/web/portable/styl
 const appSrc = fs.readFileSync(path.join(root, "core/web/portable/app.js"), "utf8");
 const indexHtml = fs.readFileSync(path.join(root, "core/web/portable/index.html"), "utf8");
 const loginHtml = fs.readFileSync(path.join(root, "core/web/login.html"), "utf8");
+// The edition that is shared has its own door.
+const otherLogin = ["distribution/login.html"].map(x => path.join(root, x)).filter(x => fs.existsSync(x)).map(x => [x, fs.readFileSync(x, "utf8")]);
 
 test("StudyFlow exports still and guards entrance animations", () => {
   assert.match(flowSrc, /function still\(host, paint\)/);
@@ -35,7 +37,7 @@ test("body.still suppresses entrance animations without touching infinite or scr
 });
 
 test("HTML sets dark and light background before external stylesheets", () => {
-  for (const [name, html] of [["portable/index.html", indexHtml], ["login.html", loginHtml]]) {
+  for (const [name, html] of [["portable/index.html", indexHtml], ["login.html", loginHtml], ...otherLogin]) {
     const styleAt = html.indexOf("html{background:#080c0f;color-scheme:dark}html[data-theme=\"light\"]{background:#eef0f3;color-scheme:light}");
     const linkAt = html.indexOf('<link rel="stylesheet"');
     assert.ok(styleAt > 0, `${name} sets early html background`);
