@@ -47,7 +47,7 @@ jobs = threading.Lock()
 job = None      # the one long import that goes on without the page
 drafts = {}
 MAX_DRAFTS = 4
-FIND = ("find","collect","found","remove","seek","bring")
+FIND = ("find","collect","found","remove","seek","bring","page","reddit")
 KEEP = 7*86400  # reading and approving every chapter on a phone takes more than one sitting
 EXAMPLES = BASE/"examples"
 SAMPLES = ("linux-en","linux-es","networks-en","networks-es","devops","devops-update","cloud-en","cloud-es","security-en","security-es")
@@ -83,7 +83,7 @@ def register(folder):
         library.merge(pack,batch)
     if not meta["native"]:
         _units(pack,folder)
-    counts = [engine.Counter(engine._terms(c["title"]+" "+c["text"])) for c in pack["chunks"]]
+    counts = [engine.Counter(engine.search_terms(c["title"]+" "+c["text"])) for c in pack["chunks"]]
     pack["_counts"] = counts
     pack["_latent"] = semantic.index(counts)
     courses[ident] = enrich(pack)
@@ -768,16 +768,39 @@ def _credits(folder):
         return []
 
 
+def _reddit():
+    """The key of Reddit lives next to the progress and out of the private copy, whose names never start with a dot."""
+    return free.parent/".reddit"/"key.json" if free else None
+
+
 def find(action,body):
     """Free material. None of this waits for an import, and none of it changes a course."""
     try:
         if action=="seek":
             # Only the written topic. The learner's files are not part of this call.
-            return 200,gather.seek(body.get("topic") or body.get("text") or "",body.get("lang") or "es",body.get("kinds"))
+            return 200,gather.seek(body.get("topic") or body.get("text") or "",body.get("lang") or "es",body.get("kinds"),reddit_key=_reddit())
         if action=="bring":
             if free is None:
                 return 503,{"error":"Could not save"}
             return 200,gather.bring(free,body,(*_inbox(),*samples(),*_ready(),*brought()))
+        if action=="page":
+            if free is None:
+                return 503,{"error":"Could not save"}
+            try:
+                return 200,gather.bring_page(free,body,(*_inbox(),*samples(),*_ready(),*brought()))
+            except gather.pages.PageError as why:
+                return 422,{"error":"page "+str(why)}
+        if action=="reddit":
+            if free is None:
+                return 503,{"error":"Could not save"}
+            try:
+                if body.get("forget"):
+                    gather.reddit.forget(_reddit())
+                else:
+                    gather.reddit.connect(_reddit(),body.get("id"),body.get("secret"))
+            except gather.reddit.RedditError as why:
+                return 422,{"error":"reddit "+str(why)}
+            return 200,{"connected":bool(gather.reddit.load(_reddit()))}
         if action=="found":
             return 200,discover.status()
         if action=="collect":
@@ -1007,7 +1030,7 @@ def respond(courses, body=None, *, embedded=False, lang=None):
     action = body.get("action")
     lang = body.get("lang",course["lang"])
     q = body.get("query","")
-    if lang not in LANG or not isinstance(q,str) or len(q)>2000 or engine.SECRET.search(q):
+    if lang not in LANG or not isinstance(q,str) or len(q)>2000 or (action!="tutor" and engine.SECRET.search(q)):
         raise ValueError("query")
     if action=="overview":
         units = [u for u in course.get("units",[]) if not u["hidden"]]
@@ -1031,8 +1054,8 @@ def respond(courses, body=None, *, embedded=False, lang=None):
         if action=="generate":
             subset = {"chunks":engine.search(course,q,8)} if q else course
             return {"cards":engine.generate(subset,lang)}
-        if action=="tutor" and body.get("mode") in ("hint","quiz","explain","exercise"):
-            return engine.tutor(course,q,lang,body["mode"])
+        if action=="tutor" and body.get("mode") in ("hint","quiz","explain","exercise","review"):
+            return engine.tutor(course,q,lang,body["mode"],body)
         raise ValueError("action")
     finally:
         SLOTS.release()

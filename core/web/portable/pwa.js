@@ -28,7 +28,7 @@ window.StudyPWA = (() => {
     if (snapshot.meta?.id !== id || !Array.isArray(snapshot.chunks) || !snapshot.overview) throw Error();
     snapshot.brand = catalog.brand;
     snapshot.lang = catalog.lang;
-    const resources = ["index.html","shell.css","style.css","living.css","session.css","app.js","places.js","machines.js","backup.js","updates.js","modules.js","icons.js","photos.js","academy.js","flow.js","living.js","session.js","survey.js","finder.js","appearance.js","pwa.js","icon.svg","favicon.ico"];
+    const resources = ["index.html","shell.css","style.css","living.css","session.css","app.js","places.js","machines.js","backup.js","updates.js","ai.js","modules.js","icons.js","photos.js","academy.js","flow.js","living.js","session.js","survey.js","finder.js","appearance.js","pwa.js","icon.svg","favicon.ico"];
     // Small photos for every page and the large one of this cover. Without them the page still works, on plain colour.
     const cover = StudyPhotos.cover(snapshot.meta);
     const pictures = [...Object.keys(StudyPhotos.list).map(x => `photos/${x}-s.webp`), StudyPhotos.src(cover, true).slice(base.length), "fonts/archivo.woff2", "fonts/mono.woff2"];
@@ -78,7 +78,7 @@ window.StudyPWA = (() => {
     if (["overview","scenarios","sheets"].includes(action)) return memory[action];
     if (action === "source") return {sources:memory.chunks.filter(c => c.id === opts.source).slice(0,1)};
     if (action === "search" || action === "tutor") {
-      const words = String(opts.query || "").toLowerCase().split(/\s+/).filter(Boolean).slice(0,20);
+      const words = String(opts.query || opts.task || "").toLowerCase().split(/\s+/).filter(Boolean).slice(0,20);
       const sources = memory.chunks.map(c => {
         const text = (c.title+" "+c.text).toLowerCase();
         return {c,score:words.filter(w => text.includes(w)).length};
@@ -138,24 +138,38 @@ window.StudyPWA = (() => {
       root.append(el);
       return el;
     }
+    // Only the browsers made like Chrome open their own window from a button. The rest need their menu, or cannot do it.
+    function howTo() {
+      const agent = navigator.userAgent, phone = /Android|iPhone|iPad/.test(agent) || /Macintosh/.test(agent) && navigator.maxTouchPoints > 1;
+      if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) return t("It is already installed: you are using it.", "Ya está instalada: la estás usando.");
+      if (/Android/.test(agent) && /Firefox|SamsungBrowser/.test(agent)) return t("Open the menu of the browser and choose “Install” or “Add to Home screen”.", "Abre el menú del navegador y elige «Instalar» o «Añadir a la pantalla de inicio».");
+      if (/Firefox/.test(agent)) return t("Firefox cannot install apps on a computer. Open this same address in Chrome, Edge or Brave and press Install there. In Firefox everything else works the same: you can keep it as a bookmark.", "Firefox no puede instalar aplicaciones en un ordenador. Abre esta misma dirección en Chrome, Edge o Brave y pulsa allí Instalar. En Firefox todo lo demás funciona igual: puedes guardarla en marcadores.");
+      if (phone && /iPhone|iPad|Macintosh/.test(agent)) return t("In Safari, press Share and then “Add to Home Screen”.", "En Safari, pulsa Compartir y después «Añadir a pantalla de inicio».");
+      if (/Safari/.test(agent) && !/Chrome|Chromium|Edg/.test(agent)) return t("In Safari, open the File menu and choose “Add to Dock”.", "En Safari, abre el menú Archivo y elige «Añadir al Dock».");
+      return t("If it is not installed yet, look for the Install icon at the end of the address bar, or for “Install” in the menu of the browser. If neither is there, it is already installed or this browser does not allow it.", "Si todavía no está instalada, busca el icono de instalar al final de la barra de direcciones, o «Instalar» en el menú del navegador. Si no aparece ninguno, ya está instalada o este navegador no lo permite.");
+    }
     const slot = bar.querySelector("#foot-install");
     (slot || bar).append(root);
     if (!supported) {
       const blocked = row("download", t("Install", "Instalar"), async () => {});
       blocked.disabled = true;
-      status.textContent = t("Requires HTTPS or localhost.", "Requiere HTTPS o localhost.");
+      status.textContent = window.isSecureContext
+        ? t("This browser cannot install apps. Open Study Lab in Chrome, Edge or Brave to install it.", "Este navegador no puede instalar aplicaciones. Abre Study Lab en Chrome, Edge o Brave para instalarlo.")
+        : t("To install it, Study Lab has to be opened with an address that starts with https://", "Para instalarlo hay que abrir Study Lab con una dirección que empiece por https://");
       root.append(status);
       return;
     }
     row("download", catalog.offline ? t("Offline", "Sin conexión") : t("Install", "Instalar"), async () => {
       if (!install) {
-        status.textContent = t("Use Install or Add to Home Screen in your browser menu.", "Usa Instalar o Añadir a pantalla de inicio en el menú del navegador.");
+        status.textContent = howTo();
+        status.scrollIntoView({ block: "nearest" });
         return;
       }
       const event = install;
       install = null;
       await event.prompt();
-    }).dataset.tip = t("Install the app", "Instalar la aplicación");
+    }).dataset.tip = t("Its own window and icon. Works in Chrome, Edge and Brave", "Con su propia ventana e icono. Funciona en Chrome, Edge y Brave");
+    if (!install && /Firefox/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) status.textContent = t("It is installed from Chrome, Edge or Brave.", "Se instala desde Chrome, Edge o Brave.");
     if (id && !course?.native && portable) {
       const note = document.createElement("p");
       note.className = "foot-note";

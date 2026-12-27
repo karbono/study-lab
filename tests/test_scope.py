@@ -533,7 +533,7 @@ class Search(unittest.TestCase):
         self.assertTrue(any("Ada" == r["author"] and r["licence"] == "CC BY-SA 4.0" and r["copy"] for r in found["rows"]))
         self.assertTrue(any(r["site"] == "hackernews" and r["copy"] is False and r["excerpt"] == "" for r in found["rows"]))
         self.assertTrue(any("no responde" in n for n in found["notices"]))
-        self.assertTrue(any("Reddit" in n for n in found["notices"]))
+        self.assertFalse(any("Reddit" in n for n in found["notices"]))
         self.assertTrue(any("fabricante" in n for n in found["notices"]))
         empty = community.search("Prometheus", transport=lambda url: (200, {"items": [], "quota_remaining": 0, "backoff": 1, "hits": []}),
                                  sites=("serverfault", "unix"))

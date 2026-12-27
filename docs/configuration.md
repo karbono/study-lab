@@ -60,17 +60,36 @@ echo WHISPER=1 >> .env
 docker compose up -d --build
 ```
 
+## Reddit
+
+Reddit does not let applications search without its permission. **Search in Reddit** opens the search in your browser, with your account. To use a conversation, paste its address and its text in **Bring any page**.
+
+If Reddit has approved you an application of type “script”, enter it in **I have an application approved by Reddit**: its conversations will come out with the other forums. The key is kept in `progress/.reddit/key.json` with permissions 0600, outside the private copy.
+
 ## AI
 
-Optional. With an API compatible with OpenAI:
+Sign in with your Study Lab access key and open **More → Your AI**. Open servers cannot change these settings. Without AI you can search in English or Spanish and read course excerpts.
+
+1. Choose a service, AI on your network or a connected computer. For an API, check the address before entering the key. **See the models** sends the key to request available models. If no list is available, enter a name manually.
+2. Select **Test** to see a short arithmetic answer, the model and elapsed seconds. Testing leaves the active provider unchanged. **Save** applies the settings server-wide, including generated cards. **Disconnect** forgets the saved key and keeps excerpt search available.
+3. Open an exercise and expand **Help**. Request a hint, explanation or review. You can paste commands and attach a check result. Type a follow-up and choose **Explain it**. Only the last six messages in that panel are used while it stays on the page. Check answers against the sources, especially with the small model or when the course lacks evidence.
+
+The provider can receive your question, exercise, recent messages, pasted or attached output and course excerpts. Recognised secrets are masked. Review what you send. The provider may retain data and charge you. The daily limit starts at 100 and resets at server midnight. Chat tests, cards, failed attempts and search expansion count. **Stop** ends the wait. Requests already sent may keep running.
+
+Ollama and LM Studio addresses are relative to the server. In Docker, localhost means the container. Plain HTTP is allowed only on loopback, RFC1918 or ULA addresses and `host.docker.internal`. HTTP traffic is unencrypted. Use HTTPS on the internet and avoid redirects.
+
+For Codex or Claude, connect the computer in Machines. On that computer, as the connected user, check `codex exec --help` or `claude --help`. Use a recent version and sign in with `codex login` or `claude auth login`. Credentials stay there. The program receives text on standard input in an empty temporary folder.
+
+Settings live in `progress/.ai/provider.json` with mode 0600 in a 0700 directory outside the private copy. Protect the disk. Saved settings override the environment even after disconnecting. Before saving any settings you can configure an OpenAI-compatible API with these variables.
 
 ```sh
 STUDY_AI_URL=https://provider.example/v1
+STUDY_AI_LAN=1  # only for a name of your own network with https
 STUDY_AI_MODEL=model-name
 STUDY_AI_KEY=...
 ```
 
-`STUDY_EMBED_MODEL` improves search and `STUDY_TUTOR_PROMPT` sets the style of the tutor. The provider receives your questions and excerpts of your material, and may charge you.
+With environment settings, `STUDY_EMBED_MODEL` improves search and `STUDY_TUTOR_PROMPT` sets the style of the tutor. The provider receives your questions and excerpts of your material, and may charge you.
 
 With a local model, leave a `llama-cli` that runs inside the container and a model in `models/`, readable by user 10001:
 

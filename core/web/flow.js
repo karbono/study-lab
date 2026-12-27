@@ -289,6 +289,7 @@ window.StudyFlow = (() => {
     const handleKey = e => {
       if (ended || e.ctrlKey || e.metaKey || e.altKey) return false;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return false;
+      if (e.target.closest?.(".ai-help")) return false;
       const enters = e.key === " " || e.key === "Enter";
       if (enters && e.target.closest?.(".session-leave")) return false;
       // A key held down answers once.
@@ -346,7 +347,7 @@ window.StudyFlow = (() => {
           " · ", el("kbd", "", "1"), " " + t("missed it", "no me salía"),
           " · ", el("kbd", "", "2"), " " + t("knew it", "lo sabía"));
       panel.classList.toggle("is-missed", missed);
-      panel.replaceChildren(...nodes(kickerRow, el("h2", "session-q" + (displayQuestion(item, chTitle).length > 90 ? " is-long" : ""), displayQuestion(item, chTitle)), ansNode, laterNote, actions, hints));
+      panel.replaceChildren(...nodes(kickerRow, el("h2", "session-q" + (displayQuestion(item, chTitle).length > 90 ? " is-long" : ""), displayQuestion(item, chTitle)), ansNode, laterNote, actions, hints, app?.tutor?.(item.question || item.front || "")));
       focusTarget.focus({ preventScroll: true });
     }
     mount(node, () => { stopClock(); opts.onLeave?.(pending.map(i => items[i])); }, stopClock);

@@ -23,6 +23,8 @@ class TestImport(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.root = Path(t.name)
+        # Never use the learner's saved provider or consume their daily allowance.
+        os.environ["STUDY_PROGRESS_DIR"] = str(self.root/"progress")
 
     def test_code_and_private_material(self):
         (self.root/"cmd.md").write_text("# Shell\n```\n# dnf install httpd\n# other\n```")

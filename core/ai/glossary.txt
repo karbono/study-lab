@@ -1,0 +1,337 @@
+mount montaje montar montajes mounts mounted montarás
+persistent persistente persistentes persistencia persistence permanently permanente
+unmount desmontar desmontaje umount
+filesystem sistema_de_archivos filesystems
+partition partición particiones partitions
+volume volumen volúmenes volumes
+logical lógico lógica lógicos lógicas
+physical físico física físicos físicas
+extend ampliar extender extensión
+shrink reducir reducción
+resize redimensionar redimensionamiento
+space espacio
+capacity capacidad
+block bloque bloques blocks
+sector sector sectores sectors
+drive unidad unidades drives
+device dispositivo dispositivos devices
+swap intercambio
+memory memoria
+page página páginas pages
+cache caché
+boot arranque booting startup
+reboot reiniciar reinicio rebooting
+shutdown apagado apagar
+kernel núcleo
+loader cargador
+rescue rescate rescatar
+recovery recuperación recuperar recover
+restore restaurar restauración
+snapshot instantánea instantáneas snapshots
+redundancy redundancia
+mirror espejo
+stripe bandas
+array matriz matrices arrays
+quota cuota cuotas quotas
+label etiqueta etiquetas labels
+format formato formatear formatting
+encrypt cifrar cifrado encryption encrypted
+decrypt descifrar descifrado decryption
+key clave claves keys
+password contraseña contraseñas passwords
+passphrase frase_secreta
+account cuenta cuentas accounts
+lock bloqueo bloquear locked
+unlock desbloquear desbloqueo
+expire caducar caducidad expiración expiration
+access acceso acceder
+allow permitir permite allowed
+deny denegar denegado denied
+owner propietario dueño propietarios ownership
+change cambiar modificar cambio changes modify
+read leer lectura reads
+write escribir escritura writes
+execute ejecutar ejecución execute execution run
+script guion guiones scripts
+shell intérprete consola
+command comando orden comandos órdenes commands
+argument argumento argumentos arguments
+option opción opciones options
+flag indicador indicadores flags
+path ruta rutas paths
+relative relativo relativa
+absolute absoluto absoluta
+link enlace enlaces links
+symbolic simbólico simbólicos
+hard duro duros
+soft blando blandos
+hidden oculto oculta ocultos
+create crear crea creación creating
+delete borrar eliminar elimina borrado remove
+move mover mueve
+rename renombrar
+duplicate duplicar duplicado
+copy copiar copiado
+sync sincronizar sincronización
+compress comprimir compresión compression
+extract extraer extracción
+archive empaquetar empaquetado
+list listar enumerar lista listing
+show mostrar muestra ver visualizar display
+print imprimir impresión
+edit editar edición
+save guardar guarda
+load cargar carga
+download descargar descarga
+upload subir subida
+install instalar instalación instala installation installed
+uninstall desinstalar desinstalación
+package paquete paquetes packages
+repository repositorio repositorios repositories
+dependency dependencia dependencias dependencies
+update actualizar actualización updates
+upgrade mejorar mejoras
+version versión versiones versions
+release lanzamiento
+distribution distribución distribuciones distributions
+source fuente fuentes sources
+binary binario binarios
+library biblioteca bibliotecas libraries
+process proceso procesos processes
+thread hilo hilos threads
+priority prioridad prioridades
+signal señal señales signals
+kill matar finalizar terminar terminate
+job trabajo trabajos jobs
+background segundo_plano
+foreground primer_plano
+schedule programar planificación programación scheduling
+task tarea tareas tasks
+timer temporizador temporizadores timers
+time tiempo hora
+date fecha
+clock reloj
+zone zona zonas zones
+system sistema sistemas systems
+default predeterminado defecto predeterminada
+target objetivo destino objetivos targets
+enable habilitar activar habilita enabled
+disable deshabilitar desactivar desactiva disabled
+start arrancar iniciar inicio started
+stop detener parar parada
+restart reinicia
+reload recargar recarga
+status estado state
+check comprobar verificar comprobación verificar validate
+error fallo fallos errores errors failure failed
+warning aviso advertencia avisos warnings
+debug depurar depuración debugging
+troubleshoot diagnóstico diagnosticar troubleshooting
+journal diario bitácora journald
+event evento eventos events
+monitor supervisar monitorizar monitorización monitoring
+performance rendimiento
+resource recurso recursos resources
+usage uso consumo
+limit límite límites limitar limits
+configuration configuración configurar configura configure settings config
+variable variable variables
+environment entorno ambiente
+redirect redirigir redirección redirection
+pipe tubería canalización pipes
+input entrada entradas
+output salida salidas
+standard estándar
+filter filtro filtrar filtros filters
+sort ordenar ordenación
+match coincidencia coincidir matches
+pattern patrón patrones patterns
+expression expresión expresiones expressions
+replace reemplazar sustituir
+line línea líneas lines
+column columna columnas columns
+field campo campos fields
+word palabra palabras words
+character carácter caracteres characters
+string cadena cadenas strings
+text texto textos
+number número números numbers
+count contar recuento
+size tamaño
+name nombre nombres names
+hostname nombre_de_equipo anfitrión
+host equipo equipos hosts
+address dirección direcciones addresses
+mask máscara máscaras
+subnet subred subredes subnets
+gateway puerta pasarela
+route enrutamiento encaminamiento routing
+router enrutador encaminador routers
+switch conmutador conmutadores switches
+bridge puente puentes bridges
+interface interfaz interfaces
+connection conexión conexiones conectar connections connect
+port puerto puertos ports
+protocol protocolo protocolos protocols
+packet datagrama datagramas packets
+traffic tráfico
+firewall cortafuegos firewalld
+rule regla reglas rules
+policy política políticas policies
+security seguridad
+context contexto contextos contexts
+boolean booleano booleanos booleans
+enforcing obligatorio
+permissive permisivo
+certificate certificado certificados certificates
+signature firma firmas signatures
+trust confianza confiar
+authentication autenticación autenticar
+authorization autorización autorizar
+login iniciar_sesión ingresar
+remote remoto remota remotos
+local local locales
+client cliente clientes clients
+server servidor servidores servers
+domain dominio dominios domains
+resolution resolución resolver resolve
+request solicitud petición solicitudes peticiones requests
+response respuesta respuestas responses
+proxy intermediario
+tunnel túnel túneles tunnels
+forwarding reenvío reenviar forward
+wireless inalámbrico inalámbrica
+latency latencia
+bandwidth ancho_de_banda
+speed velocidad
+sharing compartir compartido shared
+export exportar exportación
+import importar importación
+virtualization virtualización virtualizar
+machine máquina máquinas machines
+image imagen imágenes images
+registry registro_de_imágenes registries
+build construir compilar compilación compile
+push publicar
+pull obtener
+tag etiquetar
+runtime entorno_de_ejecución
+namespace espacio_de_nombres namespaces
+orchestration orquestación
+replica réplica réplicas replicas
+node nodo nodos nodes
+scale escalar escalado scaling
+health salud
+probe sonda sondas probes
+secret secreto secretos secrets
+database base_de_datos bbdd databases
+table tabla tablas tables
+row fila filas rows
+query consulta consultas consultar queries
+index índice índices indexes
+transaction transacción transacciones transactions
+schema esquema esquemas schemas
+constraint restricción restricciones constraints
+primary primaria primario
+foreign foránea externo
+join unión unir
+select seleccionar selección
+insert insertar inserción
+data datos dato
+type tipo tipos types
+integer entero enteros integers
+float decimal decimales
+function función funciones functions
+method método métodos methods
+class clase clases classes
+object objeto objetos objects
+attribute atributo atributos attributes
+parameter parámetro parámetros parameters
+return devolver retorno
+value valor valores values
+loop bucle bucles loops
+condition condición condiciones conditions
+exception excepción excepciones exceptions
+handling gestión manejo
+algorithm algoritmo algoritmos algorithms
+structure estructura estructuras structures
+tree árbol árboles trees
+queue cola colas queues
+stack pila pilas stacks
+pointer puntero punteros pointers
+reference referencia referencias references
+dictionary diccionario diccionarios dictionaries
+tuple tupla tuplas tuples
+set conjunto conjuntos sets
+length longitud
+range rango rangos
+random aleatorio aleatoria
+test prueba pruebas probar tests testing
+unit unidad_de_prueba units
+integration integración
+development desarrollo
+production producción
+application aplicación aplicaciones applications
+framework marco
+module módulo módulos modules
+component componente componentes components
+branch rama ramas branches
+merge fusionar fusión
+conflict conflicto conflictos conflicts
+clone clonar clon
+commit confirmar confirmación
+history historial historia
+tracking seguimiento
+issue incidencia problema
+bug defecto_error
+fix arreglar corregir corrección
+patch parche parches patches
+documentation documentación
+manual manuales manual
+help ayuda ayudar
+example ejemplo ejemplos examples
+practice práctica prácticas practicar
+exercise ejercicio ejercicios exercises
+solution solución soluciones solutions
+step paso pasos steps
+requirement requisito requisitos requirements
+design diseño diseñar
+architecture arquitectura
+layer capa capas layers
+model modelo modelos models
+training entrenamiento entrenar
+learning aprendizaje aprender
+artificial artificiales
+intelligence inteligencia
+language lenguaje idiomas idioma lenguajes languages
+compiler compilador
+browser navegador navegadores browsers
+window ventana ventanas windows
+screen pantalla pantallas screens
+keyboard teclado
+mouse ratón
+button botón botones buttons
+form formulario formularios forms
+style estilo estilos styles
+colour color colores colors
+header cabecera encabezado cabeceras headers
+body cuerpo
+cookie cookies galleta
+session sesión sesiones sessions
+timeout espera agotado
+buffer búfer
+encoding codificación codificar
+compression comprimir compresión compress
+checksum suma_de_comprobación
+integrity integridad
+availability disponibilidad
+balance equilibrio balanceo balancing
+redundant redundante
+fault avería
+retry reintentar reintento
+hardware equipamiento
+processor procesador procesadores processors
+core núcleos cores
+driver controlador controladores drivers
+printer impresora impresoras printers
+power energía alimentación

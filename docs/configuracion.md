@@ -60,17 +60,36 @@ echo WHISPER=1 >> .env
 docker compose up -d --build
 ```
 
+## Reddit
+
+Reddit no deja buscar a las aplicaciones sin su permiso. **Buscar en Reddit** abre la búsqueda en tu navegador, con tu cuenta. Para usar una conversación, pega su dirección y su texto en **Trae cualquier página**.
+
+Si Reddit te ha aprobado una aplicación de tipo «script», ponla en **Tengo una aplicación aprobada por Reddit**: sus conversaciones saldrán con los demás foros. La clave se guarda en `progress/.reddit/key.json` con permisos 0600, fuera de la copia privada.
+
 ## IA
 
-Opcional. Con una API compatible con OpenAI:
+Entra con tu clave de Study Lab y abre **Más → Tu IA**. En un servidor abierto no puedes cambiar estos ajustes. Sin IA puedes buscar en español o inglés y leer fragmentos del curso.
+
+1. Elige un servicio, una IA de tu red o un equipo conectado. Con una API, comprueba la dirección antes de introducir la clave. **Ver los modelos** envía la clave para consultar los modelos. Si no hay lista, escribe el nombre.
+2. Pulsa **Probar**. Verás la respuesta a una suma sencilla, el modelo y los segundos que ha tardado. La prueba no cambia el proveedor activo. **Guardar** aplica los ajustes a todo el servidor, incluidas las tarjetas. **Desconectar** olvida la clave guardada y mantiene la búsqueda sin IA.
+3. Abre un ejercicio y despliega **Ayuda**. Pide una pista, una explicación o una revisión. Puedes pegar órdenes y adjuntar la comprobación. Para repreguntar, escribe y pulsa **Explícamelo**. Se usan los seis últimos mensajes del panel mientras esté en la página. Contrasta las respuestas con las fuentes, sobre todo si no hay evidencia del curso o usas el modelo pequeño.
+
+La IA puede recibir la pregunta, el ejercicio, los mensajes recientes, lo que pegues o adjuntes y fragmentos del curso. Quitamos los secretos reconocibles. Revisa lo que envías. El proveedor puede cobrar y guardar datos. El tope diario empieza en 100 consultas y se reinicia a medianoche del servidor. Cuentan las pruebas de conversación, las tarjetas, los intentos fallidos y las consultas para mejorar la búsqueda. **Parar** deja de esperar la respuesta. Una consulta enviada puede seguir en curso.
+
+Para Ollama y LM Studio, la dirección se interpreta desde el servidor. En Docker, localhost es el propio contenedor. HTTP solo se admite en la máquina local, direcciones privadas RFC1918 o ULA y `host.docker.internal`. HTTP deja el tráfico sin cifrar. Usa HTTPS en internet y evita redirecciones.
+
+Para Codex o Claude, conecta primero el equipo en Máquinas. En ese equipo, con el usuario conectado, comprueba `codex exec --help` o `claude --help`. Usa una versión reciente e inicia sesión con `codex login` o `claude auth login`. Las credenciales se quedan allí. El programa recibe el texto por la entrada estándar en una carpeta temporal vacía.
+
+Los ajustes se guardan en `progress/.ai/provider.json` con permisos 0600 dentro de una carpeta 0700, fuera de la copia privada. Protege ese disco. Los ajustes guardados tienen prioridad sobre el entorno, incluso al desconectar. Si aún no has guardado nada, puedes configurar una API compatible con OpenAI con estas variables.
 
 ```sh
 STUDY_AI_URL=https://provider.example/v1
+STUDY_AI_LAN=1  # solo si es un nombre de tu red con https
 STUDY_AI_MODEL=nombre-del-modelo
 STUDY_AI_KEY=...
 ```
 
-`STUDY_EMBED_MODEL` mejora la búsqueda y `STUDY_TUTOR_PROMPT` marca el estilo del tutor. El proveedor recibe tus preguntas y extractos de tu material, y puede cobrarte.
+Con la configuración por entorno, `STUDY_EMBED_MODEL` mejora la búsqueda y `STUDY_TUTOR_PROMPT` marca el estilo del tutor. El proveedor recibe tus preguntas y extractos de tu material, y puede cobrarte.
 
 Con un modelo local, deja en `models/` un `llama-cli` que funcione dentro del contenedor y un modelo, legibles por el usuario 10001:
 

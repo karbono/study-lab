@@ -52,6 +52,14 @@ DOCS = (
      "url": "https://docs.fortinet.com/product/fortigate", "repo": "",
      "licence": "", "terms": "", "copy": False,
      "note": "Documentación del fabricante. Solo el enlace."},
+    {"id": "docker", "words": "docker dockerfile", "name": "Docker",
+     "url": "https://docs.docker.com/", "repo": "https://github.com/docker/docs",
+     "licence": "Apache-2.0", "terms": "https://www.apache.org/licenses/LICENSE-2.0", "copy": True,
+     "note": "Documentación Apache-2.0."},
+    {"id": "helm", "words": "helm", "name": "Helm",
+     "url": "https://helm.sh/docs/", "repo": "https://github.com/helm/helm-www",
+     "licence": "MIT", "terms": "https://opensource.org/license/mit", "copy": True,
+     "note": "Documentación MIT."},
     {"id": "aws", "words": "aws amazon", "name": "AWS",
      "url": "https://docs.aws.amazon.com/", "repo": "",
      "licence": "", "terms": "", "copy": False,
@@ -62,6 +70,10 @@ DOCS = (
      "note": "La documentación de producto no se copia. Solo el enlace."},
 )
 _WORD = re.compile(r"[a-z0-9]{3,}")
+# Where the documentation itself can be brought from, with the licence its project states.
+SOURCE = {"kubernetes":"kubernetes/website","prometheus":"prometheus/docs","ansible":"ansible/ansible-documentation",
+          "opentofu":"opentofu/opentofu","helm":"helm/helm-www","docker":"docker/docs"}
+REPOS = frozenset(SOURCE.values())
 
 
 def match(topic):
@@ -80,5 +92,6 @@ def match(topic):
                 "licence": item["licence"], "terms": item["terms"], "copy": item["copy"],
                 "date": "", "note": item["note"], "excerpt": "", "kind": "official",
                 "why": "Documentación oficial de " + item["name"] + ".",
+                **({"site": "github", "ref": SOURCE[item["id"]]} if item["id"] in SOURCE else {}),
             })
     return rows

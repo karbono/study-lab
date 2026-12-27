@@ -970,7 +970,7 @@ window.StudyAcademy = (() => {
     const slot = el("div", "foot-install");
     slot.id = "foot-install";
     const row = (view, name, text) => plain("foot-row", "/portable/index.html?view=" + view, el("span", "nav-ic", icon(name)), el("span", "nav-label", text));
-    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("credits", "reference", t("Credits", "Créditos"))], slot, out);
+    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("ai", "spark", t("Your AI", "Tu IA")), row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("credits", "reference", t("Credits", "Créditos"))], slot, out);
     node.replaceChildren(...[el("div", "foot-picks", themePick, langPick), extra, more].filter(Boolean));
     news(node, row);
     if (focusId) node.querySelector("#" + (window.CSS && CSS.escape ? CSS.escape(focusId) : focusId))?.focus({ preventScroll: true });

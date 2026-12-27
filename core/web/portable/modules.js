@@ -622,7 +622,8 @@ window.StudyModules = ctx => {
     if (l.solution) out.push(detail(t("Solution", "Solución"), solution(l)));
     if (l.origin === "source" && l.sources.length) out.push(excerpt(l.sources));
     if (l.rollback) out.push(detail(t("Start again", "Volver a empezar"), copyBox(l.rollback)));
-    out.push(row(manual, ctx.tutor(l.title + " " + l.statement.slice(0, 200))));
+    out.push(ctx.tutor([l.title,l.statement,...l.tasks].join(" "),
+      () => ui.result[l.id] && results(ui.result[l.id]).textContent),row(manual));
     return out;
   }
   // One answer per task, the text of the source, or commands to copy.

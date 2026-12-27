@@ -1,6 +1,6 @@
 """Forums. Text is kept only when the site says it may be copied, with the author and the licence.
 
-Reddit is not called: its API wants an approved account. Hacker News is title and link.
+Hacker News and Reddit are title and link. Reddit only answers to an approved application, which is in reddit.py.
 A vendor forum without a keyless API is skipped, not scraped.
 """
 from datetime import datetime, timezone
@@ -11,6 +11,8 @@ import re
 import zlib
 from urllib import error, parse, request
 from urllib.parse import urlsplit
+
+import asked
 
 AGENT = "study-lab-community/1.0"
 STALE = 5 * 365 * 24 * 3600
@@ -23,10 +25,52 @@ STACK = {
     "dba": "dba.stackexchange.com",
     "networkengineering": "networkengineering.stackexchange.com",
     "askubuntu": "askubuntu.com",
+    "es.stackoverflow": "es.stackoverflow.com",
+    "security": "security.stackexchange.com",
+    **{name: name + ".stackexchange.com" for name in (
+        "cooking", "photo", "gardening", "diy", "music", "travel", "fitness", "math", "physics", "chemistry", "biology", "astronomy", "electronics",
+        "history", "philosophy", "economics", "money", "law", "english", "spanish", "french", "german", "italian", "japanese", "portuguese", "chinese",
+        "chess", "boardgames", "writing", "graphicdesign", "sound", "video", "pets", "bicycles", "mechanics", "crafts", "woodworking", "outdoors",
+        "stats", "datascience", "ai", "devops", "homebrew", "coffee", "parenting", "movies", "literature", "raspberrypi", "arduino", "3dprinting")},
 }
+# Which forum speaks of each subject. The words are in Spanish or in English, without accents.
+SUBJECTS = {
+    "cooking": "pan bread cocina cocinar cooking receta recetas recipe recipes masa dough horno oven queso cheese repostera reposteria pasteleria bakery baking tarta cake pizza pasta arroz rice carne meat pescado fish verduras vegetables salsa sauce sopa soup postre dessert chocolate comida food cuisine paella sushi fermentacion kombucha",
+    "photo": "fotografia photography foto fotos camara camera objetivo lens photographer retrato portrait",
+    "gardening": "jardin jardineria garden gardening huerto planta plantas plants bonsai cesped lawn compost poda pruning",
+    "diy": "bricolaje fontaneria plumbing albanileria electricista reforma renovation",
+    "woodworking": "carpinteria woodworking madera wood ebanisteria", "crafts": "ganchillo crochet knitting bordado embroidery costura sewing ceramica pottery manualidades crafts origami macrame",
+    "music": "musica music guitarra guitar piano violin bateria drums solfeo canto singing armonia harmony ukelele ukulele saxofon",
+    "travel": "viajar viajes viaje travel turismo tourism visado visa", "outdoors": "senderismo hiking escalada climbing camping montanismo pesca fishing",
+    "fitness": "gimnasio fitness entrenamiento workout musculacion yoga correr running flexiones calistenia pilates",
+    "math": "matematicas mathematics math algebra calculo calculus geometria geometry trigonometria trigonometry", "stats": "estadistica statistics probabilidad probability regresion regression",
+    "physics": "fisica physics mecanica cuantica quantum termodinamica thermodynamics optica", "chemistry": "quimica chemistry", "biology": "biologia biology genetica genetics anatomia anatomy", "astronomy": "astronomia astronomy telescopio telescope planetas planets",
+    "electronics": "electronica electronics circuito circuitos circuits soldadura", "arduino": "arduino", "raspberrypi": "raspberry", "3dprinting": "impresion3d filamento filament",
+    "history": "historia history romana roman roma rome medieval imperio empire guerra war republica republic egipto egypt grecia greece", "philosophy": "filosofia philosophy etica ethics", "literature": "literatura literature poesia poetry novela novel",
+    "economics": "economia economics macroeconomia microeconomia", "money": "contabilidad accounting ahorro inversion inversiones investing impuestos taxes finanzas finance hipoteca mortgage", "law": "derecho law leyes",
+    "english": "ingles", "spanish": "espanol spanish castellano", "french": "frances french", "german": "aleman german", "italian": "italiano italian", "japanese": "japones japanese", "portuguese": "portugues portuguese", "chinese": "chino mandarin chinese",
+    "chess": "ajedrez chess", "boardgames": "parchis poker mus rol", "writing": "escritura writing guion screenwriting", "graphicdesign": "photoshop illustrator inkscape gimp tipografia typography",
+    "sound": "sonido sound audio mezcla mixing podcast", "video": "video edicion premiere davinci", "pets": "perro dog perros dogs gato cat gatos cats mascota mascotas pets acuario aquarium adiestramiento", "bicycles": "bicicleta bicycle bici bike ciclismo cycling",
+    "mechanics": "coche car motor engine moto motorcycle automocion", "homebrew": "cerveza beer vino wine", "coffee": "cafe coffee barista", "parenting": "crianza bebe baby",
+    "ai": "ia llm", "datascience": "pandas scikit pytorch tensorflow",
+}
+# With one of these, the subject is computing even if another word also belongs somewhere else: "database design", "Go para sistemas".
+_COMPUTING = frozenset("""sql postgres postgresql mysql mariadb oracle mongodb redis database databases python rust javascript typescript java golang django php
+linux unix windows servidor servidores server servers sistemas systems programacion programming codigo code software firewall bgp ospf vlan routing router switch fortigate fortios
+wifi wireless network networks redes docker kubernetes openshift podman helm ansible terraform opentofu prometheus grafana nginx apache git devops cloud nube aws azure api backend frontend html css
+cisco vmware proxmox ceph kafka jenkins ssh dns dhcp vpn bash powershell""".split())
+_FORUM = {word: site for site, words in SUBJECTS.items() for word in words.split()}
 ALLOW = frozenset({"api.stackexchange.com", "hn.algolia.com", "news.ycombinator.com", *STACK.values()})
 _OLD = re.compile(r"(?i)\b(?:ubuntu\s+1[0-4]|python\s*2(?:\.\d)?|centos\s*[56]|debian\s*[6-8])\b")
 _WORD = re.compile(r"[a-z0-9]{3,}")
+
+
+def everyday(ways):
+    """The forums of a subject that is not about computers, or nothing when it is not known."""
+    words = [asked.fold(w) for way in ways for w in way]
+    if _COMPUTING.intersection(words):
+        return ()
+    return tuple(dict.fromkeys(_FORUM[w] for w in words if w in _FORUM))[:2]
 
 
 def sites_for(topic):
@@ -229,22 +273,35 @@ def _hn(hit):
     }
 
 
-def search(topic, *, transport=None, now=None, sites=None):
+def _links(url, key, make, name, transport, notices, ways):
+    """Conversations of an open forum. Their searches return anything: only titles that name the whole subject stay."""
+    try:
+        status, payload = transport(url)
+    except (OSError, ValueError, TypeError):
+        status, payload = 0, None
+    if status != 200 or not isinstance(payload, dict):
+        notices.append(name + " no responde.")
+        return []
+    rows = [row for hit in payload.get(key) or [] if (row := make(hit))]
+    return [row for row in rows if asked.share(row["title"], ways) == 1][:5]
+
+
+def search(topic, *, transport=None, now=None, sites=None, ways=None):
     """Recorded answers when transport is passed. The default client is the only one that uses the network."""
     if not isinstance(topic, str) or not topic.strip() or len(topic) > 80:
         raise ValueError("Invalid search")
     transport = transport or _fetch
     now = time_now() if now is None else now
-    notices = [
-        "Reddit pide una cuenta aprobada. No se consulta.",
-        "Sin una API pública sin clave no se consulta el foro del fabricante.",
-    ]
+    notices = ["Sin una API pública sin clave no se consulta el foro del fabricante."]
+    ways = ways or [asked.subject(topic)]
+    core, said = ways[0], ways[-1]
+    daily = everyday(ways)
     rows, stop = [], False
-    for site in (sites or sites_for(topic))[:2]:
+    for site in (sites or daily or sites_for(" ".join(w for way in ways for w in way)))[:2]:
         if stop or site not in STACK:
             continue
         url = "https://api.stackexchange.com/2.3/search/excerpts?" + parse.urlencode({
-            "order": "desc", "sort": "relevance", "q": topic, "site": site, "pagesize": "8",
+            "order": "desc", "sort": "relevance", "q": " ".join(said), "site": site, "pagesize": "8",
         })
         try:
             status, payload = transport(url)
@@ -263,22 +320,14 @@ def search(topic, *, transport=None, now=None, sites=None):
         batch = _excerpt_rows(site, payload, now)
         if not stop:
             stop = _fill_authors(site, batch, transport, notices, now)
-        rows.extend(batch)
-    hn_url = "https://hn.algolia.com/api/v1/search?" + parse.urlencode({
-        "query": topic, "tags": "story", "hitsPerPage": "5",
-    })
-    try:
-        status, payload = transport(hn_url)
-        if status == 200 and isinstance(payload, dict):
-            for hit in (payload.get("hits") or [])[:5]:
-                row = _hn(hit)
-                if row:
-                    rows.append(row)
-        else:
-            notices.append("Hacker News no responde.")
-    except (OSError, ValueError, TypeError):
-        notices.append("Hacker News no responde.")
-    rows.sort(key=lambda row: (not row.get("accepted"), -int(row.get("score") or 0)))
+        # The words may be anywhere in a long answer. The title says what the question is about.
+        rows.extend(row for row in batch if not daily or asked.share(row["title"], ways) > 0.4 or row["copy"] and asked.share(row["excerpt"][:1500], ways) == 1)
+    if not daily:
+        rows += _links("https://hn.algolia.com/api/v1/search?" + parse.urlencode({"query": " ".join(core), "tags": "story", "hitsPerPage": "15"}),
+                       "hits", _hn, "Hacker News", transport, notices, ways)
+    # Questions and answers before conversations, what may be copied first, and each question once.
+    rows.sort(key=lambda row: (row["site"] != "stackexchange", not row["copy"], not row.get("accepted"), -int(row.get("score") or 0)))
+    rows = list({asked.fold(row["title"]): row for row in reversed(rows)}.values())[::-1]
     for row in rows:
         row.pop("answer_id", None)
     return {"rows": rows[:12], "notices": notices}

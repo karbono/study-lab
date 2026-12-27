@@ -41,6 +41,7 @@ else:  # the public edition does not carry the RHCSA course
 import labctl
 import labs
 import backup
+import provider
 import devices
 import machines
 import paths
@@ -463,8 +464,8 @@ _REF = re.compile(r'(<(?:script|link)\b[^>]*?\b(?:src|href)=")([\w/-]+\.(?:js|cs
 # Free photos and fonts of the app. The login page needs them too.
 ASSET = re.compile(r"/portable/(photos/[a-z]+(-s)?\.webp|fonts/[a-z]+\.woff2)")
 COVER = re.compile(r"/portable/covers/([a-z0-9][a-z0-9_-]{0,62})/([a-z0-9-]+\.[a-z]+)")
-LIMITS = {"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/proposal":4_000_000,
-          "/api/import/review":64_000,"/api/import/seek":64_000,"/api/import/bring":64_000,
+LIMITS = {"/api/study":64_000,"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/proposal":4_000_000,
+          "/api/import/review":64_000,"/api/import/seek":64_000,"/api/import/page":900_000,"/api/import/bring":64_000,
           "/api/labs":100_000,"/api/cover":2_100_000}
 ALLOWED = {"localhost","127.0.0.1","[::1]"} | set(os.getenv("STUDY_HOSTS","").split(","))
 
@@ -951,6 +952,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if self.path=="/api/ai":
+            self.send_header("Cache-Control","no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -1033,8 +1036,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "downloaders":downloads.enabled(),"transcribe":importlib.util.find_spec("faster_whisper") is not None,
                 "defaultLab":lab if (lab:=os.getenv("STUDY_DEFAULT_LAB")) in catalog.library.PROVIDERS else "theory",
                 "brand":os.getenv("STUDY_NAME","Study Lab")[:60],
-                "ai":"local" if os.getenv("STUDY_GGUF") and os.getenv("STUDY_LLAMA") else
-                     "api" if os.getenv("STUDY_AI_URL") and os.getenv("STUDY_AI_MODEL") else "offline"})
+                "ai":provider.mode()})
         if self.path.startswith("/api/import/jobs/"):
             job = self.path.rsplit("/",1)[1]
             if downloads.JOB.fullmatch(job):
@@ -1063,6 +1065,19 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error":"Login required"},403)
             status,result = device_api()
             return self.send_json(result,status)
+        if self.path == "/api/ai":
+            if API_MODE != "auth":
+                return self.send_json({"error":"signin"},403)
+            try:
+                result = provider.status()
+                result["machines"] = [dict(id=m["id"],name=m.get("name")) for m in machines.rows(machine_folder())]
+                return self.send_json(result)
+            except provider.Problem as error:
+                return self.send_json({"error":str(error)},400)
+            except OSError:
+                return self.send_json({"error":"storage"},500)
+            except (TypeError,AttributeError,ValueError,KeyError):
+                return self.send_json({"error":"invalid"},400)
         if self.path == "/api/backup":
             if API_MODE != "auth":
                 return self.send_json({"error":"Login required"},403)
@@ -1146,6 +1161,18 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(downloads.submit(PROGRESS/".queue",body.get("url")),202)
             except (ValueError,OSError):
                 return self.send_json({"error":"Unsupported URL or unavailable adapter"},400)
+        if self.path == "/api/ai":
+            if API_MODE != "auth":
+                return self.send_json({"error":"signin"},403)
+            try:
+                result = provider.act(body)
+                return self.send_json(result)
+            except provider.Problem as error:
+                return self.send_json({"error":str(error)},400)
+            except OSError:
+                return self.send_json({"error":"storage"},500)
+            except (TypeError,AttributeError,ValueError,KeyError):
+                return self.send_json({"error":"invalid"},400)
         if self.path == "/api/backup":
             if API_MODE != "auth":
                 return self.send_json({"error":"Login required"},403)

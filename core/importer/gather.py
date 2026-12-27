@@ -9,17 +9,19 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import asked
 import community
 import discover
 import engine
 import official
+import pages
+import reddit
 import scope
 
 GROUPS = ("official", "free", "link", "forums", "aside")
 _SLUG = re.compile(r"[^a-z0-9]+")
 # What the searches say, in plain words and in the language of the learner.
 _SAYS = [(re.compile(rule), es, en) for rule, es, en in (
-    (r"^Reddit pide.*", "Reddit no deja buscar sin una cuenta: míralo tú aparte.", "Reddit does not allow searching without an account: look there yourself."),
     (r"^Sin una API pública.*", "", ""),
     (r"^(\S+) no responde\.$", r"\1 no responde.", r"\1 does not answer."),
     (r"^Hacker News no responde\.$", "Hacker News no responde.", "Hacker News does not answer."),
@@ -54,7 +56,20 @@ def _told(row, lang):
     return dict(row, note=_say(row.get("note"), lang), why=_say(row.get("why"), lang))
 
 
-def _on_topic(row, topic, lang):
+def _on_topic(row, topic, lang, ways=()):
+    """In Spanish or in English: a book called "Bread" is about "hacer pan"."""
+    first = None
+    for said in [" ".join(way) for way in ways] or [topic]:
+        report = _judged(row, said, lang)
+        if report["verdict"] in ("in", "related"):
+            return report
+        first = first or report
+    if ways and asked.share(row.get("title"), ways) > 0:
+        return dict(first, verdict="in", why="")
+    return first
+
+
+def _judged(row, topic, lang):
     text = "\n".join(str(row.get(key) or "") for key in ("title", "note", "excerpt", "why"))
     # One result is not a folder. An obvious outsider stays out instead of being kept for being the only row.
     report = scope.judge([{"name": str(row.get("title") or "result")[:160], "text": text}], topic,
@@ -62,8 +77,8 @@ def _on_topic(row, topic, lang):
     return report["items"][0]
 
 
-def _place(groups, row, topic, lang):
-    item = _on_topic(row, topic, lang)
+def _place(groups, row, topic, lang, ways=()):
+    item = _on_topic(row, topic, lang, ways)
     row = dict(row, verdict=item["verdict"], scope=item["why"])
     # Found on the web and it does not even name the topic.
     if item["verdict"] in ("out", "ask", "unknown"):
@@ -79,7 +94,7 @@ def _place(groups, row, topic, lang):
         groups["free"].append(row)
 
 
-def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None):
+def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None, reddit_key=None):
     """kinds: official, free, community. The search functions receive the topic and the language only."""
     if not isinstance(topic, str) or not topic.strip() or len(topic) > 80 or engine.SECRET.search(topic):
         raise ValueError("Invalid search")
@@ -94,11 +109,19 @@ def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None):
         wanted = set()
     groups = {name: [] for name in GROUPS}
     notices = []
+    # Recorded answers bring their own words. The real search says the subject in both languages.
+    # Saying it in English asks Wikipedia: only when somebody wants to search outside.
+    ways = [asked.subject(topic)]
+    if not (search or forums) and wanted & {"free", "community"}:
+        try:
+            ways = discover.ways(topic, lang)
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass  # as it was written
     if "official" in wanted:
         for row in official.match(topic):
-            _place(groups, _told(row, lang), topic, lang)
+            _place(groups, _told(row, lang), topic, lang, ways)
     if "free" in wanted:
-        finder = discover.search if search is None else search
+        finder = (lambda topic, lang: discover.search(topic, lang, ways)) if search is None else search
         try:
             found = finder(topic, lang)
         except (OSError, ValueError, TypeError, AttributeError):
@@ -108,11 +131,15 @@ def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None):
         if isinstance(found, dict):
             for name in found.get("failed") or []:
                 notices.append(f"{name} no responde." if lang == "es" else f"{name} did not answer.")
-            for row in (found.get("results") or [])[:20]:
+            if found.get("busy"):
+                names = (" y " if lang == "es" else " and ").join(found["busy"])
+                notices.append(f"{names}: piden esperar un minuto. Vuelve a buscar entonces." if lang == "es"
+                               else f"{names}: they ask to wait a minute. Search again then.")
+            for row in (found.get("results") or [])[:24]:
                 if isinstance(row, dict):
-                    _place(groups, dict(row, group="free", copy=True, kind=row.get("kind") or "book", excerpt=""), topic, lang)
+                    _place(groups, dict(row, group="free", copy=True, kind=row.get("kind") or "book", excerpt=""), topic, lang, ways)
     if "community" in wanted:
-        forum = community.search if forums is None else forums
+        forum = (lambda topic, **more: community.search(topic, ways=ways, **more)) if forums is None else forums
         try:
             found = forum(topic, now=clock) if clock is not None else forum(topic)
         except (OSError, ValueError, TypeError, AttributeError):
@@ -122,7 +149,12 @@ def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None):
             notices.extend(filter(None, dict.fromkeys(_say(x, lang) for x in (found.get("notices") or []) if isinstance(x, str))))
             for row in found.get("rows") or []:
                 if isinstance(row, dict):
-                    _place(groups, _told(row, lang), topic, lang)
+                    _place(groups, _told(row, lang), topic, lang, ways)
+        if reddit_key and reddit.load(reddit_key):
+            try:
+                groups["forums"] += reddit.search(reddit_key, ways, lang)
+            except reddit.RedditError as problem:
+                notices.append(_reddit_said(str(problem), lang))
     if groups["official"]:
         extra = (" Si no coincide con la documentación oficial, manda la oficial." if lang == "es"
                  else " If it disagrees with the official documentation, the official one wins.")
@@ -130,7 +162,69 @@ def seek(topic, lang="es", kinds=None, *, search=None, forums=None, clock=None):
             if extra.strip() not in (row.get("note") or ""):
                 row["note"] = ((row.get("note") or "").rstrip() + extra)[:500]
     question = "¿Busco más material sobre esto?" if lang == "es" else "Shall I look for more material on this?"
-    return {"topic": topic, "groups": groups, "notices": notices, "question": question}
+    # Simpler searches, for when there is little: each word of the subject on its own.
+    few = sum(len(rows) for name, rows in groups.items() if name != "aside") < 4
+    return {"topic": topic, "groups": groups, "notices": notices, "question": question,
+            "about": ways[0], "english": ways[1] if len(ways) > 1 else [], "simpler": ways[0] if few and len(ways[0]) > 1 else [],
+            "reddit": {"url": reddit.page(" ".join(ways[0])), "connected": bool(reddit_key and reddit.load(reddit_key))} if "community" in wanted else None}
+
+
+def _reddit_said(why, lang):
+    es, en = {
+        "key": ("Reddit ha rechazado la clave guardada. Vuelve a conectarlo.", "Reddit refused the saved key. Connect it again."),
+        "refused": ("Reddit no deja buscar con esa clave: puede que la aplicación no esté aprobada.", "Reddit does not allow searching with that key: the application may not be approved."),
+        "wait": ("Reddit pide esperar un poco.", "Reddit asks to wait a little."),
+    }.get(why, ("Reddit no responde ahora.", "Reddit does not answer now."))
+    return es if lang == "es" else en
+
+
+def bring_page(place, body, taken=()):
+    """The text of one page that was pasted, or the text somebody copied from a place that does not let it be read."""
+    lang = "en" if body.get("lang") == "en" else "es"
+    topic = " ".join(str(body.get("topic") or "").split())[:80]
+    if engine.SECRET.search(topic):
+        raise ValueError("Invalid search")
+    url, text = pages.clean(body.get("url")), str(body.get("text") or "").strip()
+    if engine.SECRET.search(url):
+        raise pages.PageError("address")
+    if text:
+        if len(text) > 200_000:
+            raise pages.PageError("large")
+        title = " ".join(str(body.get("title") or "").split())[:150] or _title_of(url)
+        name, content = ".md", f"# {title}\n\n{text}\n"
+    else:
+        title, url, content = pages.read(url)
+        if engine.SECRET.search(url):  # where it ended may carry a key of its own: the one that was pasted is kept
+            url = pages.clean(body.get("url"))
+        name = ".html"
+    place = Path(place)
+    if place.is_symlink():
+        raise ValueError("Invalid folder")
+    place.mkdir(mode=0o700, parents=True, exist_ok=True)
+    base = ("Web - " + (_slug(title)))[:60]
+    folder, n = base, 2
+    while folder in set(taken) or (place / folder).exists():
+        folder, n = f"{base} ({n})", n + 1
+    root = Path(tempfile.mkdtemp(dir=place, prefix=".free-"))
+    try:
+        file = _slug(title) + name
+        (root / file).write_text(content, encoding="utf-8")
+        (root / "course.json").write_text(json.dumps({"title": (topic or title)[:160], "lang": lang, "sources": {
+            file: {"title": title[:160], "kind": "notes", "date": "", "author": "", "licence": "", "terms": "", "url": url[:500]}}}, ensure_ascii=False, indent=1), encoding="utf-8")
+        root.chmod(0o755)
+        root.rename(place / folder)
+    except BaseException:
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+    return {"folder": folder, "title": title, "url": url}
+
+
+def _title_of(url):
+    """What a Reddit address says in words: /r/Breadit/comments/abc/cheese_bread/"""
+    from urllib.parse import unquote, urlsplit
+    part = urlsplit(url)
+    said = [x for x in unquote(part.path).split("/") if len(x) > 6]
+    return (re.sub(r"[-_]+", " ", said[-1]).strip().capitalize() if said else part.hostname)[:150]
 
 
 def _slug(text):
@@ -177,7 +271,7 @@ def bring(place, body, taken=()):
     if place.is_symlink():
         raise ValueError("Invalid folder")
     place.mkdir(mode=0o700, parents=True, exist_ok=True)
-    base = ("Libre - " if lang == "es" else "Free - ") + _slug(topic or "material")
+    base = ("Libre - " if lang == "es" else "Free - ") + _slug(asked.short(topic) or "material")
     folder, n = base, 2
     taken = set(taken)
     while folder in taken or (place / folder).exists():

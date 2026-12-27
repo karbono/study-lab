@@ -6,7 +6,7 @@ import threading
 import re
 
 _slot = threading.Lock()
-_MODE_RE = re.compile(r"^\[mode:(hint|quiz|exercise|explain)\]\s*")
+_MODE_RE = re.compile(r"^\[mode:(hint|quiz|exercise|explain|review)\]\s*")
 
 
 def _clean(text):
@@ -15,7 +15,8 @@ def _clean(text):
 
 def _build_prompt(goal, chunks, lang):
     es = lang == "es"
-    excerpts = [c for c in chunks if c.get("id") != "question"]
+    fields = {"task":240, "work":460, "check":240, "history":60}
+    excerpts = [c for c in chunks if c.get("id") not in fields and c.get("id")!="question"]
     questions = [c.get("text", "") for c in chunks if c.get("id") == "question"]
     question = _clean(questions[0][:460]) if questions else ""
     cards = "JSON array" in goal
@@ -42,16 +43,21 @@ def _build_prompt(goal, chunks, lang):
             user = f"Excerpt ({cid}): {ctext}\nReturn only the JSON array in English.\n/no_think"
         return system, user, 220
 
+    context = [_clean(c["id"]+": "+c["text"][:fields[c["id"]]]) for c in chunks if c.get("id") in fields]
+    if context:
+        question = "\n".join([question,*context])
     match = _MODE_RE.match(goal.strip())
     mode = match.group(1) if match else "explain"
     rules = {
         "es": {
+            "review": "Contrasta el trabajo con el ejercicio. Señala la primera discrepancia y cómo comprobarla.",
             "hint": "Da SOLO una pista conceptual breve de orientación. No escribas comandos, flags ni números octales ni reveles la solución final.",
             "quiz": "Formula UNA pregunta práctica sobre este tema para comprobar si el alumno lo entiende, sin dar aún la respuesta.",
             "exercise": "Propón UN ejercicio práctico similar que el alumno pueda resolver por su cuenta, sin incluir la solución.",
             "explain": "Explica el concepto con precisión en un máximo de tres frases breves.",
         },
         "en": {
+            "review": "Compare the work with the exercise. Identify the first discrepancy and how to check it.",
             "hint": "Give ONLY one brief conceptual guiding hint. Do not write commands, flags, numeric modes, or reveal the final solution.",
             "quiz": "Ask ONE practical check question on this topic without giving the answer yet.",
             "exercise": "Propose ONE similar practical exercise for the student to solve independently, without giving the solution.",
@@ -59,6 +65,9 @@ def _build_prompt(goal, chunks, lang):
         },
     }
     mode_rule = rules["es" if es else "en"][mode]
+    if mode=="hint" and "category" in goal:
+        mode_rule = ("Solo un número: 1 general, 2 persistencia, 3 permisos, 4 entrada y salida, 5 redes." if es else
+                     "Only a number: 1 general, 2 persistence, 3 permissions, 4 input and output, 5 networking.")
     evidence = "\n".join(
         _clean(f'{c.get("id", "")}: {c.get("text", "")[:460]}')
         for c in excerpts[:4]

@@ -17,10 +17,12 @@ import time
 import zipfile
 from urllib import error, parse, request
 
+import asked
 import engine
+import official
 
-SITES = {"archive":"Internet Archive","wikibooks":"Wikibooks","wikiversity":"Wikiversity","github":"GitHub","peertube":"PeerTube"}
-HOSTS = ("archive.org","wikibooks.org","wikiversity.org","api.github.com","raw.githubusercontent.com","sepiasearch.org")
+SITES = {"archive":"Internet Archive","wikipedia":"Wikipedia","wikibooks":"Wikibooks","wikiversity":"Wikiversity","github":"GitHub","peertube":"PeerTube"}
+HOSTS = ("archive.org","wikipedia.org","wikibooks.org","wikiversity.org","api.github.com","raw.githubusercontent.com","sepiasearch.org")
 AGENT = "free-material-finder/1.0"  # says nothing about who asks
 MAX_REPLY = 8_000_000
 MAX_FILE = 80_000_000
@@ -36,7 +38,11 @@ LANGS = {"es":("spa","es","spanish","español"),"en":("eng","en","english")}
 _CC = re.compile(r"creativecommons\.org/(?:licenses|publicdomain)/([a-z-]+)(?:/(\d\.\d))?",re.I)
 _GIT = {"cc-by-4.0":("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/"),"cc-by-sa-4.0":("CC BY-SA 4.0","https://creativecommons.org/licenses/by-sa/4.0/"),
         "cc0-1.0":("CC0 1.0","https://creativecommons.org/publicdomain/zero/1.0/")}
-_REF = {"archive":re.compile(r"[\w.-]{2,120}"),"wikibooks":re.compile(r"(es|en):[^#<>\[\]|{}\x00-\x1f]{1,200}"),
+# Official documentation comes with the licence of its project. These allow a copy that keeps the author.
+_OPEN = {**_GIT,"apache-2.0":("Apache-2.0","https://www.apache.org/licenses/LICENSE-2.0"),"mit":("MIT","https://opensource.org/license/mit"),
+         "bsd-2-clause":("BSD-2-Clause","https://opensource.org/license/bsd-2-clause"),"mpl-2.0":("MPL-2.0","https://www.mozilla.org/MPL/2.0/"),
+         "gpl-3.0":("GPL-3.0","https://www.gnu.org/licenses/gpl-3.0.html")}
+_REF = {"archive":re.compile(r"[\w.-]{2,120}"),"wikipedia":re.compile(r"(es|en):[^#<>\[\]|{}\x00-\x1f]{1,200}"),"wikibooks":re.compile(r"(es|en):[^#<>\[\]|{}\x00-\x1f]{1,200}"),
         "wikiversity":re.compile(r"(es|en):[^#<>\[\]|{}\x00-\x1f]{1,200}"),"github":re.compile(r"[\w.-]{1,60}/[\w.-]{1,100}"),
         "peertube":re.compile(r"[0-9a-f-]{36}")}
 _DOC = re.compile(r"(?i)\.(?:md|markdown|rst|txt|pdf|epub)$")
@@ -53,6 +59,8 @@ _PAID = re.compile(r"(?i)\b(?:udemy|coursera|pluralsight|lynda\.com|linkedin lea
 _COMMON = re.compile(r"(?i)(?:introducci[oó]n|introduction|cursos?|courses?|tutorial(?:es|s)?|gu[ií]as?|guides?|manual(?:es|s)?|libros?|books?|apuntes|notes|b[aá]sico|basics?|avanzado|advanced|aprender|learn(?:ing)?|gratis|free|de|del|la|el|los|las|en|para|sobre|the|an?|of|to|for|and|y|con|with)")
 lock = threading.Lock()
 job = None
+_few = threading.BoundedSemaphore(3)  # Wikimedia asks for no more than three requests at once
+_kept,KEEP = {},24*3600               # what it answered to a search is good for a day
 
 
 class _Redirects(request.HTTPRedirectHandler):
@@ -71,10 +79,10 @@ def _allowed(url):
         raise ValueError("Unexpected address")
 
 
-def _get(url,limit=MAX_REPLY,timeout=15,data=None):
+def _get(url,limit=MAX_REPLY,timeout=15,data=None,tries=3,patience=20):
     """Bytes of one public address. A reply over the limit is refused, not cut."""
     _allowed(url)
-    for left in (2,1,0):
+    for left in reversed(range(tries)):
         try:
             with _opener.open(request.Request(url,data=data,headers={"User-Agent":AGENT,"Accept":"*/*"}),timeout=timeout) as reply:
                 raw = reply.read(limit+1)
@@ -83,13 +91,29 @@ def _get(url,limit=MAX_REPLY,timeout=15,data=None):
             raise OSError("Answer cut short") from problem
         except error.HTTPError as problem:
             wait = problem.headers.get("Retry-After","")
-            if problem.code not in (429,503) or not left:
+            # The site asks to slow down. Somebody looking at the page is told, instead of waiting that long.
+            if problem.code not in (429,503) or not left or wait.isdecimal() and int(wait)>2*patience:
                 raise
-            # The site asks to slow down.
-            time.sleep(min(20,int(wait)) if wait.isdecimal() else 5)
+            time.sleep(min(patience,int(wait) if wait.isdecimal() else 5))
     if len(raw)>limit:
         raise ValueError("Too large")
     return raw
+
+
+def _wikimedia(url,**query):
+    """One search there. Asking twice for the same thing spends the few requests it allows."""
+    full = url+"?"+parse.urlencode(query)
+    with lock:
+        when,kept = _kept.get(full,(0,None))
+    if kept and time.time()-when<KEEP:
+        return kept
+    with _few:
+        kept = json.loads(_get(full,tries=2,patience=5))
+    with lock:
+        if len(_kept)>300:
+            _kept.clear()
+        _kept[full] = time.time(),kept
+    return kept
 
 
 def _json(url,**query):
@@ -149,19 +173,27 @@ def _archive(words,lang):
 
 
 def _wiki(site):
+    kind = {"wikiversity":"course","wikipedia":"article"}.get(site,"book")
     def search(words,lang):
-        out = []
-        for code in dict.fromkeys((lang,"en")):
-            found = _json(f"https://{code}.{site}.org/w/api.php",action="query",list="search",srsearch=" ".join(words),srlimit=20,format="json")
-            seen = set()
-            for x in found["query"]["search"]:
-                # The whole book, not one of its pages.
-                name = x["title"].split("/")[0]
-                if name in seen or len(seen)==5:
-                    continue
-                seen.add(name)
-                out.append(_row(site,f"{code}:{name}",name,f"https://{code}.{site}.org/wiki/"+parse.quote(name.replace(" ","_")),
-                                ("CC BY-SA 4.0","https://creativecommons.org/licenses/by-sa/4.0/"),SITES[site],"course" if site=="wikiversity" else "book",code,x.get("snippet")))
+        # An encyclopaedia is asked for the pages with every word. A library, for the titles with the first one: "Pan casero" is about "pan con queso".
+        # The recipes of the English cookbook are kept apart from the rest of its books.
+        found = _wikimedia(f"https://{lang}.{site}.org/w/api.php",action="query",list="search",srsearch=" ".join(words) if site=="wikipedia" else "intitle:"+words[0],srlimit=50,format="json",
+                           **({"srnamespace":"0|102"} if (site,lang)==("wikibooks","en") else {}))
+        out,seen = [],set()
+        for x in found["query"]["search"]:
+            # The whole book when the book is about it. When only one page is, as a recipe of a cookbook, that page.
+            if re.search(r"(?i)\b(?:puede referirse|puede hacer referencia|may (?:also )?refer to)\b",_line(x.get("snippet"))):
+                continue  # a list of other pages
+            title = x["title"].removeprefix("Cookbook:")
+            book,_,page = title.partition("/") if site!="wikipedia" else (title,"","")
+            whole = not page or asked.share(book,[words])>0
+            name = book if whole and title==x["title"] else x["title"]
+            if name in seen or len(seen)==(4 if site=="wikipedia" else 12):
+                continue
+            seen.add(name)
+            label = page.split("/")[-1]+" · "+book if not whole else book+" · Cookbook" if title!=x["title"] else name
+            out.append(_row(site,f"{lang}:{name}",label,f"https://{lang}.{site}.org/wiki/"+parse.quote(name.replace(" ","_"),safe="/:(),'"),
+                            ("CC BY-SA 4.0","https://creativecommons.org/licenses/by-sa/4.0/"),SITES[site],kind,lang,x.get("snippet")))
         return out
     return search
 
@@ -170,8 +202,8 @@ def _github(words,lang):
     found = _json("https://api.github.com/search/repositories",q=" ".join([*words,"in:name,description,topics",*("license:"+k for k in _GIT)]),sort="stars",per_page=10)
     def about(x):
         # The search also matches loose pieces of words. What counts is what the project says about itself.
-        said = " ".join([x["full_name"],str(x.get("description") or ""),*x.get("topics",[])]).casefold()
-        return all(w.casefold() in said for w in words)
+        said = " ".join([x["full_name"],str(x.get("description") or ""),*x.get("topics",[])])
+        return asked.share(said,[words])==1
     return [_row("github",x["full_name"],x["full_name"],"https://github.com/"+x["full_name"],_GIT[x["license"]["key"]],x["owner"]["login"],"docs","",x.get("description"),x.get("pushed_at"))
             for x in found["items"] if (x.get("license") or {}).get("key") in _GIT and not x.get("fork") and about(x)][:8]
 
@@ -192,7 +224,7 @@ def _peertube_rows(found):
     return out
 
 
-SEARCH = {"archive":_archive,"wikibooks":_wiki("wikibooks"),"wikiversity":_wiki("wikiversity"),"github":_github,"peertube":_peertube}
+SEARCH = {"archive":_archive,"wikipedia":_wiki("wikipedia"),"wikibooks":_wiki("wikibooks"),"wikiversity":_wiki("wikiversity"),"github":_github,"peertube":_peertube}
 
 
 def _words(text):
@@ -204,30 +236,73 @@ def _words(text):
     return words
 
 
-def search(text,lang="es"):
+def _entries(titles):
+    return _wikimedia("https://es.wikipedia.org/w/api.php",action="query",titles="|".join(titles),prop="langlinks|pageprops",
+                      ppprop="disambiguation",lllang="en",lllimit=50,redirects=1,format="json",formatversion=2)
+
+
+def ways(text,lang="es"):
+    """The subject as it was written, and in English when it was written in Spanish."""
+    _words(text)
+    core = [w for w in asked.subject(text) if not _COMMON.fullmatch(w)] or asked.subject(text)
+    also = []
+    if lang=="es":
+        try:
+            also = asked.english(text,core,_entries)
+        except (OSError,ValueError,KeyError,TypeError,AttributeError):
+            logging.warning("No translation of the search")
+    return [core,*also]
+
+
+def search(text,lang="es",said=None):
     """Results in the language of the course first. A catalogue that fails is named, not hidden."""
-    words = _words(text)
-    # "Course" or "introduction" say what kind of thing it is. The catalogues are asked about the subject.
-    core = [w for w in words if not _COMMON.fullmatch(w)] or words
     lang = lang if lang in LANGS else "en"
-    out,failed = [],[]
-    with concurrent.futures.ThreadPoolExecutor(len(SEARCH)) as pool:
-        for site,found in {k:pool.submit(f,core,lang) for k,f in SEARCH.items()}.items():
-            try:
-                out.append(found.result())
-            except (OSError,ValueError,KeyError,TypeError,AttributeError,error.URLError):
-                logging.warning("No answer from %s",site)
-                failed.append(SITES[site])
-    rows = []
-    for n in range(max(map(len,out),default=0)):
-        rows += [x[n] for x in out if n<len(x)]
-    about = [w.casefold() for w in words]
-    # A catalogue also returns whatever names the subject in passing.
-    rows = [x for x in rows if any(w in (x["title"]+(" "+x["note"] if x["site"] not in ("wikibooks","wikiversity") else "")).casefold() for w in map(str.casefold,core))]
+    said = said or ways(text,lang)
+    core,also = said[0],said[1:]
+    answers,failed,busy,wiki = {},set(),set(),("wikipedia","wikibooks","wikiversity")
+    def ask(plans):
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            for plan,found in {p:pool.submit(SEARCH[p[0]],list(p[1]),p[2]) for p in plans}.items():
+                try:
+                    answers[plan] = found.result()
+                except error.HTTPError as problem:
+                    (busy if problem.code==429 else failed).add(plan[0])
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,error.URLError):
+                    logging.warning("No answer from %s",plan[0])
+                    failed.add(plan[0])
+    unwanted = asked.excluded(text)
+    def about(x):
+        if any(asked.says(x["title"],w) for w in unwanted):
+            return 0
+        return asked.share(x["title"]+(" "+x["note"] if x["site"] not in wiki else ""),said)
+    def rows():
+        lists,seen = list(answers.values()),{}
+        for n in range(max(map(len,lists),default=0)):
+            for x in lists:
+                if n<len(x):
+                    seen.setdefault((x[n]["site"],x[n]["ref"]),x[n])
+        # A catalogue also returns whatever names the subject in passing.
+        # In a cookbook one word of two is enough: bread, or cheese. A video or a project that shares only one is about something else.
+        return [x for x in seen.values() if about(x)>(.49 if x["site"] in wiki else .4 if x["site"]=="archive" and x["kind"]=="book" else .99)]
+    foreign = also[0] if also else core
+    plans = {(k,tuple(core),lang) for k in SEARCH}|({(k,tuple(foreign),"en") for k in (SEARCH if also else wiki)} if lang!="en" else set())
+    ask(sorted(plans))
+    if len(rows())<5:
+        # Few books are about everything that was written at once. The first word of the subject alone, and the sure part of the English.
+        looser = {(k,(w[0],),l) for w,l in [(core,lang),*((x,"en") for x in also)] if len(w)>1 for k in ("archive",) if k not in failed}
+        ask(sorted(looser-plans))
     def rank(x):
-        said = (x["title"]+" "+x["note"]).casefold()
-        return (x["lang"]!=lang,not all(w in x["title"].casefold() for w in about),-sum(w in said for w in about))
-    return dict(results=sorted(rows,key=rank)[:40],failed=failed,sites=list(SITES.values()))
+        # A book or a recipe about half of the subject teaches more than an encyclopaedia entry about all of it.
+        return (-round(about(x)+.6*(x["site"] in ("wikibooks","wikiversity")),2),x["lang"] not in (lang,""),x["lang"]!=lang,x["site"]=="wikipedia",-asked.share(x["title"],said))
+    out,titles,partly = [],set(),0
+    for x in sorted(rows(),key=rank):
+        # The same bulletin year after year, and long lists of old books that share one word.
+        if (x["site"],x["lang"],asked.fold(x["title"])) in titles or x["site"]=="archive" and about(x)<1 and (partly>3 or x["lang"]!=lang):
+            continue
+        titles.add((x["site"],x["lang"],asked.fold(x["title"])))
+        partly += x["site"]=="archive" and about(x)<1
+        out.append(x)
+    return dict(results=out[:40],failed=[SITES[k] for k in SEARCH if k in failed],busy=[SITES[k] for k in SEARCH if k in busy],sites=list(SITES.values()))
 
 
 # ---- bringing what was chosen ----
@@ -268,18 +343,21 @@ def _take_wiki(site):
     def take(ref,folder,room):
         code,_,name = ref.partition(":")
         api = f"https://{code}.{site}.org/w/api.php"
-        info = _json(api,action="query",meta="siteinfo",siprop="rightsinfo",format="json")["query"]["rightsinfo"]
+        info = _wikimedia(api,action="query",meta="siteinfo",siprop="rightsinfo",format="json")["query"]["rightsinfo"]
         rights = licence(info.get("url"))
         if not rights:
             raise ValueError("No free licence")
         # The order of the links in the first page is the order of the book.
         first = _json(api,action="parse",page=name,prop="text",redirects=1,format="json",formatversion=2)["parse"]
-        listed = _json(api,action="query",list="prefixsearch",pssearch=name+"/",pslimit=500,format="json")
+        # An article or one recipe is a single page. Only a whole book has chapters to ask for.
+        alone = site=="wikipedia" or "/" in name or name.startswith("Cookbook:")
+        listed = {"query":{"prefixsearch":[]}} if alone else _json(api,action="query",list="prefixsearch",pssearch=name+"/",pslimit=500,format="json")
+        label = name.removeprefix("Cookbook:").split("/")[-1]
         pages = [x["title"] for x in listed["query"]["prefixsearch"] if x["title"].startswith(name+"/")]
         spot = {t:first["text"].find('title="'+escape(t)) for t in pages}
         pages.sort(key=lambda t:(spot[t]<0,spot[t]))
         total,pages = len(pages)+("continue" in listed),pages[:MAX_PAGES]
-        parts = [f"<h1>{escape(name)}</h1>{first['text']}"]
+        parts = [f"<h1>{escape(label)}</h1>{first['text']}"]
         for n in range(0,len(pages),PER_CALL):
             # The site puts several pages together in one answer, which spares it one request for each.
             ask = "\n".join(f'<div class="{MARK}">{n+k}</div>\n{{{{:{t}}}}}\n' for k,t in enumerate(pages[n:n+PER_CALL]))
@@ -295,16 +373,16 @@ def _take_wiki(site):
         if sum(len(x.encode()) for x in parts)>room:
             raise ValueError("Too large")
         # One book with its chapters, which the importer already reads as such. Loose pages would lose that.
-        with zipfile.ZipFile(folder/(_name(name)+".epub"),"x",zipfile.ZIP_DEFLATED) as book:
+        with zipfile.ZipFile(folder/(_name(label)+".epub"),"x",zipfile.ZIP_DEFLATED) as book:
             for n,(title,text) in enumerate(zip([name,*pages],parts)):
                 book.writestr(f"{n:03d} - {_name(title.split('/',1)[-1])}.html",text)
-        return dict(_row(site,ref,name,f"https://{code}.{site}.org/wiki/"+parse.quote(name.replace(" ","_")),rights,SITES[site],"book",code),left=total-len(pages))
+        return dict(_row(site,ref,label,f"https://{code}.{site}.org/wiki/"+parse.quote(name.replace(" ","_"),safe="/:(),'"),rights,SITES[site],"article" if site=="wikipedia" else "book",code),left=total-len(pages))
     return take
 
 
 def _take_github(ref,folder,room,lang="es"):
     repo = _json("https://api.github.com/repos/"+ref)
-    rights = _GIT.get((repo.get("license") or {}).get("key"))
+    rights = (_OPEN if ref in official.REPOS else _GIT).get((repo.get("license") or {}).get("key"))
     if not rights or repo.get("private"):
         raise ValueError("No free licence")
     branch = repo["default_branch"]
@@ -379,7 +457,7 @@ def _take_peertube(ref,folder,room):
     return row
 
 
-TAKE = {"archive":_take_archive,"wikibooks":_take_wiki("wikibooks"),"wikiversity":_take_wiki("wikiversity"),"github":_take_github,"peertube":_take_peertube}
+TAKE = {"archive":_take_archive,"wikipedia":_take_wiki("wikipedia"),"wikibooks":_take_wiki("wikibooks"),"wikiversity":_take_wiki("wikiversity"),"github":_take_github,"peertube":_take_peertube}
 
 
 def _picks(body):
@@ -422,7 +500,8 @@ def clean(rows):
 def collect(place,body,taken=()):
     """Start bringing the chosen sources. The answer is a job that status() describes. taken: names already in use."""
     global job
-    picks,name = _picks(body),_name(" ".join(_words(body.get("text"))),50)
+    _words(body.get("text"))  # it has to say something
+    picks,name = _picks(body),_name(asked.short(body["text"]),50)
     place = Path(place)
     place.mkdir(mode=0o700,parents=True,exist_ok=True)
     if place.is_symlink():
@@ -464,7 +543,7 @@ def _work(mine,place,name,picks,lang,taken):
                         label,k = f"{_name(row['title'])} ({k})",k+1
                     part.rename(root/label)
                     credit = " · ".join(x for x in (row["title"],row["author"],row["licence"]) if x)
-                    declared[label] = dict(title=credit[:160],kind="book" if row["kind"]=="book" else "unknown",date=row["year"] if re.fullmatch(r"\d{4}",row["year"]) else "",
+                    declared[label] = dict(title=credit[:160],kind="book" if row["kind"] in ("book","article") else "unknown",date=row["year"] if re.fullmatch(r"\d{4}",row["year"]) else "",
                                            author=row["author"],licence=row["licence"],terms=row["terms"],url=row["url"])
                     room -= sum(f.stat().st_size for f in (root/label).rglob("*") if f.is_file())
                     tell(brought=[*mine["brought"],dict(title=row["title"],left=row.get("left",0))])

@@ -44,7 +44,7 @@ The academy starts empty. In **Create course** you choose where to begin:
 
 Any subject will do, about computers or not. With a path or with your material, the way is the same:
 
-1. **Gather your material.** Paste notes, upload up to 12 files (16 MB in total) or leave a folder in `inbox/`. It reads PDF with text, unprotected EPUB, Markdown, HTML, plain text and VTT or SRT subtitles. Then it asks whether to **look for more**: official documentation, free material (Internet Archive, Wikibooks, Wikiversity, GitHub and PeerTube) and forums (Stack Exchange and Hacker News). It shows author and licence, and you choose what goes in. Only the subject you type leaves your computer.
+1. **Gather your material.** Paste notes, upload up to 12 files (16 MB in total) or leave a folder in `inbox/`. It reads PDF with text, unprotected EPUB, Markdown, HTML, plain text and VTT or SRT subtitles. Then it asks whether to **look for more**: official documentation, free material (Internet Archive, Wikipedia, Wikibooks, Wikiversity, GitHub and PeerTube) and forums (Stack Exchange and Hacker News). You can also bring any page you find. It shows author and licence, and you choose what goes in. Only the subject you type leaves your computer.
 2. **Say what it is for.** An exam, work or curiosity, your time and what you already know. «I do not know» is a valid answer.
 3. **Confirm what is in doubt.** When a document does not look like part of the subject, it shows you an excerpt and asks: in, out or for another course. Nothing is created until you answer.
 4. **Read the report.** What your sources cover, what repeats, where they contradict each other and what is missing.

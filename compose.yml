@@ -20,6 +20,7 @@ services:
       - STUDY_LLAMA
       - STUDY_GGUF
       - STUDY_AI_URL
+      - STUDY_AI_LAN
       - STUDY_AI_MODEL
       - STUDY_AI_KEY
       - STUDY_EMBED_MODEL

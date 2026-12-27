@@ -40,7 +40,7 @@ class Net:
     def __init__(self,**sites):
         self.sites,self.asked = sites,[]
 
-    def __call__(self,url,limit=0,timeout=0,data=None):
+    def __call__(self,url,limit=0,timeout=0,data=None,tries=3,patience=20):
         discover._allowed(url)
         self.asked.append(url)
         host = parse.urlsplit(url).hostname
@@ -60,6 +60,7 @@ class Case(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         discover.job = None
+        discover._kept.clear()
 
     def net(self,**sites):
         net = Net(**sites)
@@ -114,7 +115,7 @@ class Discover(Case):
         self.net(wikibooks=wiki,github=dict(items=[repo("ana/linux","cc-by-4.0","Notes"),repo("ana/cooking","cc-by-4.0","Recipes"),repo("ana/linux-x","mit","Linux")]))
         r = discover.search("linux","es")
         self.assertEqual({(x["site"],x["ref"]) for x in r["results"]},{("github","ana/linux"),("wikibooks","es:Linux"),("wikibooks","en:Linux")})
-        self.assertEqual(sorted(r["failed"]),["Internet Archive","PeerTube","Wikiversity"])
+        self.assertEqual(sorted(r["failed"]),["Internet Archive","PeerTube","Wikipedia","Wikiversity"])
         self.assertTrue(all(x["licence"] and x["url"].startswith("https://") and x["where"] for x in r["results"]))
         self.assertEqual(r["results"][0]["ref"],"es:Linux")
         # "Course" alone does not make a result about Linux.
