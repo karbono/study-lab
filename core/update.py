@@ -262,6 +262,9 @@ def install(done=None):
         if row["runtime"]>RUNTIME:
             raise UpdateError("runtime")
         PLACE.mkdir(mode=0o700,parents=True,exist_ok=True)
+        # What was left by an update that a power cut stopped. Only one runs at a time.
+        for left in PLACE.glob(".new-*"):
+            shutil.rmtree(left,ignore_errors=True) if left.is_dir() else left.unlink(missing_ok=True)
         if shutil.disk_usage(PLACE).free<row["size"]*6+50_000_000:
             raise UpdateError("space")
         raw = _get("study-lab.tar.gz",MAX_SIZE)
@@ -305,11 +308,15 @@ def install(done=None):
 def _keep(name):
     """A copy of the progress before changing, in case the new version had to be left."""
     target = PLACE/"before.tar.gz"
-    with tempfile.NamedTemporaryFile(dir=PLACE,delete=False) as tmp:
-        with tarfile.open(fileobj=tmp,mode="w:gz") as tar:
-            for f in sorted(PLACE.parent.glob("*.json")):
-                if f.is_file() and not f.is_symlink():
-                    tar.add(f,f.name)
+    with tempfile.NamedTemporaryFile(dir=PLACE,prefix=".new-",delete=False) as tmp:
+        try:
+            with tarfile.open(fileobj=tmp,mode="w:gz") as tar:
+                for f in sorted(PLACE.parent.glob("*.json")):
+                    if f.is_file() and not f.is_symlink():
+                        tar.add(f,f.name)
+        except BaseException:
+            os.unlink(tmp.name)
+            raise
     os.replace(tmp.name,target)
 
 

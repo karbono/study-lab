@@ -47,6 +47,7 @@ _ROLES = (
     ("example",r"ejemplos?|examples?|demos?"),
 )
 _ROLE = [(role,re.compile(r"(?i)^\W*(?:\d+[.)]?\s*)?(?:"+pattern+r")\b")) for role,pattern in _ROLES]
+_BEST_PRACTICE = re.compile(r"(?i)^\W*(?:\d+[.)]?\s*)?(?:(?:buenas|mejores)\s+pr[aá]cticas|pr[aá]cticas\s+recomendadas|(?:best|good)\s+practices)\b")
 _ROLE_WORD = re.compile(r"(?i)\b(?:"+"|".join(p for _,p in _ROLES)+r"|teor[ií]a|theory|guiad[oa]s?|final|resuelt[oa]s?)\b")
 _FENCE = re.compile(r"(?ms)^(```|~~~)([^\n]*)\n(.*?)^\1[ \t]*$")
 _HINT = re.compile(r"(?im)^\s*(?:[-*]\s*)?(?:\*\*)?(?:pista|hint)(?:\*\*)?\s*:\s*(.+)$")
@@ -102,6 +103,8 @@ def _slug(text):
 
 
 def role(title):
+    if _BEST_PRACTICE.search(title):
+        return "theory"
     for name,pattern in _ROLE:
         if pattern.search(title):
             return name

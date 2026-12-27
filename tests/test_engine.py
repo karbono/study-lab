@@ -234,3 +234,162 @@ trailer << /Root 1 0 R /Size 6 >>
         self.assertIn("autocontenida", sys_c)
         self.assertIn("Fragmento (abc):", usr_c)
         self.assertEqual(n_c, 220)
+
+    def test_rst_headings_code_blocks_and_directives(self):
+        rst_doc = (
+            ".. _intro_anchor:\n\n"
+            "**************\n"
+            "Inventory Guide\n"
+            "**************\n\n"
+            ".. toctree::\n"
+            "   :maxdepth: 2\n\n"
+            "   other_page\n\n"
+            "Use ``ansible-inventory`` to inspect hosts. See :ref:`more <details>`.\n\n"
+            "Listing hosts\n"
+            "=============\n\n"
+            ".. note::\n"
+            "   Keep your inventory in version control.\n\n"
+            ".. warning::\n\n"
+            "   Run it first with:\n\n"
+            "   .. code-block:: bash\n\n"
+            "      ansible-inventory --graph\n\n"
+            ".. tabs::\n\n"
+            "   Text inside a tab.\n\n"
+            "Call :py:func:`os.path.join` or :func:`__init__`, and see :doc:`/guide/my_page`.\n\n"
+            ".. py:function:: run(cmd)\n\n"
+            "   Runs a command.\n\n"
+            ".. tab-set::\n\n"
+            "   .. tab-item:: Fedora\n\n"
+            "      .. prompt:: bash $\n\n"
+            "         # as root\n\n"
+            "         :key: value\n"
+            "         dnf install ansible\n\n"
+            ".. |name| replace:: Ansible\n\n"
+            "List all hosts in YAML format:\n\n"
+            ".. code-block:: bash\n"
+            "   :caption: Check inventory\n\n"
+            "   ansible-inventory -i inventory.ini --list\n"
+        )
+        (self.root / "guide.rst").write_text(rst_doc, encoding="utf-8")
+        course = engine.build(self.root, "en", "RST Demo")
+        titles = [c["title"] for c in course["chunks"]]
+        all_text = "\n".join(c["text"] for c in course["chunks"])
+        self.assertTrue(any("Inventory Guide" in t for t in titles))
+        self.assertTrue(any("Listing hosts" in t for t in titles))
+        self.assertNotIn(".. _intro_anchor:", all_text)
+        self.assertNotIn(".. toctree::", all_text)
+        self.assertNotIn(".. code-block::", all_text)
+        self.assertNotIn("**************", all_text)
+        self.assertNotIn("::", all_text)
+        self.assertIn("ansible-inventory --graph", all_text)
+        self.assertIn("Text inside a tab.", all_text)
+        for part in ("`os.path.join` or `__init__`","see my page","`run(cmd)`","**Fedora**","dnf install ansible",":key: value"):
+            self.assertIn(part, all_text)
+        self.assertNotIn("as root", " ".join(titles))
+        self.assertNotIn("replace", all_text)
+        self.assertIn("Keep your inventory in version control.", all_text)
+        self.assertIn("`ansible-inventory`", all_text)
+        self.assertIn("See more.", all_text)
+        self.assertTrue(any("ansible-inventory -i inventory.ini --list" in e["answer"] for e in course["exercises"]))
+
+    def test_epub_ocr_skips_notice_strips_head_and_splits_parts(self):
+        import zipfile
+        epub = self.root / "2014_sample_book.epub"
+        with zipfile.ZipFile(epub, "w") as z:
+            z.writestr("EPUB/content.opf", "<package><metadata><dc:title>Sample Book</dc:title></metadata></package>")
+            z.writestr("EPUB/notice.html", "<html><body><p>Notice This book was produced in EPUB format by the Internet Archive.</p></body></html>")
+            z.writestr("EPUB/nav.xhtml", "<html><body><h1></h1></body></html>")
+            for n in range(1, 41):
+                extra = "<h1>$title</h1>" if n == 20 else ""
+                z.writestr(f"EPUB/page_{n}.html", f"<html><head><title>Page {n}</title></head><body>{extra}<p>Contenido real de la pagina numero {n} sobre comandos y ficheros en Linux.</p></body></html>")
+        course = engine.build(self.root, "es", "Sample")
+        all_text = "\n".join(c["text"] for c in course["chunks"])
+        titles = [c["title"] for c in course["chunks"]]
+        self.assertNotIn("Internet Archive", all_text)
+        self.assertNotIn("Page 1", all_text)
+        self.assertNotIn("Page 20", all_text)
+        self.assertFalse(any("$title" in t for t in titles))
+        # Long headingless OCR book is split into multiple readable parts instead of one monolith
+        parts = {t.partition(" › ")[0] for t in titles if " › " in t}
+        self.assertGreaterEqual(len(parts), 2)
+        self.assertTrue(all("Sample Book · Parte" in p for p in parts))
+
+    def test_cards_do_not_repeat_and_skip_indexes_and_halves(self):
+        for name in ("uno","dos"):
+            (self.root/f"{name}.md").write_text(f"# Tema {name}\n\nLos Pods son las unidades más pequeñas que se pueden crear en Kubernetes, según el tema {name}.\n",encoding="utf-8")
+        (self.root/"tres.md").write_text("# Libro\n\nInstalar Git 12 Configurar 18 Ayuda 21 Ramas 34 Fusionar 41 Servidores 57 Resumen 63\n\n## Ramas\n\nUna rama es un puntero a un commit. Se mueve con cada commit nuevo que haces en ella.\n",encoding="utf-8")
+        course = engine.build(self.root,"es","Demo")
+        asked = [c["question"] for c in course["cards"]]
+        self.assertEqual(asked.count("¿Qué son los Pods?"),1)
+        self.assertEqual(len(asked),len(set(asked)),asked)
+        self.assertFalse([c for c in course["cards"] if "Configurar 18" in c["answer"]])
+        book = next(x for x in course["lessons"] if x["title"]!="uno" and "rama" in x["summary"].lower())
+        self.assertNotIn("Configurar 18",book["summary"])
+
+    def test_parts_of_a_page_that_are_not_text(self):
+        import time
+        self.assertEqual(engine._without("İ<style/>uno<style>x</style>dos",("style",)),"İ<style/>unodos")
+        self.assertEqual(engine._without("a<HEAD><title>x</title></head >b<script>1</script>c<style>d",("head","script","style")),"abc<style>d")
+        start = time.monotonic()
+        engine._without("<script>"*200_000,("head","script","style"))
+        self.assertLess(time.monotonic()-start,5)
+
+    def test_epub_with_few_titles_keeps_its_chapters(self):
+        import zipfile
+        with zipfile.ZipFile(self.root/"largo.epub","w") as z:
+            for n in range(1,121):
+                z.writestr(f"p{n:03}.xhtml",f"<html><body>{f'<h1>Capítulo {n//40+1}: Redes</h1>' if n%40==1 else ''}<p>La página {n} explica cómo viaja un paquete por la red.</p></body></html>")
+        titles = {c["title"] for c in engine.build(self.root,"es","Redes")["chunks"]}
+        for n in (1,2,3):
+            self.assertIn(f"Capítulo {n}: Redes",titles)
+
+    def test_epub_keeps_the_text_of_odd_titles(self):
+        import zipfile
+        with zipfile.ZipFile(self.root/"libro.epub","w") as z:
+            z.writestr("a.xhtml","<html><body><h1>Shell</h1><p>El shell expande las variables antes de ejecutar.</p><h2>La variable $PATH</h2><p>Dice dónde buscar los programas.</p>"
+                "<h2>Redirigir con &lt; y &gt;</h2><p>Cambian la entrada y la salida.</p><h2>$titulo</h2><p>Este texto sigue siendo del capítulo.</p></body></html>")
+        course = engine.build(self.root,"es","Shell")
+        titles = " ".join(c["title"] for c in course["chunks"])
+        text = " ".join(c["text"] for c in course["chunks"])
+        self.assertIn("$PATH",titles)
+        self.assertNotIn("$titulo",titles)
+        for part in ("buscar los programas","la entrada y la salida","sigue siendo del capítulo"):
+            self.assertIn(part,text)
+
+    def test_cards_ask_real_questions_without_leaking_answer_or_boilerplate(self):
+        md = (
+            "# Documentación\n\n"
+            "**¡Bienvenido a la documentación en Castellano!** Esta página solo enlaza a secciones.\n\n"
+            "## Bake\n\n"
+            "Bake is an abstraction for the `docker build` command that lets you manage your build configuration consistently across your team.\n\n"
+            "## Drenar un nodo de forma segura\n\n"
+            "Antes de realizar tareas de mantenimiento en un nodo del clúster debes expulsar los pods en ejecución de forma controlada.\n"
+        )
+        (self.root / "guia.md").write_text(md, encoding="utf-8")
+        course = engine.build(self.root, "es", "Demo")
+        qs = [c["question"] for c in course["cards"]]
+        ans = [c["answer"] for c in course["cards"]]
+        self.assertTrue("¿Qué es Bake?" in qs, qs)
+        self.assertTrue(any(q.startswith("Resume el punto clave de ") and q.endswith("Drenar un nodo de forma segura") for q in qs), qs)
+        self.assertFalse(any("¡Bienvenido" in a for a in ans))
+        for c in course["cards"]:
+            self.assertNotIn(c["answer"][:35], c["question"])
+        # Lesson summary skips the welcome boilerplate
+        self.assertIn("Bake is an abstraction", course["lessons"][0]["summary"])
+
+    def test_html_doc_strips_permalink_anchors_nav_bar_and_feedback_sections(self):
+        import webpage
+        html = (
+            "<html><body>"
+            "<h2>2.5. Querying a Table <a href='#top'>#</a></h2>"
+            "<p>Use SELECT to retrieve rows from a table.</p>"
+            "<p>Prev | Up | Next</p>"
+            "<h2>Submit correction</h2>"
+            "<p>If you see anything in the documentation that is not correct, use this form.</p>"
+            "</body></html>"
+        )
+        parts = webpage.sections("doc", html)
+        self.assertEqual(len(parts), 1)
+        self.assertEqual(parts[0][0], "2.5. Querying a Table")
+        self.assertIn("Use SELECT", parts[0][1])
+        self.assertNotIn("Prev | Up | Next", parts[0][1])

@@ -1,9 +1,12 @@
+import base64
+import io
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "core" / "ai"), str(ROOT / "core" / "importer")]
@@ -136,8 +139,30 @@ class ImporterTest(unittest.TestCase):
 
 
 class MobileLibrary(unittest.TestCase):
+    def test_a_damaged_book_does_not_drop_the_rest(self):
+        """Its list of files is fine and the text inside does not unpack."""
+        import library
+        rows = {}
+        for name,inside in (("libro.epub","uno.xhtml"),("tema.docx","word/document.xml")):
+            pack = io.BytesIO()
+            with zipfile.ZipFile(pack,"w",zipfile.ZIP_DEFLATED) as z:
+                z.writestr(inside,"".join(f"<p>Párrafo {n*n} de prueba</p>" for n in range(300)))
+            raw = bytearray(pack.getvalue())
+            start = raw.index(inside.encode())+len(inside)
+            raw[start:start+60] = b"\xff"*60
+            rows[name] = bytes(raw)
+        encode = lambda b:base64.b64encode(b).decode()
+        pack = library.prepare(None,dict(id="linux-roto",title="Linux",lang="es",lab="theory",topic="linux",files=[
+            dict(name="notas.md",data=encode("# Permisos\n\nLa orden chmod cambia los permisos de un fichero de Linux.\n".encode())),
+            *(dict(name=k,data=encode(v)) for k,v in rows.items())]))
+        self.assertIn("chmod",pack["chunks"][0]["text"])
+        self.assertEqual({c["source"] for c in pack["chunks"]},{"notas.md"})
+        said = "\n".join(pack["warnings"])
+        self.assertIn("libro.epub",said)
+        self.assertIn("tema.docx",said)
+
     def test_epub(self):
-        import io, zipfile, base64, library
+        import library
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, "w") as archive:
             archive.writestr("text/01.xhtml","<p>Deploy a cloud resource</p>")
@@ -174,7 +199,7 @@ class MobileLibrary(unittest.TestCase):
         self.assertIn("banetón", text)
         self.assertNotIn("directorio de materiales", text)
         problems = pack["inventory"]["problems"]
-        self.assertTrue(any(p["file"].endswith(".docx") and p["reason"] == "convert" for p in problems))
+        self.assertTrue(any(p["file"].endswith(".docx") and p["reason"] == "office" for p in problems))
         warnings = "\n".join(pack["warnings"])
         self.assertIn("vacio.md", warnings)
         self.assertIn("roto.pdf", warnings)

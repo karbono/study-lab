@@ -184,7 +184,7 @@ async function runViewport(vp) {
     await ep.addInitScript(t => localStorage.setItem("study-theme", t), th);
     await ep.route("**/*.css*", r => r.abort());
     let pages = 0;  // without its styles the page may try to leave before the colour is read
-    await ep.route("**/*", r => r.request().isNavigationRequest() && pages++ ? r.abort() : r.fallback());
+    await ep.route("**/*", r => r.request().isNavigationRequest() && pages++ ? r.fulfill({ status: 204 }) : r.fallback());
     await ep.route("**/app.js*", r => r.abort());
     await ep.goto(base + "/portable/index.html?view=updates", { waitUntil: "domcontentloaded" });
     const bg = await ep.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);

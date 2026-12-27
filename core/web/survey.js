@@ -90,7 +90,7 @@
         const p = pace(plan, 0, today());
         line.textContent = p.over ? t("That date has already passed.", "Esa fecha ya ha pasado.")
           : !plan.minutes ? t("No timetable. You study when you can.", "Sin horario. Estudias cuando puedas.")
-          : time(plan.minutes * plan.days) + t(" a week", " a la semana") + (p.have != null ? " · " + time(p.have) + (plan.date ? t(" until ", " hasta el ") + nice(plan.date) : t(" in total", " en total")) : "");
+          : time(plan.minutes * plan.days) + t(" a week", " a la semana") + (p.left === 0 ? " · " + t("Today is the date.", "Hoy es la fecha.") : p.have != null ? " · " + time(p.have) + (plan.date ? t(" until ", " hasta el ") + nice(plan.date) : t(" in total", " en total")) : "");
       };
       const target = field("target", TARGET[plan.goal](), "text", plan.target, v => set("target", v), { maxLength: 120 });
       const both = (k, v) => { set(k, v); say(); };
@@ -153,7 +153,9 @@
       partly: () => [t("Partly scanned", "Escaneados en parte"), t("Only the pages with text were read.", "Solo se han leído las páginas con texto.")],
       image: () => [t("Images", "Imágenes"), t("Their text is not read.", "No se lee su texto.")],
       transcript: () => [t("Videos or audio without subtitles", "Vídeos o audios sin subtítulos"), t("Add their .srt or .vtt file.", "Añade su archivo .srt o .vtt.")],
-      convert: () => [t("Formats that are not read", "Formatos que no se leen"), t("Save them as PDF, EPUB or text.", "Guárdalos como PDF, EPUB o texto.")],
+      convert: () => [t("Formats that are not read", "Formatos que no se leen"), t("Save them as PDF, EPUB, Word or text.", "Guárdalos como PDF, EPUB, Word o texto.")],
+      office: () => [t("Files that cannot be opened", "Archivos que no se pueden abrir"), t("They may be damaged or have a password.", "Pueden estar dañados o tener contraseña.")],
+      anki: () => [t("Anki decks in the new format", "Mazos de Anki en el formato nuevo"), t("Export them again for older versions of Anki.", "Expórtalos otra vez para versiones antiguas de Anki.")],
       masked: () => [t("With passwords or keys as examples", "Con contraseñas o claves de ejemplo"), t("The values were hidden. The rest was read.", "Los valores se han tapado. El resto se ha leído.")],
       advert: () => [t("Advertising", "Publicidad"), t("Offers and social media. Left out.", "Ofertas y redes sociales. Se han dejado fuera.")],
       repeated: () => [t("Repeated", "Repetidos"), t("They say the same as another file.", "Dicen lo mismo que otro archivo.")],
@@ -185,9 +187,17 @@
         t("Reload the .vtt or .srt file next to the recording below.", "Vuelve a cargar el archivo .vtt o .srt junto a la grabación aquí abajo."),
       ],
       convert: () => [
-        t("For Word, PowerPoint or ODT files, open them in LibreOffice and export as PDF.", "Para Word, PowerPoint u ODT, ábrelos en LibreOffice y expórtalos como PDF."),
+        t("For old Word or PowerPoint files (.doc, .ppt) and spreadsheets, open them in LibreOffice and save them as .docx, .pptx or PDF.", "Para Word o PowerPoint antiguos (.doc, .ppt) y hojas de cálculo, ábrelos en LibreOffice y guárdalos como .docx, .pptx o PDF."),
         t("For MOBI, AZW3 or DJVU ebooks, convert them to EPUB with Calibre.", "Para libros MOBI, AZW3 o DJVU, conviértelos a EPUB con Calibre."),
         t("For ZIP, RAR or 7z archives, unpack them with 7-Zip or your file manager and upload the documents inside.", "Para archivos ZIP, RAR o 7z, descomprímelos con 7-Zip o tu gestor de archivos y sube los documentos de dentro."),
+      ],
+      office: () => [
+        t("Open it with its program or with LibreOffice, remove the password if it has one, and save a new copy.", "Ábrelo con su programa o con LibreOffice, quítale la contraseña si la tiene y guarda una copia nueva."),
+        t("If it still fails, export it as PDF. Then reload only that file below.", "Si sigue fallando, expórtalo como PDF. Después vuelve a cargar solo ese archivo aquí abajo."),
+      ],
+      anki: () => [
+        t("In Anki: File → Export, choose the deck and tick “Support older Anki versions”.", "En Anki: Archivo → Exportar, elige el mazo y marca «Compatible con versiones antiguas de Anki»."),
+        t("Or export it as “Notes in Plain Text (.txt)”. Then reload only that file below.", "O expórtalo como «Notas en texto plano (.txt)». Después vuelve a cargar solo ese archivo aquí abajo."),
       ],
       language: () => [
         t("You can study it in its original language by switching the course language below.", "Puedes estudiarlo en su idioma original cambiando el idioma del curso aquí abajo."),
@@ -285,13 +295,14 @@
         mark();
         for (const k of PARTS) parts.querySelector("#part-" + k).checked = some(k) && wanted(plan).includes(k);
         const list = PARTS.filter(k => k !== "tests" && some(k) && wanted(plan).includes(k));  // questions are asked at the end
-        const next = choice("main", t("What should come first in each chapter?", "¿Qué va primero en cada capítulo?"), [["", t("The explanation", "La explicación")], ...list.map(k => [k, PART[k].name()])], plan.main, v => set({ main: v }));
+        const shownMain = list.includes(plan.main) ? plan.main : "";
+        const next = choice("main", t("What should come first in each chapter?", "¿Qué va primero en cada capítulo?"), [["", t("The explanation", "La explicación")], ...list.map(k => [k, PART[k].name()])], shownMain, v => set({ main: v }));
         next.hidden = !list.length;
         // Only when its answers change: the button in use stays where it is.
         const said = list.join();
         if (!main) { main = next; main.dataset.said = said; }
         else if (main.dataset.said !== said) { next.dataset.said = said; main.replaceWith(next); main = next; }
-        else for (const b of main.querySelectorAll(".pick")) { const on = b.dataset.value === plan.main; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+        else for (const b of main.querySelectorAll(".pick")) { const on = b.dataset.value === shownMain; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
       };
       paint();
       return el("div", "stack format-choice", presets, el("fieldset", "question", el("legend", "", t("What it includes", "Qué incluye")), parts), main);
@@ -359,7 +370,7 @@
         status.setAttribute("role", "status");
         const picker = el("input", "");
         picker.type = "file";
-        picker.accept = ".pdf,.epub,.md,.txt,.rst,.html,.htm,.vtt,.srt,.url";
+        picker.accept = ".pdf,.epub,.docx,.pptx,.odt,.odp,.apkg,.md,.txt,.rst,.html,.htm,.vtt,.srt,.url";
         picker.hidden = true;
         const trigger = btn(labelText || t("Reload this file", "Volver a cargar este archivo"), () => picker.click(), false, { disabled: busy });
         picker.onchange = async () => {

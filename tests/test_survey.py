@@ -137,7 +137,7 @@ class Material(unittest.TestCase):
         before = self.snapshot()
         shown = self.draft(plan=dict(goal="work"))["draft"]
         self.assertEqual({p["file"]:p["reason"] for p in shown["inventory"]["problems"]},
-                         {"copia.md":"repeated","vacio.txt":"empty","escaneado.pdf":"scanned","foto.jpg":"image","temario.docx":"convert","clase.mp4":"transcript"})
+                         {"copia.md":"repeated","vacio.txt":"empty","escaneado.pdf":"scanned","foto.jpg":"image","temario.docx":"office","clase.mp4":"transcript"})
         self.assertEqual(self.snapshot(),before)
 
     @unittest.skipUnless(shutil.which("pdftotext"),"poppler")
@@ -460,6 +460,13 @@ class Material(unittest.TestCase):
     def test_plan_of_an_update_is_refused(self):
         with patch.dict(catalog.drafts,{"t":dict(update=True,pack={},state=None)}):
             self.assertEqual(catalog.change("plan",dict(token="t",plan={}))[0],400)
+
+    def test_update_preview_keeps_course_plan(self):
+        saved_plan = dict(survey.DEFAULTS, minutes=30, days=5, date="2027-02-01")
+        item = dict(pack=dict(id="demo",title="Demo",lang="es",lab="theory",chunks=[],cards=[],lessons=[],objectives=[],exercises=[],warnings=[]),
+                    update=True,state=None,plan=None)
+        with patch.dict(catalog.metadata,{"demo":dict(plan=saved_plan)}):
+            self.assertEqual(catalog._preview(item)["plan"],saved_plan)
 
     def test_language(self):
         say = lambda text: survey.language([dict(text=text)]*3)

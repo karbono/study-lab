@@ -11,6 +11,7 @@ import gzip
 from io import BytesIO
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import random
@@ -200,9 +201,28 @@ def write_progress(path,state, base):
             return False, cur_state, cur_hash
         # Sorted, indented JSON keeps git diffs small and readable.
         raw = (json.dumps(state, indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode()
+        if cur_hash and cur_state is None:
+            # What cannot be read may still be mended by hand. It is set aside once, before writing over it.
+            aside = path.with_name(f"{path.name}.damaged-{cur_hash[:12]}")
+            if not aside.exists():
+                with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
+                    try:
+                        with open(path,"rb") as damaged:
+                            shutil.copyfileobj(damaged,tmp)
+                        tmp.close()
+                        os.replace(tmp.name,aside)
+                    except BaseException:
+                        Path(tmp.name).unlink(missing_ok=True)
+                        raise
+                logging.warning("Damaged progress kept as %s",aside.name)
         with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
-            tmp.write(raw)
-        os.replace(tmp.name,path)
+            try:
+                tmp.write(raw)
+                tmp.close()
+                os.replace(tmp.name,path)
+            except BaseException:
+                Path(tmp.name).unlink(missing_ok=True)  # a full disk must not fill up with halves
+                raise
         return True, state, hashlib.sha256(raw).hexdigest()
 
 
@@ -638,18 +658,26 @@ def _change_version(action):
             raise update.UpdateError("busy")
         if update.status()["step"]:
             raise update.UpdateError("busy")
-        if action=="back":
-            update.back()
-            threading.Thread(target=restart,daemon=True).start()
-        else:
-            update.allowed()
-            def work():
-                try:
-                    update.install(restart)
-                except update.UpdateError:
-                    pass
-            update._step("download")
+        # Neither a copy that is being made nor one that would begin now. The restart lets it go.
+        if not backup.lock.acquire(blocking=False):
+            raise update.UpdateError("busy")
+        def work():
+            try:
+                restart() if action=="back" else update.install(restart)
+            except update.UpdateError:
+                pass
+            finally:
+                backup.lock.release()
+        try:
+            if action=="back":
+                update.back()
+            else:
+                update.allowed()
+                update._step("download")
             threading.Thread(target=work,daemon=True).start()
+        except BaseException:
+            backup.lock.release()
+            raise
     else:
         raise update.UpdateError("action")
     return update.status()

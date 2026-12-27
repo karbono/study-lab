@@ -18,7 +18,7 @@ USES = ("cards","examples","exercises","diagrams","search")
 DEFAULTS = dict(goal="learn",target="",date=None,hours=None,minutes=None,days=5,level="new",videos=None,search="no",ai="no",uses=[],parts=None,main="")
 KINDS = {"pdf":{".pdf"},"ebook":{".epub",".mobi",".azw3",".djvu",".cbz",".cbr"},"web":{".html",".htm",".url"},
          "notes":{".md",".txt",".rst"},"subtitles":{".vtt",".srt"},"video":{".mp4",".webm",".mkv",".mov"},"audio":{".mp3",".wav",".m4a"},
-         "image":{".jpg",".jpeg",".png",".webp",".tif",".tiff",".heic"},"office":{".docx",".doc",".odt",".pptx",".ppt",".odp",".xlsx"},
+         "image":{".jpg",".jpeg",".png",".webp",".tif",".tiff",".heic"},"office":{".docx",".doc",".odt",".pptx",".ppt",".odp",".xlsx"},"cards":{".apkg"},
          "archive":{".zip",".rar",".7z",".tar",".gz"}}
 MAX_FILES = 20000
 BRIEF = 0.25  # of the reading time, for whoever studies with the summaries
@@ -122,7 +122,9 @@ def inventory(root,skipped=None,chunks=()):
         reason = skipped.get(name)
         if sort=="image":
             reason = "image"
-        elif sort in ("office","archive") or (sort=="ebook" and path.suffix.lower()!=".epub"):
+        elif reason in ("office","anki"):
+            pass
+        elif path.suffix.lower() not in engine.TEXT and sort in ("office","archive","ebook"):
             reason = "convert"
         elif reason=="empty" and sort=="pdf":
             reason = "scanned"

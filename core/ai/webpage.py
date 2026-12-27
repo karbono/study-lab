@@ -35,7 +35,7 @@ class _Page(HTMLParser):
         self.text,self.glue,self.link = [],False,None
         if self.heading:
             self.heading = False
-            if text := " ".join(re.sub("[\1\2]","",text).split()):
+            if text := re.sub(r"(?:\s+#+|\s*¶+)\s*$",""," ".join(re.sub("[\1\2]","",text).split())):
                 self.above = [x for x in self.above if x[0]<self.level]
                 # "Problem" or "Solution" says nothing without the title it belongs to.
                 name = f"{self.above[-1][1]} › {text}" if self.above and LABEL.match(text) else text
@@ -245,6 +245,200 @@ def page(text):
     return name or None,re.sub(r"\n{3,}","\n\n",_flow(body)).strip()
 
 
+_RST_ADORN = re.compile(r"^([#*=~^\"'`+:._-])\1{2,}\s*$")
+_RST_CODE = re.compile(r"^\.\.\s+(?:code-block|sourcecode|code-tab|code|prompt|doctest|testcode|parsed-literal|console|ipython)::[ \t]*(\S*).*$",re.I)
+_RST_ADMON = re.compile(r"^\.\.\s+(?:note|warning|tip|important|caution|attention|hint|danger|error|seealso|admonition)::(.*)$",re.I)
+_RST_DROP = re.compile(r"^\.\.\s+(?:toctree|contents|image|figure|meta|raw|index|include|literalinclude|versionadded|versionchanged|deprecated|highlight|default-domain|module|currentmodule|testsetup|testcleanup)::",re.I)
+# What names something, and what is the label of a piece, stay in front of their text.
+_RST_NAMES = re.compile(r"(?i)(?:^|:)(?:function|method|class|classmethod|staticmethod|attribute|data|exception|option|cmdoption|envvar|confval|program|describe|command|macro|type)$")
+_RST_TITLES = re.compile(r"(?i)^(?:tab|tab-item|group-tab|dropdown|card|grid-item-card|rubric|topic|sidebar)$")
+_RST_LABEL = re.compile(r"^\.\.\s+_[^:\n]+:\s*$")
+_RST_OPT = re.compile(r"^\s+:[A-Za-z0-9_-]+:(?:\s.*)?$")
+
+
+def _rst_inline(line):
+    """Turn reStructuredText inline roles and double backticks into plain Markdown."""
+    if len(line)>5000:  # not a line that somebody wrote
+        return line
+    # External links: `Label <https://...>`_
+    line = re.sub(r"`([^`<>]+?)\s*<(https?://[^>\s]+)>`__?",lambda m:f"[{m[1].strip()}]({m[2]})",line)
+    # Roles with explicit label: :ref:`Label <target>`
+    line = re.sub(r"(?::[a-zA-Z0-9_+-]+)+:`([^`<>]+?)\s*<[^`<>]+>`",lambda m:m[1].strip(),line)
+    # A slug is read as words: :ref:`slug`, :doc:`path`
+    line = re.sub(r":(?:std:)?(?:ref|doc|numref):`([^`]+)`",lambda m:m[1].strip().rsplit("/",1)[-1].replace("_"," "),line)
+    line = re.sub(r":(?:std:)?(?:term|abbr|guilabel|menuselection|dfn|emphasis|strong|sup|sub|title):`([^`]+)`",r"\1",line)
+    # Any other names something as it is written: :command:`foo`, :py:func:`os.path.join`
+    line = re.sub(r"(?::[a-zA-Z0-9_+-]+)+:`([^`]+)`",r"`\1`",line)
+    # Double backticks -> single backticks
+    line = re.sub(r"``([^`\n]+)``",r"`\1`",line)
+    # Footnote references like [#f1]_
+    line = re.sub(r"\s*\[(?:#?[A-Za-z0-9_-]+|#)\]_", "", line)
+    return line
+
+
+def rst(text,depth=0):
+    """(title, markdown) of a reStructuredText page: headings become #, code-blocks become fences, directives disappear."""
+    lines = text.replace("\r\n","\n").split("\n")
+    out,levels,first = [],{},None
+    i,n = 0,len(lines)
+
+    def indent_of(s):
+        return len(s) - len(s.lstrip(" \t"))
+
+    def consume_block(start,base_indent):
+        """Collect an indented block following a directive, stopping at the first unindented non-blank line."""
+        block,j = [],start
+        while j<n:
+            ln = lines[j]
+            if not ln.strip():
+                block.append("")
+                j += 1
+                continue
+            if indent_of(ln) > base_indent:
+                block.append(ln)
+                j += 1
+            else:
+                break
+        while block and not block[-1].strip():
+            block.pop()
+            j -= 1
+        return block,j
+
+    def heading(title_text,key):
+        nonlocal first
+        clean = _rst_inline(title_text).strip()
+        if not clean:
+            return
+        if key not in levels:
+            levels[key] = min(4, len(levels)+1)
+        if first is None:
+            first = clean[:100]
+        out.append("#"*levels[key] + " " + clean)
+
+    while i<n:
+        line = lines[i]
+        stripped = line.strip()
+        # Overline + title + underline heading
+        if (m1 := _RST_ADORN.match(line)) and i+2<n and lines[i+1].strip():
+            if (m2 := _RST_ADORN.match(lines[i+2])) and m1[1]==m2[1] and len(lines[i+2].strip())>=len(lines[i+1].strip())-2:
+                heading(lines[i+1], ("over", m1[1]))
+                i += 3
+                continue
+        # Title + underline heading
+        if stripped and not stripped.startswith("..") and i+1<n and (m2 := _RST_ADORN.match(lines[i+1])):
+            if len(lines[i+1].strip()) >= min(3, len(stripped)) and len(stripped) <= 140 and not re.match(r"^\s*(?:[-*+]\s|\||\+-)", line):
+                heading(stripped, ("under", m2[1]))
+                i += 2
+                continue
+        # Internal anchor label: .. _foo:
+        if _RST_LABEL.match(stripped):
+            i += 1
+            continue
+        # Code block directive: .. code-block:: lang
+        if cm := _RST_CODE.match(stripped):
+            base = indent_of(line)
+            lang = cm[1].lower() if cm[1] and cm[1].lower() not in ("none","text","default") else ""
+            block,j = consume_block(i+1,base)
+            # Strip :option: lines at top of directive block
+            k = 0
+            while k<len(block) and _RST_OPT.match(block[k]):  # only what is next to the mark
+                k += 1
+            body_lines = block[k:]
+            if body_lines:
+                cut = min(indent_of(x) for x in body_lines if x.strip())
+                code_body = "\n".join(x[cut:] if x.strip() else "" for x in body_lines).rstrip()
+                fence = "~~~" if "```" in code_body else "```"
+                out.append(f"{fence}{lang}\n{code_body}\n{fence}")
+            i = j
+            continue
+        # Admonition: keep its body text as readable prose
+        if am := _RST_ADMON.match(stripped):
+            base = indent_of(line)
+            lead = _rst_inline(am[1].strip())
+            if lead:
+                out.append(lead)
+            block,j = consume_block(i+1,base)
+            k = 0
+            while k<len(block) and _RST_OPT.match(block[k]):  # only what is next to the mark
+                k += 1
+            body_lines = block[k:]
+            if body_lines:
+                cut = min(indent_of(x) for x in body_lines if x.strip())
+                inside = "\n".join(bl[cut:] if bl.strip() else "" for bl in body_lines)
+                out.append("")
+                out.append(rst(inside,depth+1)[1] if depth<8 else inside)
+                out.append("")
+            i = j
+            continue
+        # Table directive: drop header/options, keep body
+        if re.match(r"^\.\.\s+(?:table|list-table|csv-table)::", stripped, re.I):
+            base = indent_of(line)
+            block,j = consume_block(i+1,base)
+            k = 0
+            while k<len(block) and _RST_OPT.match(block[k]):  # only what is next to the mark
+                k += 1
+            for bl in block[k:]:
+                if bl.strip() and not re.fullmatch(r"[\s=+-]+", bl):
+                    out.append(_rst_inline(bl.strip()))
+            i = j
+            continue
+        # Footnote definition: .. [#f1] text -> text
+        if fm := re.match(r"^\.\.\s+\[(?:#?[A-Za-z0-9_-]+|#)\]\s+(.*)$", stripped):
+            out.append(_rst_inline(fm[1]))
+            i += 1
+            continue
+        # Dropped directives (toctree, contents, image, figure, meta, etc.)
+        if _RST_DROP.match(stripped):
+            base = indent_of(line)
+            _,j = consume_block(i+1,base)
+            i = j
+            continue
+        # Any other directive: its mark says nothing to the reader, and what it holds does.
+        if re.match(r"^\.\.\s+\|[^|]+\|",stripped):
+            i += 1
+            continue
+        if named := re.match(r"^\.\.\s+([\w:+-]+)::[ \t]*(.*)$",stripped):
+            if named[2] and _RST_NAMES.search(named[1]):
+                out += ["","`"+named[2].replace("`","")+"`",""]
+            elif named[2] and _RST_TITLES.match(named[1]):
+                out += ["","**"+_rst_inline(named[2]).replace("*","")+"**",""]
+            block,j = consume_block(i+1,indent_of(line))
+            while block and _RST_OPT.match(block[0]):
+                block.pop(0)
+            if block:
+                cut = min(indent_of(x) for x in block if x.strip())
+                inside = "\n".join(x[cut:] if x.strip() else "" for x in block)
+                out += ["",rst(inside,depth+1)[1] if depth<8 else inside,""]
+            i = j
+            continue
+        # Pure RST comments: ".." alone or ".. comment" (not ".. _label:" or ".. directive::")
+        if stripped == ".." or (stripped.startswith(".. ") and "::" not in stripped and not stripped.startswith(".. [")):
+            base = indent_of(line)
+            _,j = consume_block(i+1,base)
+            i = j
+            continue
+        # Convert standalone "::" literal block marker at end of paragraph into fenced code block
+        if stripped.endswith("::") and not stripped.startswith(".."):
+            lead = stripped[:-2].rstrip()
+            if lead:
+                out.append(_rst_inline(lead + ":"))
+            base = indent_of(line)
+            block,j = consume_block(i+1,base)
+            if block and any(x.strip() for x in block):
+                cut = min(indent_of(x) for x in block if x.strip())
+                code_body = "\n".join(x[cut:] if x.strip() else "" for x in block).rstrip()
+                fence = "~~~" if "```" in code_body else "```"
+                out.append(f"{fence}\n{code_body}\n{fence}")
+                i = j
+                continue
+            i += 1
+            continue
+        out.append(_rst_inline(line))
+        i += 1
+    body = re.sub(r"\n{3,}","\n\n","\n".join(out)).strip()
+    return first, body
+
+
 def shorten(title,limit):
     """A long title loses its end, but keeps the label that says which part it is."""
     name,mark,label = title.rpartition(" › ")
@@ -259,6 +453,11 @@ def _join(blocks):
     return out
 
 
+_CHROME_HEAD = re.compile(r"(?i)^(?:submit correction|feedback|report (?:an? )?(?:issue|bug)|edit this page|was this page helpful\??|send (?:us )?feedback)$")
+_CHROME_TEXT = re.compile(r"(?i)\b(?:this (?:page|form|document)|documentation|let us know|thank|github|open an issue|was this|sign in|yes\b.*\bno)\b")
+_NAV_BAR = re.compile(r"(?im)^\s*(?:Prev|Previous)\s*\|\s*Up\s*\|\s*Next\s*$")
+
+
 def sections(name,text):
     """[(title, text)] in page order, or None when the page is too broken to tell its parts apart."""
     whole = False
@@ -271,7 +470,14 @@ def sections(name,text):
         if not whole:
             continue
         page.code() if page.pre else page.flush(True)
-        found = [(shorten(title,160),_join(blocks)) for title,blocks in page.sections if blocks]
+        found = []
+        for title,blocks in page.sections:
+            if not blocks:
+                continue
+            joined = _NAV_BAR.sub("",_join(blocks)).strip("\n")
+            # A form at the foot of the page, and not a chapter about it.
+            if joined.strip() and not (len(joined)<600 and _CHROME_HEAD.match(title.strip()) and _CHROME_TEXT.search(joined)):
+                found.append((shorten(title,160),joined))
         if found:
             return found
     return [] if whole else None

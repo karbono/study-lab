@@ -827,5 +827,11 @@ Docker creates the volume by default in its own folder of the disk. Named volume
         self.assertTrue(y.essential(self.unit(odd+self.TEXT))["lines"])
         self.assertEqual(y.essential(self.unit(odd*3))["codes"],[dict(code="docker volume create data",text="Create it")])
 
+    def test_best_practices_titles_are_theory_not_exercises(self):
+        for title in ("Prácticas Recomendadas de Configuración", "Buenas prácticas de seguridad", "Best Practices for Containers", "Good practices"):
+            self.assertEqual(y.role(title), "theory", title)
+        self.assertEqual(y.role("Práctica 1: Permisos"), "practice")
+        self.assertEqual(y.role("Practice: Create a Pod"), "practice")
+
 if __name__=="__main__":
     unittest.main()

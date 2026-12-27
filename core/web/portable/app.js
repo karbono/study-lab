@@ -250,7 +250,12 @@ async function pushProgress() {
       $("notice").textContent = msg;
       return false;
     }
-  } catch {}
+  } catch (err) {
+    if (!navigator.onLine || err instanceof TypeError) {
+      syncOnline = false;
+      paintSync();
+    }
+  }
   finally {
     syncBusy = false;
     if (!held && syncPending && getSyncMeta().dirty) {
@@ -973,8 +978,8 @@ function sessions() {
   const totalRev = state.reviews.reduce((n, r) => n + r.count, 0), totalOk = state.reviews.reduce((n, r) => n + r.correct, 0);
   const list = [...days].sort((a, b) => b[0].localeCompare(a[0])).map(([day, x]) => {
     const min = x.log.reduce((n, y) => n + y.minutes, 0);
-    return box(el("div", "row space", head(new Date(day + "T12:00").toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" })), min ? el("span", "pill", icon("clock"), min + " min") : null),
-      x.log.filter(y => y.what).map(y => p(y.what)), x.count ? info(x.correct + "/" + x.count + t(" correct", " aciertos")) : null);
+    return box(el("div", "row space", head(new Date(day + "T12:00").toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" }).replace(/^./, x => x.toUpperCase())), min ? el("span", "pill", icon("clock"), min + " min") : null),
+      x.log.filter(y => y.what).map(y => p(y.what)), x.count ? info(t("Correct: ", "Aciertos: ") + x.correct + "/" + x.count) : null);
   });
   const stats = (totalMin || totalRev) ? box(head(t("Summary", "Resumen")), StudyAcademy.nums([
     [days.size, t(days.size === 1 ? "day" : "days", days.size === 1 ? "día" : "días")],
@@ -1026,7 +1031,7 @@ function formatCard() {
       try {
         const kept = (await importApi("plan", { id: of, plan: { ...mine, ...id === of ? courseMeta.plan : null, ...patch } })).plan;
         mine = kept;
-        if (id === of) { courseMeta.plan = kept; chrome(); said.textContent = t("Saved.", "Guardado."); }
+        if (id === of) { courseMeta.plan = kept; chrome(); navigation(page); said.textContent = t("Saved.", "Guardado."); }
       } catch (e) { said.textContent = e.message; }
     });
   }), said);
@@ -1588,13 +1593,13 @@ function recallRound(queue, seconds = 0) {
   clearInterval(timer);
   keyFn = null;
   const label = seconds ? t("Against the clock", "A contrarreloj") : t("Review", "Repaso");
-  const modeBar = seconds ? null : el("div", "recall-modes",
-    Object.assign(btn(t("Due today", "Las de hoy") + " · " + due().length, () => recallRound(due())), { className: "btn quiet recall-mode-btn" }),
-    Object.assign(btn(t("Misses", "Fallos") + " · " + misses().length, () => recallRound(misses())), { className: "btn quiet recall-mode-btn" }),
-    Object.assign(btn(t("All cards", "Todas") + " · " + cards.length, () => recallRound(cards)), { className: "btn quiet recall-mode-btn" }),
-    Object.assign(btn(t("Generate cards", "Generar tarjetas"), () => generate()), { className: "btn quiet recall-mode-btn" }));
   const resume = left => {
     if (page !== "recall" && page !== "weak") return;
+    const modeBar = seconds ? null : el("div", "recall-modes",
+      Object.assign(btn(t("Due today", "Las de hoy") + " · " + due().length, () => recallRound(due())), { className: "btn quiet recall-mode-btn" }),
+      Object.assign(btn(t("Misses", "Fallos") + " · " + misses().length, () => recallRound(misses())), { className: "btn quiet recall-mode-btn" }),
+      Object.assign(btn(t("All cards", "Todas") + " · " + cards.length, () => recallRound(cards)), { className: "btn quiet recall-mode-btn" }),
+      Object.assign(btn(t("Generate cards", "Generar tarjetas"), () => generate()), { className: "btn quiet recall-mode-btn" }));
     const noCards = !cards.length;
     const again = left.length
       ? btn(t("Start review", "Empezar repaso"), () => StudyFlow.round({ items: left, seconds, grade, label, onLeave: resume }), true)
@@ -1825,12 +1830,58 @@ function notesText() {
   const own = state.notes.trim();
   return ["# " + course.title, ...chapters, own ? "## " + t("My notes", "Mis notas") + "\n\n" + own : ""].filter(Boolean).join("\n\n") + "\n";
 }
-function saveNotes() {
+function saveFile(name, text, type) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([notesText()], { type: "text/markdown" }));
-  a.download = id + (lang === "es" ? "-apuntes.md" : "-notes.md");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function saveNotes() { saveFile(id + (lang === "es" ? "-apuntes.md" : "-notes.md"), notesText(), "text/markdown"); }
+// The course in the programs the learner already uses. Everything is made here, nothing is sent.
+function takeCard() {
+  const plan = { ...StudySurvey.DEFAULTS, ...courseMeta.plan }, said = info(""), units = (course.units || []).filter(u => !u.hidden);
+  said.setAttribute("role", "status");
+  const pending = units.filter(u => !modules.done(u));
+  const of = new Map(units.flatMap(u => (u.cards || []).map(c => [c.question + "\n" + c.answer, u.title])));
+  const whole = cards.filter(c => c.question && c.answer && !isTemplateQ(c.question));
+  const way = (mark, title, text, ...more) => el("div", "take", icon(mark), el("div", "stack tight", el("strong", "", title), text ? info(text) : null, ...more));
+  const start = input(t("Time to start", "Hora de empezar"), "19:00", false, { type: "time", id: "take-time" });
+  // Today counts only while the hour to start has not passed.
+  const share = () => {
+    const now = new Date(), late = start.value <= now.toTimeString().slice(0, 5);
+    return StudyTake.sessions(pending, plan, StudyAcademy.iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + (late ? 1 : 0))));
+  };
+  const nice = d => new Date(d + "T12:00").toLocaleDateString(lang, { day: "numeric", month: "long" });
+  const pace = `${plan.minutes || 45} min · ${plan.days === 1 ? t("1 day a week", "1 día a la semana") : plan.days + t(" days a week", " días a la semana")}`;
+  const when = info(""), get = btn(t("Download calendar", "Descargar calendario"), () => {
+    if (!/^\d\d:\d\d$/.test(start.value)) return start.focus();
+    saveFile(id + ".ics", StudyTake.calendar({ id, title: course.title, rows: share(), start: start.value, exam: plan.date && plan.date >= StudyAcademy.iso() ? plan.date : null,
+      stamp: new Date().toISOString().slice(0, 19).replace(/[-:]/g, "") + "Z", words: { exam: t("Target date", "Fecha objetivo") } }), "text/calendar");
+    said.textContent = t("Import the file into a calendar of its own, in Google, Apple, Outlook or Thunderbird. If your plan changes, you delete that calendar and import the new one.",
+      "Importa el archivo en un calendario aparte, en Google, Apple, Outlook o Thunderbird. Si cambias el plan, borras ese calendario e importas el nuevo.");
+  }, false, { id: "take-calendar" });
+  const tell = () => {
+    const days = pending.length ? share() : [], last = days.at(-1)?.date, endless = days.length >= StudyTake.MOST;
+    get.disabled = endless;
+    when.textContent = pace + ". " + (endless ? t("At this pace it would take years: study more minutes or more days.", "A este ritmo tardarías años: estudia más minutos o más días.")
+      : last ? t("The last one would be on ", "El último sería el ") + nice(last) + "." + (plan.date && last > plan.date ? " " + t("That is after your date: study more minutes or more days.", "Es después de tu fecha: estudia más minutos o más días.") : "") : "");
+  };
+  start.onchange = tell;
+  tell();
+  const ways = [
+    units.length ? way("notebook", t("Notes", "Apuntes"), t("The essential of each chapter and your own notes, to read or print.", "Lo esencial de cada capítulo y tus notas, para leer o imprimir."),
+      row(btn(t("Download notes", "Descargar apuntes"), saveNotes))) : null,
+    whole.length ? way("recall", t("Cards for Anki", "Tarjetas para Anki"), t("In Anki: File → Import, and choose this file.", "En Anki: Archivo → Importar, y elige este archivo."),
+      row(btn(t("Download cards", "Descargar tarjetas") + " · " + whole.length, () => saveFile(id + "-anki.txt", StudyTake.anki(whole.map(c => ({ question: c.question, answer: c.answer, tag: of.get(c.question + "\n" + c.answer) || "" })), course.title), "text/plain"), false, { id: "take-anki" }))) : null,
+    pending.length ? way("schedule", t("Study days in your calendar", "Días de estudio en tu calendario"), "", when,
+      row(el("label", "take-time", t("Start at", "Empezar a las"), start), get,
+        btn(t("Change my plan", "Cambiar mi plan"), () => { openSettingsCard = "plan"; show("settings"); })), said) : null,
+  ].filter(Boolean);
+  if (!ways.length) return null;
+  const card = box(head(t("Take the course with you", "Llévate el curso")), el("div", "takes", ways));
+  card.id = "take-card";
+  return card;
 }
 function notes() {
   const area = input(t("Notes", "Notas"), state.notes, true);
@@ -1875,7 +1926,7 @@ function notes() {
     } catch { $("notice").textContent = t("Invalid backup file.", "Archivo de copia no válido."); }
     finally { file.value = ""; }
   };
-  const imp = el("label", "btn file-btn", t("Load saved progress", "Cargar progreso guardado"), file);
+  const imp = el("label", "btn quiet file-btn", t("Load saved progress", "Cargar progreso guardado"), file);
   const starter = !state.notes.trim() ? el("div", "notes-starter stack tight",
     info(t("No notes yet. Jot down doubts, useful commands or save excerpts from any chapter.", "Sin notas todavía. Anota dudas, comandos útiles o guarda fragmentos desde cualquier capítulo.")),
     row(
@@ -1896,11 +1947,11 @@ function notes() {
     starter,
     info(t("Autosaved per course. Keep credentials out of your notes.", "Guardado automático por curso. Evita anotar credenciales.")),
     area,
-    row(course.units?.length ? btn(t("Download notes (.md)", "Descargar apuntes (.md)"), saveNotes) : null, exp, imp));
+    row(exp, imp)), take = takeCard();
   let history;
   try { history = backups(); }
-  catch { view.append(el("div", "notes-single", editor), info(t("Local copies unavailable.", "Copias locales no disponibles."))); return; }
-  if (!history.length) { view.append(el("div", "notes-single", editor)); return; }
+  catch { view.append(el("div", "notes-single", editor, take || ""), info(t("Local copies unavailable.", "Copias locales no disponibles."))); return; }
+  if (!history.length) { view.append(el("div", "notes-single", editor, take || "")); return; }
   const panel = box(head(t("Local copies", "Copias locales")),
     info(t("Up to 10 copies on this device. Restoring saves the current version first.",
       "Hasta 10 copias en este dispositivo. Antes de restaurar se guarda la versión actual.")));
@@ -1917,10 +1968,10 @@ function notes() {
       save(); buildDeck(); show("notes");
     });
     panel.append(box(info(date), p(copy.notes.slice(0, 140) || t("No notes", "Sin notas")),
-      info(Object.values(copy.units).filter(x => x.rev > 0).length + t(" chapters · ", " capítulos · ") + Object.keys(copy.read).length + t(" lessons", " lecciones")), restore));
+      info(many(Object.values(copy.units).filter(x => x.rev > 0).length, t("chapter", "capítulo"), t("chapters", "capítulos")) + " · " + many(Object.keys(copy.read).length, t("lesson", "lección"), t("lessons", "lecciones"))), restore));
   }
   panel.id = "local-copies";
-  view.append(el("div", "notes-grid", editor, panel));
+  view.append(el("div", "notes-grid", el("div", "stack", editor, take || ""), panel));
 }
 function mock() {
   const pool = [...cards, ...exercises];
@@ -2319,7 +2370,7 @@ function draftView(draft, adding) {
   if (nothingLeft) {
     const picker = el("input", "");
     picker.type = "file";
-    picker.accept = ".pdf,.epub,.md,.txt,.rst,.html,.htm,.vtt,.srt,.url";
+    picker.accept = ".pdf,.epub,.docx,.pptx,.odt,.odp,.apkg,.md,.txt,.rst,.html,.htm,.vtt,.srt,.url";
     picker.hidden = true;
     const uploadBtn = btn(t("Upload another file", "Subir otro archivo"), () => picker.click(), false, { disabled: publishing || busy });
     picker.onchange = async () => {
@@ -2961,14 +3012,21 @@ async function reloadDraftFile(replaceName, fileObj) {
   }
   if (page === "create") show("create");
 }
+// A course that is being updated keeps its own plan. One request after another, so the last answer is the one that stays.
+function sendPlan(plan) {
+  const { draft, token } = createState, of = draft?.review?.update ? draft.id : null;
+  const sent = (createState.keeping || Promise.resolve()).then(() => importApi("plan", of ? { id: of, plan } : { token, plan }))
+    .then(j => { if (of && of === id && j?.plan && courseMeta) courseMeta.plan = j.plan; return j; });
+  createState.keeping = sent.catch(() => {});
+  return sent;
+}
 // Answers of the preview: one request at a time and in order. Each one carries the ones still on their way.
 function keepPlan(patch) {
   const token = createState.token, wish = createState.wish?.token === token ? createState.wish.plan : null;
   const plan = { ...createState.plan, ...createState.draft.plan, ...createState.unkept?.token === token ? createState.unkept.plan : null, ...wish, ...patch };
   createState.draft.plan = plan;
   createState.wish = { token, plan };
-  createState.keeping = (createState.keeping || Promise.resolve()).then(() => importApi("plan", { token, plan }))
-    .then(() => { createState.unkept = null; }, () => { createState.unkept = { token, plan }; })
+  createState.keeping = sendPlan(plan).then(() => { if (createState.unkept?.token === token) createState.unkept = null; }, () => { createState.unkept = { token, plan }; })
     .then(() => { if (createState.wish?.plan === plan) createState.wish = null; });
 }
 function create() {
@@ -3061,7 +3119,17 @@ function create() {
   if (createState.draft?.report && createState.stage === "report" && !createState.revising) return void root.append(...[scopeCard(createState.draft)].filter(Boolean), survey.report(createState.draft, {
     busy: createState.busy,
     reload: reloadDraftFile,
-    edit: patch => change("plan", { plan: { ...createState.plan, ...createState.draft.plan, ...patch } }).then(() => { createState.unkept = null; }, e => { createState.error = e.message; show("create"); }),
+    edit: patch => {
+      const plan = { ...createState.plan, ...createState.draft.plan, ...patch };
+      if (createState.draft?.review?.update) {
+        const draft = createState.draft;
+        createState.busy = true;
+        refresh();
+        return sendPlan(plan).then(j => { draft.plan = j?.plan || plan; createState.unkept = null; createState.error = ""; }, e => { createState.error = e.message; })
+          .finally(() => { createState.busy = false; show("create"); });
+      }
+      return change("plan", { plan }).then(() => { createState.unkept = null; }, e => { createState.error = e.message; show("create"); });
+    },
     // The page has already changed. The server only keeps the last answer, one request at a time.
     keep: patch => keepPlan(patch),
     next: async focus => {

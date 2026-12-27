@@ -2,6 +2,7 @@
 // The private copy: a Git repository of the learner with the courses, the progress and the notes.
 window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, view, show, page, reload }) => {
   let state = null, url = "", busy = false, note = "", bad = false;
+  const stuck = () => ["other", "half"].includes(state.error);
   const WHY = {
     url: () => t("Paste the address of the repository, like https://github.com/you/my-study.", "Pega la dirección del repositorio, como https://github.com/tu-usuario/mi-estudio."),
     unreachable: () => t("That site does not answer. Try again later.", "Ese sitio no responde. Prueba más tarde."),
@@ -10,6 +11,7 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
     readonly: () => t("The key can read but not write. Delete it there and add it again with write access.", "La clave puede leer, pero no escribir. Bórrala allí y añádela otra vez con permiso de escritura."),
     public: () => t("That repository is public: anyone would see your material. Make it private and try again.", "Ese repositorio es público: cualquiera vería tu material. Hazlo privado y vuelve a probar."),
     other: () => t("There is already a copy there from another Study Lab, or a newer one. Bring it here first and then go on saving.", "Ahí ya hay una copia de otro Study Lab, o una más nueva. Tráela primero y después sigue guardando."),
+    half: () => t("Recovering the copy was cut short. Finish it, and saving will go on by itself.", "La recuperación de la copia se cortó. Termínala y se seguirá guardando sola."),
     content: () => t("That repository already has other things. Use an empty one, only for this.", "Ese repositorio ya tiene otras cosas. Usa uno vacío, solo para esto."),
     empty: () => t("There is no copy of Study Lab in that repository.", "En ese repositorio no hay ninguna copia de Study Lab."),
     nogit: () => t("This server does not have Git installed.", "Este servidor no tiene Git instalado."),
@@ -85,7 +87,7 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
       state.checked ? null : el("p", "machine-note bad", t("Study Lab could not check that this repository is private. Look at it yourself before going on.", "Study Lab no ha podido comprobar que este repositorio es privado. Míralo tú antes de seguir.")),
       state.known ? null : info(t("Identity of the site, to compare it with the one it publishes: ", "Identidad del sitio, para compararla con la que publica: ") + state.fingerprint)),
     box(el("h3", "", t("4. Save or recover", "4. Guarda o recupera")), info(t("After the first time, the copy is updated by itself every half an hour if something changed.", "Después de la primera vez, la copia se actualiza sola cada media hora si algo ha cambiado.")),
-      row(btn(t("Save my first copy", "Guardar mi primera copia"), save, state.error !== "other", off({ id: "backup-save" })), btn(t("Recover a copy", "Recuperar una copia"), restore, state.error === "other", off({ id: "backup-restore" }))), status()), forget()];
+      row(btn(t("Save my first copy", "Guardar mi primera copia"), save, !stuck(), off({ id: "backup-save" })), btn(t("Recover a copy", "Recuperar una copia"), restore, stuck(), off({ id: "backup-restore" }))), status()), forget()];
   }
   const forget = () => row(btn(t("Use another repository", "Usar otro repositorio"), () => {
     if (confirm(t("Study Lab will stop saving there. What is already saved is not deleted. Continue?", "Study Lab dejará de guardar ahí. Lo ya guardado no se borra. ¿Seguir?"))) act("", { action: "forget" }, () => "");
@@ -102,7 +104,7 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
       state.last ? info(t("Last time: ", "Última vez: ") + new Date(state.last * 1000).toLocaleString(document.documentElement.lang) + (state.files ? " · " + state.files + t(" files", " ficheros") : "")) : null,
       fine ? null : el("p", "machine-note bad", why(state.error)),
       state.skipped?.length ? info(t("Too big to be copied: ", "Demasiado grandes para copiarse: ") + state.skipped.join(", ")) : null,
-      row(btn(t("Save now", "Guardar ahora"), save, state.error !== "other", off({ id: "backup-save" })), btn(t("Recover what is missing", "Recuperar lo que falte"), restore, state.error === "other", off({ id: "backup-restore" })), settingsLink, createLink), status()),
+      row(btn(t("Save now", "Guardar ahora"), save, !stuck(), off({ id: "backup-save" })), btn(t("Recover what is missing", "Recuperar lo que falte"), restore, stuck(), off({ id: "backup-restore" })), settingsLink, createLink), status()),
     detail(t("Key and repository", "Clave y repositorio"), copyBox(state.key), info(t("Identity of the site: ", "Identidad del sitio: ") + state.fingerprint), forget())];
   }
   return () => {

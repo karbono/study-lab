@@ -107,6 +107,15 @@ class Chat(unittest.TestCase):
         for bad in ("Suma dos números [9]","Suma [1][9]"):
             self.assertEqual(kept(bad),0,bad)
 
+    def test_says_what_is_wrong_with_the_answer(self):
+        told = lambda raw:" ".join(fill.read(raw,self.units[:2],self.texts,"es")[1])
+        row = json.dumps(dict(id="u0",cards=[CARD]))
+        self.assertIn("formato",told("Claro, aquí tienes tus ejercicios de Linux."))
+        self.assertIn("cortada",told('{"units":['+row+',{"id":"u1","cards":[{"question":"¿Qué'))
+        whole = told('{"units":['+row+']}\nEspero que ayude.')
+        self.assertIn("Tema 1",whole)
+        self.assertNotIn("cortada",whole)
+
     def test_a_repeated_piece_does_not_lose_the_answer(self):
         raw = json.dumps(dict(units=[dict(id="u0",labs=[LAB,LAB,dict(LAB,solution="1. Otra")],cards=[CARD,CARD])]))
         result = fill.read(raw,self.units[:1],self.texts,"es")[0]
@@ -222,3 +231,22 @@ class Background(unittest.TestCase):
             self.assertEqual(self.call("preview")["remaining"],1)
             self.assertEqual(self.call("preview")["count"],0)
             self.assertEqual(catalog.change("publish",dict(token=self.token))[0],409)
+
+    def test_a_full_disk_is_told_as_it_is(self):
+        def broken(*args,**kwargs):
+            raise ValueError("Draft not saved")
+        job = dict(running=True,stop=False,done=0,total=1,issues=[])
+        item = catalog.drafts[self.token]
+        group = [dict(item["units"][0],need=["cards"],refs={"[1]":item["units"][0]["chunks"][0]})]
+        answer = json.dumps(dict(units=[dict(id=group[0]["id"],cards=[CARD])]))
+        with patch.object(provider,"complete",return_value=answer),patch.object(catalog,"_save_fill",broken),self.assertLogs(level="WARNING") as said:
+            catalog._write_parts(self.token,item,[("x",group)],{},job)
+        self.assertEqual((job["error"],job["running"]),("space",False))
+        self.assertNotIn(CARD["answer"],"".join(said.output))
+
+    def test_no_room_for_drafts_still_shows_what_is_missing(self):
+        catalog.drafts[self.token]["saved"] = False
+        with patch.object(catalog,"_full",return_value=True):
+            self.call("preview")
+            self.call("poll")
+            self.assertEqual(catalog.change("fill",dict(token=self.token,op="paper",want=["labs"]))[0],409)

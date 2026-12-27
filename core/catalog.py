@@ -502,7 +502,7 @@ def _needs(item):
 
 def _preview(item):
     result = importer.preview(item["pack"])
-    result["plan"] = item.get("plan")
+    result["plan"] = item.get("plan") or (metadata.get(item["pack"]["id"],{}).get("plan") if item["update"] else None)
     result.pop("owners",None)
     if _waiting(item):
         # Enough of each one to recognise it and decide.
@@ -920,8 +920,10 @@ def _write_parts(key,item,turns,conf,job):
                     break
     except provider.Problem as error:
         job["error"] = str(error)
-    except Exception:
-        job["error"] = "invalid"
+    except Exception as error:
+        # Only what kind of failure it was: the answer may hold pieces of the material.
+        logging.warning("Completing a course stopped: %s",type(error).__name__)
+        job["error"] = "space" if str(error)=="Draft not saved" else "invalid"
     finally:
         with lock:
             job["running"] = False
@@ -1027,7 +1029,7 @@ def change(action,body):
     if action=="drafts" and lock.locked():
         return _listed()  # Reading the list does not wait for an import.
     # The writer holds the lock for a moment to save each chapter: who asks how it goes waits for it.
-    if not lock.acquire(timeout=5 if action=="fill" else 0):
+    if not lock.acquire(timeout=5 if any(j["running"] for j in list(writing.values())) or action=="fill" else 0):
         return 409,{"error":"Import in progress"}
     try:
         for key in list(drafts):
@@ -1247,7 +1249,7 @@ def change(action,body):
         if action=="brief":
             only = body.get("units")
             return 200,synthesis.brief(pack["id"],pack["title"],pack["lang"],item["units"],item["state"],only)
-        if not item.get("saved",True) and _full():
+        if not item.get("saved",True) and _full() and not (action=="fill" and body.get("op") in ("preview","poll","stop")):
             return 409,{"error":"Too many drafts"}
         trial = {k:v for k,v in item.items() if k!="saved"}
         if action=="fill":

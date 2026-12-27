@@ -282,7 +282,10 @@ details.card[open]>summary::after{transform:rotate(90deg)}
 .settings-group{display:grid;gap:.45rem;padding-top:.75rem;border-top:1px solid var(--line)}
 .settings-group:first-of-type{padding-top:0;border-top:0}
 .sessions-grid{display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}
-.notes-single{max-width:none}
+.sessions-grid .nums{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.sessions-grid .nums>div{padding:.65rem .75rem;display:block;text-align:center}
+.sessions-grid .nums>div::after{content:none}
+.notes-single{max-width:none;display:grid;gap:1rem}
 .notes-grid{display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}
 .create-layout{display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}
 .create-sources{display:grid;gap:.85rem 1rem;grid-template-columns:minmax(0,1fr)}
@@ -719,3 +722,10 @@ details.card[open]>summary::after{transform:rotate(90deg)}
 .fill-content .stack.tight { display: grid; gap: .65rem; min-width: 0; }
 .fill-content .stack.tight > * { min-width: 0; }
 .paper-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What leaves the course: one line per way, the button always under its text. */
+.takes{display:grid;gap:18px}
+.take{display:grid;grid-template-columns:22px minmax(0,1fr);gap:12px;align-items:start}
+.take>svg{width:20px;height:20px;margin-top:2px;color:var(--accent)}
+.take-time{white-space:nowrap;display:flex;align-items:center;gap:8px;font-size:.9rem}
+.take-time input{width:auto;min-width:104px}
+.file-btn{min-height:41px;border:1.5px solid var(--control);font-weight:620;padding:0 .95rem}

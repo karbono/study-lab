@@ -266,7 +266,12 @@ def read(text,units,chunks,lang):
         if len(result)>1:
             out["units"].append(result)
     left = [u["title"] for i,u in known.items() if i not in seen]
-    if left:
+    if left and not seen and not re.search(r'"units"\s*:\s*\[',text):
+        issues.append("Esa respuesta no tiene el formato que se pidió. Copia otra vez la petición entera y pega la respuesta tal cual." if es else
+                      "That answer does not have the format that was asked for. Copy the whole request again and paste the answer as it is.")
+    elif left:
+        if text.count("{")>text.count("}"):
+            issues.append("La respuesta está cortada. Pide a la IA que siga o que la repita entera." if es else "The answer was cut short. Ask the AI to go on or to repeat it whole.")
         issues.append(("Faltan capítulos. Pide otra respuesta para " if es else "Missing chapters. Ask again for ")+", ".join(left))
     synthesis.validate_proposal(out,units,chunks)
     return out,list(dict.fromkeys(issues))

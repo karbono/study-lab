@@ -459,6 +459,7 @@ window.StudyAcademy = (() => {
         : t(`${c.total} chapters waiting to light up`, `${c.total} capítulos por encender`);
     }
     if (fadingCount > 0) {
+      if (fadingCount === c.done) return t(`${c.done} of ${c.total} ${litWord} (${fadingCount === 1 ? "fading" : "all fading"})`, `${c.done} de ${c.total} ${litWord} (${fadingCount === 1 ? "se está apagando" : "se están apagando"})`);
       return t(`${c.done} of ${c.total} ${litWord} · ${fadingCount} ${fadingCount === 1 ? "is fading" : "are fading"}`, `${c.done} de ${c.total} ${litWord} · ${fadingCount === 1 ? "1 se está apagando" : fadingCount + " se están apagando"}`);
     }
     if (dueCount > 0) {

@@ -300,5 +300,16 @@ class Alone(unittest.TestCase):
                              ("Aplica los recursos con `kubectl apply` y la opción -k","kubectl apply -k web"),("Ver esto","ls -l")):
             self.assertEqual(alone(says,command),"",says)
 
+    def test_shell_tagged_blocks_without_prompt_yield_command_exercises(self):
+        md = (
+            "# Minikube\n\n"
+            "Ver los deployments activos:\n\n```shell\nkubectl get deployments\n```\n\n"
+            "Ver los pods del clúster:\n\n```shell\nkubectl get pods\n```\n\n"
+            "Ver los eventos recientes del clúster:\n\n```shell\nkubectl get events\n```\n"
+        )
+        self.assertEqual(practice.commands(md), ("kubectl", "kubectl", "kubectl"))
+        ps = practice.pairs(md, frozenset({"kubectl"}))
+        self.assertEqual([cmd for _, cmd, _ in ps], ["kubectl get deployments", "kubectl get pods", "kubectl get events"])
+
 if __name__=="__main__":
     unittest.main()

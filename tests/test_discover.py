@@ -423,6 +423,25 @@ class Course(Case):
         self.assertEqual(self.ask("find",text="")[0],400)
         self.assertEqual(self.ask("collect",text="linux",picks=[])[0],400)
 
+    def test_plan_drops_root_index_keeps_agents_out_of_fallback_and_orders_install_before_deep_intro(self):
+        blob = lambda path,size=2000: dict(type="blob",path=path,size=size)
+        # Small repo with only AGENTS.md and README.md never pulls AGENTS.md
+        ch_small,_ = discover.plan([blob("AGENTS.md"), blob("CLAUDE.md"), blob("README.md")], lang="es", topic="PostgreSQL", ref="org/repo")
+        small_paths = [x["path"] for _,pages in ch_small for x in pages]
+        self.assertEqual(small_paths, ["README.md"])
+        # Root _index.md is dropped when chapters exist, and build/bake/introduction.md stays after install/
+        tree = [
+            blob("content/_index.md"),
+            blob("content/build/bake/introduction.md"),
+            blob("content/engine/install/linux.md"),
+            blob("content/concepts/overview.md"),
+        ]
+        ch,_ = discover.plan(tree, lang="es", topic="Docker", ref="docker/docs")
+        paths = [x["path"] for _,pages in ch for x in pages]
+        self.assertNotIn("content/_index.md", paths)
+        self.assertLess(paths.index("content/concepts/overview.md"), paths.index("content/engine/install/linux.md"))
+        self.assertLess(paths.index("content/engine/install/linux.md"), paths.index("content/build/bake/introduction.md"))
+
 
 if __name__=="__main__":
     unittest.main()

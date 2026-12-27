@@ -113,6 +113,7 @@ window.StudyAI = (t, request, source) => {
       busy: t("Another question is in progress. Try again shortly.", "Hay otra consulta en curso. Vuelve a intentarlo en unos segundos."),
       machine: t("Connect a computer in Machines and choose it here.", "Conecta un equipo en Máquinas y selecciónalo aquí."),
       storage: t("Cannot save settings. Check server permissions and free space.", "No se pueden guardar los ajustes. Comprueba los permisos y el espacio del servidor."),
+      space: t("The server could not save the draft. Check its free space. The chapters already saved stay.", "El servidor no ha podido guardar el borrador. Revisa su espacio libre. Los capítulos ya guardados se conservan."),
       signin: t("Sign in on a password-protected Study Lab server to change these settings.", "Inicia sesión en un servidor de Study Lab protegido con clave para cambiar estos ajustes."),
       off: t("Choose a model to test it.", "Elige un modelo para probarlo."),
       stopped: t("Stopped. The provider may still count this request.", "Consulta parada. El proveedor puede contabilizarla igualmente."),

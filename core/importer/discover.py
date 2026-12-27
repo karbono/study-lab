@@ -270,7 +270,7 @@ def plan(tree,lang="es",topic="",ref="",limit=None,per_area=MAX_AREA):
             return False
         if rich and (p.lower().endswith(".txt") or "examples" in [s.lower() for s in whole[:-1]]):
             return False
-        if not folders and name=="readme":
+        if not folders and (name=="readme" or _FRONT.search(p)):
             return False
         if _OFF_FILE.search(name) and not _FRONT.search(p):
             return False
@@ -282,7 +282,10 @@ def plan(tree,lang="es",topic="",ref="",limit=None,per_area=MAX_AREA):
 
     docs = [x for x in raw if eligible(x,True)]
     if not docs:
-        docs = [x for x in raw if eligible(x,False)] or [x for x in raw if not off(x["path"])]
+        docs = [x for x in raw if eligible(x,False)] or [
+            x for x in raw
+            if not off(x["path"]) and not ("/" not in x["path"] and _META.match(x["path"]) and x["path"].rsplit(".",1)[0].lower()!="readme")
+        ]
     # Auto-generated command-per-file reference (e.g. helm/helm_*.md) outside learning areas.
     prefix = Counter(m[0] for x in docs if (m := re.match(r"[a-z]+_",x["path"].rsplit("/",1)[-1])) and _word_tier((_parts(x["path"])[0] or [""])[0])>=4)
     auto_ref = {p for p,n in prefix.items() if n>=10}
@@ -297,7 +300,12 @@ def plan(tree,lang="es",topic="",ref="",limit=None,per_area=MAX_AREA):
             return 5
         if not folders:
             return 0
-        return min((_word_tier(w,split_tokens=len(folders)<=2) for w in words),default=4)
+        # The folder hierarchy sets the pedagogical tier; a deep subpage named overview/introduction
+        # inside an advanced area (e.g. build/bake/introduction.md) must not jump ahead of install/concepts.
+        folder_tier = min((_word_tier(w,split_tokens=len(folders)<=2) for w in folders),default=4)
+        if folder_tier < 4 or len(folders) >= 2:
+            return folder_tier
+        return min(folder_tier, _word_tier(name,split_tokens=True) if not _FRONT.search(x["path"]) else 4)
 
     def area_of(x):
         folders,_ = _parts(x["path"])

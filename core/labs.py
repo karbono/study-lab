@@ -164,7 +164,7 @@ CHECKS = {
 # ---- preparation: what a lab may leave on the machine before it starts ----
 # Only these folders, or the exercise folder. Nothing here is executed by the system.
 ROOMS = ("/srv","/opt","/var/www","/tmp")
-_PROTECTED = re.compile(r"(?i)(sshd?|dbus.*|systemd-.*|network.*|init|sudo|polkit)(\.(service|socket))?")
+_PROTECTED = re.compile(r"(?i)(sshd?|dbus.*|systemd-.*|network.*|init|sudo|polkit|getty.*|serial-getty.*|tailscaled|wg-quick.*|openvpn.*|zerotier.*|cloudflared.*)(\.(service|socket))?")
 
 
 def _room(value):

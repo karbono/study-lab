@@ -28,7 +28,7 @@ window.StudyPWA = (() => {
     if (snapshot.meta?.id !== id || !Array.isArray(snapshot.chunks) || !snapshot.overview) throw Error();
     snapshot.brand = catalog.brand;
     snapshot.lang = catalog.lang;
-    const resources = ["index.html","shell.css","style.css","living.css","session.css","app.js","places.js","machines.js","backup.js","updates.js","ai.js","modules.js","icons.js","photos.js","academy.js","flow.js","living.js","session.js","survey.js","finder.js","appearance.js","pwa.js","icon.svg","favicon.ico"];
+    const resources = ["index.html","shell.css","style.css","living.css","session.css","app.js","places.js","takeaway.js","machines.js","backup.js","updates.js","ai.js","modules.js","icons.js","photos.js","academy.js","flow.js","living.js","session.js","survey.js","finder.js","appearance.js","pwa.js","icon.svg","favicon.ico"];
     // Small photos for every page and the large one of this cover. Without them the page still works, on plain colour.
     const cover = StudyPhotos.cover(snapshot.meta);
     const pictures = [...Object.keys(StudyPhotos.list).map(x => `photos/${x}-s.webp`), StudyPhotos.src(cover, true).slice(base.length), "fonts/archivo.woff2", "fonts/mono.woff2"];

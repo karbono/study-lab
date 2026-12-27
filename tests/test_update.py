@@ -116,11 +116,15 @@ class Updates(unittest.TestCase):
     @unittest.skipUnless(sys.platform=="linux","the server and the practice machines are always Linux")
     def test_update_and_return(self):
         self.publish("1.1.0")
+        # Left by an update that a power cut stopped.
+        (self.progress/".app"/".new-half"/"core").mkdir(parents=True)
+        (self.progress/".app"/".new-copy").write_bytes(b"half")
         self.start()
         self.assertEqual(self.call("check")["latest"]["version"],"1.1.0")
         now = self.after("install")
         self.assertEqual((now["version"],now["latest"],now["previous"],now["failed"]),("1.1.0",None,"1.0.0",""))
         self.assertEqual((self.progress/"linux.json").read_text(),'{"version":1}')
+        self.assertEqual([p.name for p in (self.progress/".app").iterdir() if p.name.startswith(".new")],[])
         with tarfile.open(self.progress/".app"/"before.tar.gz") as tar:
             self.assertEqual(tar.getnames(),["linux.json"])
         self.until(lambda:not json.loads((self.progress/".app"/"current.json").read_text())["trial"])

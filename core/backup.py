@@ -14,6 +14,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import covers as pictures
 import machines
 
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
@@ -169,6 +170,11 @@ def _plain(path):
     return path.is_file() and not path.is_symlink()
 
 
+def _added(parts):
+    """What was added to a course after publishing it, and its reviews. The rest of the hidden files stay out."""
+    return len(parts)==2 and parts[0]==".materials" and re.fullmatch(r"(?:batch|revision)-\d+-[0-9a-f]+\.json",parts[1])
+
+
 def _gather(courses,progress,covers):
     """{place in the copy: file}. A closed list of places, so secrets cannot slip in."""
     found = {}
@@ -176,14 +182,17 @@ def _gather(courses,progress,covers):
         if ID.fullmatch(folder.name) and folder.is_dir() and not folder.is_symlink():
             for path in sorted(folder.rglob("*")):
                 parts = path.relative_to(folder).parts
-                if _plain(path) and not any(x.startswith(".") for x in parts) and path.suffix!=".lock" and not any(p.is_symlink() for p in path.parents if p!=folder and folder in p.parents):
+                if _plain(path) and (_added(parts) or not any(x.startswith(".") for x in parts)) and path.suffix!=".lock" and not any(p.is_symlink() for p in path.parents if p!=folder and folder in p.parents):
                     found["/".join(("courses",folder.name,*parts))] = path
     for path in sorted(progress.glob("*.json")) if progress.is_dir() else ():
         if ID.fullmatch(path.stem) and _plain(path):
             found["progress/"+path.name] = path
-    for path in sorted(covers.iterdir()) if covers.is_dir() else ():
-        if re.fullmatch(r"[A-Za-z0-9_-][\w.-]*",path.name) and _plain(path):
-            found["covers/"+path.name] = path
+    # Each course has a folder with its pictures and the one that was chosen.
+    for folder in sorted(covers.iterdir()) if covers.is_dir() else ():
+        if ID.fullmatch(folder.name) and folder.is_dir() and not folder.is_symlink():
+            for path in sorted(folder.iterdir()):
+                if (path.name=="cover.json" or pictures.NAME.fullmatch(path.name)) and _plain(path):
+                    found[f"covers/{folder.name}/{path.name}"] = path
     return found
 
 
@@ -232,7 +241,7 @@ def save(folder,places,sure=False):
             if not c["checked"] and not c["sure"]:
                 raise BackupError("unsure")
             if c.get("restoring"):
-                raise BackupError("other")  # half of the copy is still only there
+                raise BackupError("half")  # part of the copy is still only there
             _upload(folder,c,places)
         except Exception as e:
             _save(folder,dict(c,error=str(e) if isinstance(e,machines.MachineError) else "failed"))
@@ -308,10 +317,15 @@ def restore(folder,places,welcome):
             os.replace(temporary,courses/ident)
             brought.append(ident)
         for name,path in found.items():
-            place = {"progress":progress,"covers":covers}.get(name.split("/")[0])
-            if place and not (place/path.name).exists():
-                place.mkdir(mode=0o700,parents=True,exist_ok=True)
-                machines._write(place/path.name,"") if path.stat().st_size==0 else _bring(path,place/path.name)
+            if name.startswith("progress/") and not (progress/path.name).exists():
+                progress.mkdir(mode=0o700,parents=True,exist_ok=True)
+                machines._write(progress/path.name,"") if path.stat().st_size==0 else _bring(path,progress/path.name)
+            elif name.startswith("covers/"):
+                to = covers/name.partition("/")[2]
+                if not to.exists() and not to.parent.is_symlink():
+                    covers.mkdir(mode=0o700,parents=True,exist_ok=True)
+                    to.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+                    _bring(path,to)
         for ident in brought:
             welcome(ident)
         _save(folder,dict(c,on=True,last=int(time.time()),error="",restoring=False))

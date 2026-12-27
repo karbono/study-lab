@@ -97,8 +97,23 @@ def _typed(code):
 
 @lru_cache(maxsize=20_000)
 def commands(text):
-    """Programs shown in a text after a prompt."""
-    return tuple(name for m in _BLOCK.finditer(text) for line in _typed(m[2]) if (name := _name(line)) and name not in _SKIP)
+    """Programs shown in a text after a prompt or inside a shell-tagged code block."""
+    out = []
+    for m in _BLOCK_LANG.finditer(text):
+        tag = (m[2] or "").strip().split()[:1]
+        shell_tagged = bool(tag and tag[0].lower() in _SHELL_LANG)
+        typed = _typed(m[3])
+        if typed:
+            for line in typed:
+                if (name := _name(line)) and name not in _SKIP:
+                    out.append(name)
+        elif shell_tagged:
+            code = re.sub(r"\\\n\s*"," ",m[3])
+            for raw in code.splitlines():
+                cmd,_ = _parse_shell_line(raw,True)
+                if cmd and (name := _name(cmd)) and name not in _SKIP:
+                    out.append(name)
+    return tuple(out)
 
 
 _SHELL_LANG = frozenset("sh bash shell zsh console powershell ps1".split())
@@ -333,11 +348,20 @@ def _task(says,listed=False):
 def pairs(text,known=frozenset()):
     """[(what it does, command, whether a list defines it)] in reading order."""
     out,end = [],0
-    for m in _BLOCK.finditer(text):
-        lead,typed,end = _lead(text[end:m.start()]),_typed(m[2]),m.end()
+    for m in _BLOCK_LANG.finditer(text):
+        tag = (m[2] or "").strip().split()[:1]
+        shell_tagged = bool(tag and tag[0].lower() in _SHELL_LANG)
+        lead,typed,end = _lead(text[end:m.start()]),_typed(m[3]),m.end()
         # Several commands in one block are a procedure. A bare one is a question with one answer.
         if lead and len(typed)==1 and len(typed[0])<=160 and _name(typed[0]) not in ("",*_SKIP):
             out.append((lead,typed[0],False))
+        elif lead and shell_tagged and not typed:
+            code = re.sub(r"\\\n\s*"," ",m[3])
+            non_comment = [l.strip() for l in code.splitlines() if l.strip() and not l.strip().startswith("#")]
+            if len(non_comment)==1 and not _SHELL_CTRL.match(non_comment[0]) and "<<" not in non_comment[0]:
+                cmd,_ = _parse_shell_line(non_comment[0],True)
+                if cmd and len(cmd)<=160 and len(cmd.split())>=2 and _name(cmd) not in ("",*_SKIP):
+                    out.append((lead,cmd,False))
     lines = [x for x in _BLOCK.sub("\n",text).splitlines() if x.strip()]
     for line,after in zip(lines,[*lines[1:],""]):
         m = _TERM.match(line)
@@ -538,7 +562,7 @@ def find(units,sections,lang="es"):
         if s.get("part")=="test" or PROBLEM.search(s["title"]):
             continue
         for n,(says,command,listed) in enumerate(pairs(s["text"],names)):
-            says = _task(says,listed)
+            says = _alone(_task(says,listed),command)
             if not says or _answers(says,command):
                 continue
             # The lesson's own notes stay in their chapter. A book goes where its command is taught.

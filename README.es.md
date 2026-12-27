@@ -44,7 +44,7 @@ La academia empieza vacía. En **Crear curso** eliges por dónde empezar:
 
 Vale cualquier tema, sea o no de informática. Con una ruta o con tu material, el camino es el mismo:
 
-1. **Reúne las fuentes.** Pega apuntes, sube hasta 12 archivos (16 MB en total) o deja una carpeta en `inbox/`. Lee PDF con texto, EPUB sin protección, Markdown, HTML, texto y subtítulos VTT o SRT. Después te pregunta si **busca más**: documentación oficial, material libre (Internet Archive, Wikipedia, Wikibooks, Wikiversity, GitHub y PeerTube) y foros (Stack Exchange y Hacker News). También puedes traer cualquier página que encuentres. Enseña autor y licencia, y tú eliges qué entra. Fuera solo sale el tema que escribes.
+1. **Reúne las fuentes.** Pega apuntes, sube hasta 12 archivos (16 MB en total) o deja una carpeta en `inbox/`. Lee PDF con texto, EPUB sin protección, Word, PowerPoint, OpenDocument, mazos de Anki, Markdown, HTML, texto y subtítulos VTT o SRT. Después te pregunta si **busca más**: documentación oficial, material libre (Internet Archive, Wikipedia, Wikibooks, Wikiversity, GitHub y PeerTube) y foros (Stack Exchange y Hacker News). También puedes traer cualquier página que encuentres. Enseña autor y licencia, y tú eliges qué entra. Fuera solo sale el tema que escribes.
 2. **Cuenta para qué lo quieres.** Un examen, el trabajo o curiosidad, tu tiempo y lo que ya sabes. «No lo sé» también vale.
 3. **Confirma lo dudoso.** Si un documento no parece del tema, te enseña un trozo y pregunta: va dentro, fuera o para otro curso. Hasta que contestas no se crea nada.
 4. **Lee el informe.** Qué cubren tus fuentes, qué se repite, en qué se contradicen y qué falta.

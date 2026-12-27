@@ -17,6 +17,9 @@ import machines
 from test_machines import SSHD, Server
 
 
+PICTURE = "progress/.covers/linux/main-0123456789abcdef.webp"
+
+
 @unittest.skipUnless(SSHD and shutil.which("git"),"needs sshd and git")
 class Copy(unittest.TestCase):
     def setUp(self):
@@ -50,7 +53,15 @@ class Copy(unittest.TestCase):
             (at/"courses/linux/.publish.lock").touch()
             (at/"courses/linux/link.json").symlink_to("/etc/passwd")
             (at/"progress/linux.json").write_text('{"notes":"mine"}')
-            (at/"progress/.covers/linux.webp").write_bytes(b"\x00\xff")
+            (at/"courses/linux/.materials").mkdir()
+            (at/"courses/linux/.materials/batch-1-0a.json").write_text('{"more":1}')
+            (at/"courses/linux/.materials/revision-2-0b.json").write_text('{"read":1}')
+            (at/"courses/linux/.materials/.lock").touch()
+            (at/"courses/linux/.materials/other.json").write_text("SECRET")
+            (at/"progress/.covers/linux").mkdir()
+            (at/PICTURE).write_bytes(b"\x00\xff")
+            (at/"progress/.covers/linux/cover.json").write_text('{"focus":"50% 20%"}')
+            (at/"progress/.covers/linux/tmpabc").write_text("SECRET")
             (at/"progress/.access-key").write_text("SECRET")
             (at/"progress/.machines").mkdir()
             (at/"progress/.machines/id_ed25519").write_text("SECRET")
@@ -68,8 +79,8 @@ class Copy(unittest.TestCase):
         old = self.house("old")
         self.join(old)
         shown = backup.act(*old,dict(action="save"),None)
-        self.assertEqual((shown["on"],shown["error"],shown["files"]),(True,"",4))
-        self.assertEqual(self.files(),["README.md","courses/linux/data/x.json","courses/linux/pack.json","covers/linux.webp","progress/linux.json","study-lab.json"])
+        self.assertEqual((shown["on"],shown["error"],shown["files"]),(True,"",7))
+        self.assertEqual(self.files(),["README.md","courses/linux/.materials/batch-1-0a.json","courses/linux/.materials/revision-2-0b.json","courses/linux/data/x.json","courses/linux/pack.json","covers/linux/cover.json","covers/linux/main-0123456789abcdef.webp","progress/linux.json","study-lab.json"])
         self.assertNotIn("SECRET",self.bare("log","-p","--all"))
         first = self.bare("rev-parse","main")
         backup.save(*old)
@@ -91,7 +102,9 @@ class Copy(unittest.TestCase):
         self.assertEqual((got["brought"],got["kept"],seen,got["on"]),(["linux"],[],["linux"],True))
         self.assertEqual((new[1][0]/"linux/pack.json").read_text(),'{"a":1}')
         self.assertEqual((new[1][1]/"linux.json").read_text(),'{"notes":"more"}')
-        self.assertEqual((new[1][2]/"linux.webp").read_bytes(),b"\x00\xff")
+        self.assertEqual((new[1][2]/"linux"/Path(PICTURE).name).read_bytes(),b"\x00\xff")
+        self.assertIn("50% 20%",(new[1][2]/"linux/cover.json").read_text())
+        self.assertEqual(sorted(p.name for p in (new[1][0]/"linux/.materials").iterdir()),["batch-1-0a.json","revision-2-0b.json"])
         (new[1][1]/"linux.json").write_text('{"notes":"newer"}')
         self.assertEqual(backup.act(*new,dict(action="restore"),seen.append)["kept"],["linux"])
         self.assertEqual((new[1][1]/"linux.json").read_text(),'{"notes":"newer"}')
@@ -190,7 +203,7 @@ class Copy(unittest.TestCase):
         self.join(new)
         with patch.object(backup.shutil,"copyfile",side_effect=OSError("disk full")), self.assertRaises(OSError):
             backup.restore(*new,lambda x:None)
-        with self.assertRaisesRegex(backup.BackupError,"other"):
+        with self.assertRaisesRegex(backup.BackupError,"half"):
             backup.save(*new)
         self.assertIn("progress/linux.json",self.files())
         self.assertEqual(backup.restore(*new,lambda x:None)[0],["linux"])

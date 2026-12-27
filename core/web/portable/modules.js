@@ -1292,7 +1292,8 @@ window.StudyModules = ctx => {
   function fillPanel(draft, token, busy) {
     if (filling?.token !== token) {
       filling = { token, index: 1, ...draft.review.resumeFill };
-      ui.open.delete("fill");
+      if (draft.review.resumeFill) ui.open.add("fill");
+      else ui.open.delete("fill");
     }
     const f = filling, panel = keep("fill", detail(t("Complete the course", "Completar el curso")));
     panel.id = "course-fill";
@@ -1332,7 +1333,7 @@ window.StudyModules = ctx => {
         } else {
           const notes = [...(data.issues || [])];
           if (data.error) notes.push(ctx.ai.why(data.error));
-          if (op === "paper" && !data.added) notes.push(t("No suitable examples. Try another option.", "No hay ejemplos adecuados. Prueba otra opción."));
+          if (op === "paper" && !data.added) notes.push(t("Your material does not say what its commands do, or its examples are too short to make exercises. Try with an AI.", "Tu material no explica qué hace cada comando, o sus ejemplos son muy cortos para sacar ejercicios. Prueba con una IA."));
           if (data.stop) f.stopped = true;
           if (data.added || data.done && !data.issues?.length) {
             if (op === "paste") f.index++;
@@ -1340,8 +1341,9 @@ window.StudyModules = ctx => {
             notes.unshift(op === "paper" ? t("Exercises added", "Ejercicios añadidos") + " · " + data.added :
               t("Saved in your draft. Read and approve the AI content below.", "Guardado en tu borrador. Lee y aprueba más abajo lo escrito con IA."));
           }
+          if (data.stop) notes.unshift(t("Stopped.", "Parado."));
           f.preview = null;
-          f.note = notes.join(" ");
+          f.note = notes.map(x => /[.!?…]$/.test(x) ? x : x + ".").join(" ");
           ctx.refresh();
         }
       } catch (e) {
@@ -1367,8 +1369,8 @@ window.StudyModules = ctx => {
         f.want.length ? t("No more chapters to complete with this selection.", "No quedan capítulos que completar con esta selección.") :
           t("Choose what to create.", "Elige qué quieres crear."))];
       items.push(el("div", "stack tight", el("strong", "", t("With your AI", "Con tu IA")),
-        data.connected ? row(info(t("Chapters", "Capítulos") + " · " + data.count + "   " + t("Queries", "Consultas") + " · " + data.count +
-          "   " + t("Left today", "Quedan hoy") + " · " + data.remaining),
+        data.connected ? row(info(t("Chapters", "Capítulos") + " · " + data.count + " · " + t("Queries", "Consultas") + " · " + data.count +
+          " · " + t("Left today", "Quedan hoy") + " · " + data.remaining),
           btn(f.stopped ? t("Resume with your AI", "Seguir con tu IA") : t("Write them with your AI", "Escribirlos con tu IA"), () => submit("start", { count: data.count }), false,
             { disabled: busy || !data.remaining, id: "fill-start" })) :
           row(Object.assign(el("a", "btn quiet", t("Connect it in More → Your AI", "Conéctala en Más → Tu IA")), { href: "/portable/index.html?view=ai" })),
@@ -1413,7 +1415,10 @@ window.StudyModules = ctx => {
     })));
     content.append(options, status, ways);
     if (panel.open && f.preview) ways.append(...render(f.preview));
-    const load = () => { if (panel.open && panel.isConnected && !sequence) run("preview"); };
+    const load = () => {
+      if (!panel.open) { if (!ways.querySelector("#fill-stop")) sequence = 0; return; }
+      if (panel.isConnected && !sequence) run("preview");
+    };
     panel.addEventListener("toggle", load);
     if (panel.open) requestAnimationFrame(() => {
       load();

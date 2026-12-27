@@ -17,13 +17,14 @@ import unicodedata
 from urllib import request, parse
 
 import practice
+import office
 import webpage
 import provider
 import difflib
 
 _WHISPER_MODELS = {}
 
-TEXT = {".epub", ".md", ".txt", ".rst", ".html", ".htm", ".pdf", ".vtt", ".srt"}
+TEXT = {".epub", ".md", ".txt", ".rst", ".html", ".htm", ".pdf", ".vtt", ".srt"} | office.FILES
 MEDIA = {".mp4", ".webm", ".mkv", ".mov", ".mp3", ".wav", ".m4a"}
 CUE = re.compile(r"(?m)^(?:(\d+):)?(\d{2}):(\d{2})[.,]\d+\s+-->[^\n]*\n(.+?(?:\n(?!\s*\n).+?)*)\n?(?=\n|$)")
 URL = re.compile(r"""https?://[^\s<>"']+""")
@@ -259,6 +260,95 @@ def _extract_quiz_cards(html_text):
 _FENCE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
 
 
+_BOILERPLATE_CHUNK = re.compile(
+    r"(?i)(?:this book was produced in epub format by the internet archive"
+    r"|¡bienvenido a la documentaci[oó]n"
+    r"|welcome to .* documentation"
+    r"|submit correction"
+    r"|table of contents\s+licence"
+    r"|(?:this work|this book|esta obra|este libro) (?:is|est[aá]) (?:licensed|bajo una licencia)"
+    r"|all rights reserved|todos los derechos reservados)"
+)
+_ASCII_BORDER = re.compile(r"^[\s+|=-]{12,}")
+_NAV_FOOTER = re.compile(r"(?i)\s*\bPrev\s*\|\s*Up\s*\|\s*Next\b.*$")
+_DEF_SENTENCE = re.compile(
+    r"^(?:An?\s+|The\s+|Un[ao]?\s+|(?P<the>El|La|Los|Las)\s+)?"
+    r"(?P<what>[A-Z`][A-Za-z0-9_.`/-]*(?:\s+[A-Z`][A-Za-z0-9_.`/-]*){0,2})\s+"
+    r"(?P<verb>is\s+(?:an?|the)\s+|are\s+|es\s+(?:un[ao]?|el|la)\s+|son\s+"
+    r"|implements\s+|encrypts\s+|automates\s+|provides\s+|lets\s+you\s+|allows\s+you\s+"
+    r"|permite\s+|proporciona\s+|ofrece\s+|ejecuta\s+|gestiona\s+)",
+)
+
+
+def _clean_excerpt(text, limit):
+    """Trim excerpt cleanly at a sentence boundary and strip doc nav footers."""
+    text = _NAV_FOOTER.sub("", text).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    m = re.search(r"[.!?](?=\s|$)(?!.*[.!?](?=\s|$))", cut[int(limit * 0.55):])
+    if m:
+        return cut[:int(limit * 0.55) + m.end()].strip()
+    return cut.rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
+def _is_card_noise(text):
+    t = text.strip()
+    if len(t) < 40 or _BOILERPLATE_CHUNK.search(t[:260]):
+        return True
+    if _ASCII_BORDER.match(t):
+        return True
+    # The index of a book, or what a command prints: names and figures.
+    words = t.split()
+    figures = sum(any(ch.isdigit() for ch in w) for w in words)
+    if figures >= 6 and figures > len(words) * 0.15:
+        return True
+    letters = len(re.findall(r"[^\W\d_]", t))
+    return letters < len(t) * 0.4
+
+
+def _card_from_chunk(c, es, allow_short=False, asked=(), lesson=""):
+    """Build a non-leaking flashcard question and clean answer from a chunk, or None if noise."""
+    text = _NAV_FOOTER.sub("", c["text"]).strip()
+    if not allow_short and _is_card_noise(text):
+        return None
+    if allow_short and len(text) >= 40 and _is_card_noise(text) or allow_short and _BOILERPLATE_CHUNK.search(text[:260]):
+        return None
+    title = c["title"].strip()
+    first_sent = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].strip()
+    dm = _DEF_SENTENCE.match(first_sent)
+    if dm:
+        subj = dm["what"].strip("`*_ ")
+        verb = dm["verb"].strip().lower()
+        the = (dm["the"] or "").lower()+" " if dm["the"] else ""
+        if 2 <= len(subj) <= 45 and not re.match(r"(?i)^(?:this|that|it|these|those|here|there|esto|eso|este|esta|aqu[ií]|note|warning|example|ejemplo|page|p[aá]gina)\b", subj):
+            if verb.startswith(("are", "son")):
+                q = f"¿Qué son {the}{subj}?" if es else f"What are {subj}?"
+            elif verb.startswith(("is", "es")):
+                q = f"¿Qué es {the}{subj}?" if es else f"What is {subj}?"
+            else:
+                q = f"¿Qué hace {the}{subj}?" if es else f"What does {subj} do?"
+            if q.casefold() not in asked:
+                return dict(question=q, answer=_clean_excerpt(text, 550), source=c["id"])
+    # The application knows these words: it says that the chapter has no questions of its own, and offers to write them.
+    q = ("Resume el punto clave de " if es else "Summarise the key point of ") + title
+    if c["seconds"] is not None:
+        q += f' · {c["seconds"]//60}:{c["seconds"]%60:02}'
+    if q.casefold() in asked:
+        q += " · " + lesson  # "Introduction" is a title of many chapters
+        if q.casefold() in asked:
+            return None
+    return dict(question=q, answer=_clean_excerpt(text, 550), source=c["id"])
+
+
+def _lesson_summary(group):
+    """Pick the first substantive non-boilerplate chunk for the lesson summary."""
+    for c in group:
+        if not _is_card_noise(c["text"]):
+            return _clean_excerpt(c["text"], 330)
+    return _clean_excerpt(group[0]["text"], 330)
+
+
 def _extract_command_exercises(entries, lang):
     """Extract safe CLI command exercises that state what task to solve."""
     return practice.command_exercises(entries, lang, unsafe=_UNSAFE_CMD_RE, secret=SECRET)
@@ -334,6 +424,28 @@ def captioned(path, seen=None):
     return path.stem in names or _plain_name(path.stem) in loose
 
 
+_EXAMPLE_TITLE = re.compile(r"(?:[^(]*\()?\s*(?:\$[\w{(].*|\{[{%].*)")
+
+
+def _without(html,names):
+    """The page without those elements. One that nobody closes stays, and it is looked for only once."""
+    for name in names:
+        out,at,since = [],0,None
+        for m in re.finditer(rf"(?i)<(/?){name}\b[^<>]*>",html):
+            if m[1] and since is not None:
+                out.append(html[at:since])
+                at,since = m.end(),None
+            elif not m[1] and since is None and not m[0].endswith("/>"):
+                since = m.start()
+        html = "".join([*out,html[at:]])
+    return html
+
+
+def _deck(path):
+    """The cards of a deck. One that holds a key is left out, and not the ones around it."""
+    return [c for c in office.deck(path) if not any(SECRET.search(x) for x in (*c,f"{c[0]} {c[1]}"))]
+
+
 def _records(path, transcribe, lang):
     ext = path.suffix.lower()
     if ext in MEDIA:
@@ -345,22 +457,81 @@ def _records(path, transcribe, lang):
         yield from _vtt_records(path.stem, vtt_text)
         return
     if ext == ".epub":
-        import zipfile
+        import zipfile, zlib
         try:
             with zipfile.ZipFile(path) as book:
                 pages = [i for i in book.infolist() if i.filename.lower().endswith((".html",".htm",".xhtml"))]
                 if len(pages)>1500 or sum(i.file_size for i in pages)>MAX_FILE:
                     raise ValueError("large")
+                # Read optional book title from OPF metadata for clean chapter labels.
+                book_title = path.stem
+                for info in book.infolist():
+                    if info.filename.lower().endswith(".opf") and info.file_size < 500_000:
+                        opf = book.read(info).decode("utf-8-sig", errors="replace")
+                        if m := re.search(r"(?is)<dc:title[^>]*>(.*?)</dc:title>", opf):
+                            cand = " ".join(unescape(re.sub(r"<[^>]+>", " ", m[1])).split())[:80]
+                            if cand and not re.fullmatch(r"[\d_.-]+", cand):
+                                book_title = cand
+                        break
                 bodies = {page.filename:[p for p in re.split(r"(?i)<(?:p|div)\b[^>]*>|</(?:p|div)>",book.read(page).decode("utf-8-sig",errors="replace")) if len(p)>20] for page in pages}
                 times = Counter(p for rows in bodies.values() for p in set(rows))
                 # A notice printed in every chapter is not part of any of them.
                 notices = {p for p,n in times.items() if n>=3 and n>=0.3*len(pages) and len(p)<600 and not re.search(r"(?i)<(?:h[1-6]|pre|code|t[dhr]|li)\b",p)}
+                # Filter out nav/notice boilerplate pages and detect whether the book has real HTML headings.
+                usable = []
+                heading_pages = 0
+                odd = False
                 for i, page in enumerate(pages,1):
+                    fname = page.filename.rsplit("/",1)[-1].lower()
+                    if fname in ("notice.html","notice.xhtml","nav.xhtml","nav.html","toc.xhtml","toc.html"):
+                        continue
                     raw = book.read(page).decode("utf-8-sig",errors="replace")
                     if notices:
                         # Whole blocks only: the same words inside a longer explanation stay.
                         raw = "".join("" if x in notices else x for x in re.split(r"(?i)(<(?:p|div)\b[^>]*>|</(?:p|div)>)",raw))
-                    parts = webpage.sections("",raw) if re.search(r"(?i)<h[1-4]\b",raw) else None
+                    # Strip <head>, <script>, <style> so <title>Page 175</title> never leaks into prose.
+                    body_raw = _without(raw,("head","script","style"))
+                    plain_text = _plain(body_raw)
+                    if not plain_text:
+                        continue
+                    # The notice of the scan is a page of its own. In a longer one, only that sentence is not of the book.
+                    if len(plain_text)<3000 and "this book was produced in epub format by the internet archive" in plain_text.lower():
+                        continue
+                    parts = webpage.sections("",body_raw) if re.search(r"(?i)<h[1-4]\b",body_raw) else None
+                    if parts:
+                        odd = odd or any(_EXAMPLE_TITLE.fullmatch(t) for t,_ in parts)
+                        # The title of an example, such as $title or {{ name }}, begins nothing: it stays with the section before.
+                        joined = []
+                        for t,b in parts:
+                            if _EXAMPLE_TITLE.fullmatch(t):
+                                if joined:
+                                    joined[-1] = joined[-1][0],"\n\n".join((joined[-1][1],t,b))
+                                else:
+                                    joined.append(("",b))
+                            else:
+                                joined.append((t,b))
+                        parts = joined if any(t for t,_ in joined) else None
+                    if parts:
+                        heading_pages += 1
+                    usable.append((i, plain_text, parts))
+                # Titles in very few pages, and with variables in them: they are the HTML of an example, not chapters.
+                trust_headings = not (odd and len(usable) > 30 and heading_pages < max(3, int(len(usable) * 0.05)))
+                if not trust_headings:
+                    usable = [(i, txt, None) for i, txt, _ in usable]
+                plain_only = [u for u in usable if not u[2]]
+                if len(plain_only) > 30 and heading_pages == 0 or (len(usable) > 30 and not trust_headings):
+                    # Split long headingless OCR books into readable balanced parts instead of one 24h monolith.
+                    per_part = max(25, -(-len(usable)//30))  # about an hour of reading
+                    word_part = "Part" if lang == "en" else "Parte"
+                    for start in range(0, len(usable), per_part):
+                        chunk_pages = usable[start:start + per_part]
+                        part_num = start // per_part + 1
+                        p_first, p_last = chunk_pages[0][0], chunk_pages[-1][0]
+                        part_label = f"{book_title[:55]} · {word_part} {part_num} (p. {p_first}-{p_last})"
+                        for i, plain_text, _ in chunk_pages:
+                            yield webpage.shorten(f"{part_label} › p. {i}", 160), plain_text, None, ""
+                    return
+                for i, plain_text, parts in usable:
                     if parts:
                         # The first heading names the chapter, and each section says which one it belongs to.
                         chapter = next((t for t,_ in parts if t),path.stem)[:70]
@@ -369,10 +540,8 @@ def _records(path, transcribe, lang):
                         for title,body in parts:
                             yield chapter if title in ("",chapter) else webpage.shorten(f"{chapter} › {title}",160), body, None, ""
                         continue
-                    text = _plain(raw)
-                    if text:
-                        yield f"{path.stem} · {i}", text, None, ""
-        except (zipfile.BadZipFile,RuntimeError,NotImplementedError) as err:
+                    yield f"{path.stem} · {i}", plain_text, None, ""
+        except (zipfile.BadZipFile,zlib.error,EOFError,RuntimeError,NotImplementedError) as err:
             raise ValueError("epub") from err
         return
     if ext == ".pdf":
@@ -386,7 +555,15 @@ def _records(path, transcribe, lang):
                 if _clean(page):
                     yield f"{path.stem} · p. {n}", page, None, ""
         return
-    text = path.read_text(encoding="utf-8-sig")
+    if office.is_deck(path):
+        yield from ((title,body,None,"") for title,body in office.pages(_deck(path),path.stem))
+        return
+    if ext in office.DOCUMENTS:
+        text,ext = office.markdown(path),".md"
+        if len(text)>MAX_FILE:
+            raise ValueError("large")
+    else:
+        text = path.read_text(encoding="utf-8-sig")
     if ext in (".srt", ".vtt"):
         yield from _vtt_records(path.stem, text)
     elif path.stem.lower() == "links" or path.name.lower().endswith("- enlaces.txt") or ext == ".url":
@@ -411,7 +588,12 @@ def _records(path, transcribe, lang):
         for title, body in parts:
             yield title, body, None, ""
     else:
-        name,text = webpage.page(text) if ext==".md" else (None,text)
+        if ext == ".md":
+            name, text = webpage.page(text)
+        elif ext == ".rst":
+            name, text = webpage.rst(text)
+        else:
+            name = None
         section = chapter = name or path.stem
         fence = ""
         lines = []
@@ -421,7 +603,7 @@ def _records(path, transcribe, lang):
                     fence = line[:3]
                 elif line.startswith(fence):
                     fence = ""
-            if not fence and ext==".md" and re.match(r"^#{1,4} ",line):
+            if not fence and ext in (".md",".rst") and re.match(r"^#{1,4} ",line):
                 if lines:
                     yield section, "\n".join(lines), None, ""
                 section = line.lstrip("# ").strip() or path.stem
@@ -775,6 +957,7 @@ def build(folder, lang="es", title="", *, use_ai=False, transcribe=False, transc
         raise ValueError("folder/lang")
     es = lang=="es"
     chunks, lessons, warnings, cards, objectives = [], [], [], [], []
+    asked = set()
     raw_entries, origins = [], []
     skipped = {}  # file -> why it gave no text
     course = dict(title=title or root.name,lang=lang,status="draft",chunks=chunks,lessons=lessons,
@@ -801,7 +984,7 @@ def build(folder, lang="es", title="", *, use_ai=False, transcribe=False, transc
         module_name = relative.parts[0] if len(relative.parts) > 1 else None
         lesson_title = _clean_lesson_title(path, relative)
         try:
-            if ext not in MEDIA and path.stat().st_size > (MAX_BOOK if ext in BOOKS else MAX_FILE):
+            if ext not in MEDIA and path.stat().st_size > (MAX_BOOK if ext in BOOKS|office.FILES else MAX_FILE):
                 raise ValueError("large")
             if path.name.lower().endswith("_toc.txt"):
                 toc_chapters = _parse_rh_toc(path.read_text(encoding="utf-8-sig"))
@@ -863,16 +1046,25 @@ def build(folder, lang="es", title="", *, use_ai=False, transcribe=False, transc
         except (ValueError,OSError,subprocess.SubprocessError) as err:
             reason = {"transcript":"Faltan subtítulos" if es else "Missing subtitles",
                       "sensitive":"Posible secreto" if es else "Possible secret",
+                      "office":"No se puede abrir" if es else "Cannot be opened",
+                      "anki":"Formato nuevo de Anki" if es else "New Anki format",
                       "large":"Demasiado grande" if es else "Too large"}.get(str(err))
             skipped[source] = str(err) if reason else "error"
             warnings.append(source+" · "+(reason or ("Error de lectura o dependencia" if es else "Read or dependency error")))
             continue
         covered_keys.add(((module_name or "").casefold(), lesson_title.casefold()))
-        if ext in (".md", ".txt", ".rst"):
+        if office.is_deck(path):
+            raw_entries.append((lesson_title, "\n\n".join(raw for _,raw,_,_ in found)))
+        elif ext in (".md", ".txt", ".rst"):
             try:
-                raw_entries.append((lesson_title, path.read_text(encoding="utf-8-sig")))
+                raw_text = path.read_text(encoding="utf-8-sig")
+                if ext == ".rst":
+                    raw_text = webpage.rst(raw_text)[1]
+                raw_entries.append((lesson_title, raw_text))
             except (OSError, UnicodeError):
                 pass
+        elif ext in office.DOCUMENTS:
+            raw_entries.append((lesson_title, "\n\n".join(f"# {name}\n{raw}" for name,raw,_,_ in found)))
         if ext in BOOKS and any("[…]" in c["text"] for c in group):
             skipped[source] = "masked"
         chunks.extend(group)
@@ -885,7 +1077,7 @@ def build(folder, lang="es", title="", *, use_ai=False, transcribe=False, transc
                 records.append((name,raw,sec,mine))
         origins.append((module_name or path.stem,source,records))
         first = group[0]
-        lesson = dict(title=lesson_title,summary=first["text"][:330],sources=[c["id"] for c in group])
+        lesson = dict(title=lesson_title,summary=_lesson_summary(group),sources=[c["id"] for c in group])
         if module_name:
             lesson["module"] = module_name
         lessons.append(lesson)
@@ -895,17 +1087,46 @@ def build(folder, lang="es", title="", *, use_ai=False, transcribe=False, transc
                 quiz_cards = _extract_quiz_cards(path.read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeError):
                 quiz_cards = []
-        if quiz_cards:
+        try:
+            deck = _deck(path) if office.is_deck(path) else []
+        except (ValueError,OSError):  # it changed since it was read a moment ago
+            deck = []
+        if deck:
+            # Each card belongs to the excerpt that has its question. Both follow the same order, by tags.
+            tags = {}
+            for card in deck:
+                tags.setdefault(card[2],len(tags))
+            texts,at = [" ".join(c["text"].split()) for c in group],0
+            for front,back,_ in sorted(deck,key=lambda c:tags[c[2]]):
+                whole = " ".join((front+" "+back).split())
+                near = range(at,min(at+40,len(group)))
+                # Whole, only the question, or the half that holds the answer when the card was cut in two.
+                said = " ".join(back.split())[:80]
+                looks = [x for x in (whole,whole[:300],whole[:len(front)],said if len(said)>40 else "",whole[:80]) if x]
+                found_at = next((i for look in looks for i in near if look in texts[i]),None)
+                at = found_at if found_at is not None else next((i for i,x in enumerate(texts) if whole[:80] in x),at)
+                cards.append(dict(question=front,answer=back,source=group[at]["id"]))
+        elif quiz_cards:
             for q_text, a_text in quiz_cards:
                 cards.append(dict(question=q_text, answer=a_text, source=first["id"]))
         else:
-            for c in group[::max(1,len(group)//3)][:3]:
-                q = ("Resume el punto clave de " if es else "Summarise the key point of ")+c["title"]
-                if c["seconds"] is not None:
-                    q += f' · {c["seconds"]//60}:{c["seconds"]%60:02}'
-                elif len(group)>1:
-                    q += " · " + c["text"][:55] + "…"
-                cards.append(dict(question=q,answer=c["text"][:550],source=c["id"]))
+            usable_chunks = [c for c in group if not _is_card_noise(c["text"])]
+            # An answer that begins in the middle of a sentence is hard to read.
+            usable_chunks = [c for c in usable_chunks if re.match(r"[\W\d_]*[^\W\d_a-zà-ÿ]",c["text"])] or usable_chunks
+            seen_q = set()
+            for c in usable_chunks[::max(1,len(usable_chunks)//3)][:4]:
+                card = _card_from_chunk(c, es, asked=asked, lesson=lesson_title)
+                if card and card["question"].casefold() not in seen_q:
+                    seen_q.add(card["question"].casefold())
+                    asked.add(card["question"].casefold())
+                    cards.append(card)
+                if len(seen_q) >= 3:
+                    break
+            if not seen_q and group:
+                card = _card_from_chunk(group[0], es, allow_short=True, asked=asked, lesson=lesson_title)
+                if card:
+                    asked.add(card["question"].casefold())
+                    cards.append(card)
     for mod_title, vtitle, tr in _embedded_transcripts(root, covered_keys, warnings, es) if videos else ():
         if len(seen) >= MAX_CHUNKS:
             warnings.append("Curso incompleto" if es else "Course truncated")

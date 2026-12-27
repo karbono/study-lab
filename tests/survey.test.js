@@ -68,3 +68,73 @@ test("each format is recognised, and any other choice is the learner's own", () 
   const server = require("node:fs").readFileSync(require("node:path").join(__dirname, "../core/importer/survey.py"), "utf8").match(/^PARTS = \((.*?)\)/m)[1];
   assert.deepEqual(server.match(/\w+/g), PARTS);
 });
+
+test("formatChoice highlights the explanation when the preset main part is missing, and planQuestions marks today clearly", () => {
+  const mk = (tag, cls = "", ...kids) => {
+    const node = {
+      tag, className: cls, id: "", dataset: {}, attrs: {}, children: [],
+      style: {}, hidden: false, disabled: false, checked: false, value: "", textContent: "",
+      classList: {
+        toggle(k, force) {
+          const s = new Set(node.className ? node.className.split(/\s+/) : []);
+          const on = force === undefined ? !s.has(k) : !!force;
+          on ? s.add(k) : s.delete(k);
+          node.className = [...s].join(" ");
+          return on;
+        },
+        contains(k) { return (node.className ? node.className.split(/\s+/) : []).includes(k); },
+      },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      append(...more) { for (const m of more.flat()) if (m != null && m !== false) this.children.push(typeof m === "string" ? { textContent: m, children: [], attrs: {}, dataset: {}, querySelectorAll: () => [], querySelector: () => null } : m); },
+      replaceWith(next) { node._replaced = next; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = x => {
+          for (const c of x.children || []) {
+            if (sel === ".pick" && c.classList?.contains("pick")) out.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) {
+        if (sel.startsWith("#")) {
+          const want = sel.slice(1);
+          const find = x => { for (const c of x.children || []) { if (c.id === want) return c; const r = find(c); if (r) return r; } return null; };
+          return find(this);
+        }
+        return null;
+      },
+    };
+    node.append(...kids);
+    return node;
+  };
+  const s = {};
+  const vm = require("node:vm");
+  const code = require("node:fs").readFileSync(require("node:path").join(__dirname, "../core/web/survey.js"), "utf8");
+  const box = { window: s, globalThis: s, StudyAcademy: { iso: () => TODAY }, Date, Object, Array, Set, Number, String, Math, JSON, Intl, module: undefined };
+  vm.runInNewContext(code, box);
+  const ui = s.StudySurvey({
+    el: mk,
+    btn: (label, fn) => { const b = mk("button", "", label); b.onclick = fn; return b; },
+    row: (...x) => mk("div", "row", ...x),
+    info: txt => mk("small", "muted", txt),
+    box: (...x) => mk("article", "card", ...x),
+    head: txt => mk("h2", "", txt),
+    icon: () => mk("svg", "ic"),
+    t: (en, es) => es,
+    lang: () => "es",
+    catalog: () => ({ ai: "offline" }),
+  });
+  // Practice preset on material without exercises should highlight "La explicación"
+  const fc = ui.formatChoice({ ...DEFAULTS, ...FORMATS.practice }, { summary: 0, examples: 2, videos: 0, exercises: 0, tests: 3 }, () => {});
+  const mainSet = fc.children.find(c => c.id === "q-main");
+  const active = mainSet.querySelectorAll(".pick").filter(b => b.classList.contains("on")).map(b => b.dataset.value);
+  assert.deepEqual(active, [""]);
+  // Plan with date === today should say "Hoy es la fecha." instead of "0 min hasta el ..."
+  const pq = ui.planQuestions({ ...DEFAULTS, minutes: 30, days: 5, date: TODAY });
+  const line = pq.find(x => x.className === "plan-line");
+  assert.match(line.textContent, /Hoy es la fecha\./);
+  delete global.StudyAcademy;
+});

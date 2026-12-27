@@ -116,7 +116,7 @@ class ReloadSingleFileTest(unittest.TestCase):
         problems = {p["file"]: p["reason"] for p in inv["problems"]}
         self.assertEqual(problems["esquema.png"], "image")
         self.assertEqual(problems["clase.mp4"], "transcript")
-        self.assertEqual(problems["guia.docx"], "convert")
+        self.assertEqual(problems["guia.docx"], "office")
         self.assertEqual(problems["vacio.txt"], "empty")
         self.assertEqual(inv["silent"], 1)
         before_chunks = len(created["draft"]["chunks"])
@@ -137,7 +137,7 @@ class ReloadSingleFileTest(unittest.TestCase):
         self.assertNotIn("clase.mp4", problems_tr)
         self.assertEqual(inv_tr["silent"], 0)
         self.assertEqual(problems_tr["esquema.png"], "image")
-        self.assertEqual(problems_tr["guia.docx"], "convert")
+        self.assertEqual(problems_tr["guia.docx"], "office")
         self.assertEqual(problems_tr["vacio.txt"], "empty")
         self.assertGreater(len(res_tr["draft"]["chunks"]), before_chunks)
         self.assertTrue(any("systemctl" in c["text"] for c in res_tr["draft"]["chunks"]))
@@ -147,7 +147,7 @@ class ReloadSingleFileTest(unittest.TestCase):
         self.assertEqual(st_img, 200, res_img)
         problems_img = {p["file"]: p["reason"] for p in res_img["draft"]["inventory"]["problems"]}
         self.assertNotIn("esquema.png", problems_img)
-        self.assertEqual(problems_img["guia.docx"], "convert")
+        self.assertEqual(problems_img["guia.docx"], "office")
         self.assertEqual(problems_img["vacio.txt"], "empty")
 
         st_missing, _ = catalog.change("reload", dict(token="no-existe", replace="clase.mp4", file=dict(name="clase.txt", data=_enc("hola"))))
