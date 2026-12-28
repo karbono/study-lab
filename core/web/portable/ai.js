@@ -141,8 +141,8 @@ window.StudyAI = (t, request, source) => {
   function reply(r, mode, actions, opts = {}) {
     const hits = r.sources || [];
     const refs = hits.length ? node("details", "card ai-refs", node("summary", "", t("Sources", "Fuentes") + " · " + hits.length), hits.map((h, n) => r.ai && !r.small ? node("div", "ai-ref", node("b", "", "[" + (n + 1) + "]"), source(h)) : source(h))) : null;
-    if (refs) refs.open = mode !== "hint" && (r.small || mode === "explain" || !r.ai);
-    const label = r.ai ? r.model : guide();
+
+    const label = r.ai ? t("Your AI","Tu IA") : guide();
     const sugRow = r.suggestions?.length ? row(...r.suggestions.map(x => opts.onSuggest ? Object.assign(node("button", "fchip", x), { type: "button", onclick: () => opts.onSuggest(x) }) : node("span", "chip", x))) : null;
     const freeHandoff = !r.ai ? handoff({
       mode,
@@ -162,7 +162,7 @@ window.StudyAI = (t, request, source) => {
       freeHandoff,
       r.ai && r.connect && Object.assign(node("a", "", t("Connect AI", "Conecta una IA")), { href: "/portable/index.html?view=ai" }),
       actions);
-    return node("div", "stack", r.small && refs, text, !r.small && refs);
+    return node("div", "stack", text, refs);
   }
   // Where each service gives its key.
   const KEYS = {
@@ -185,77 +185,127 @@ window.StudyAI = (t, request, source) => {
   }
   // A redraw after checking an exercise must not erase the open conversation.
   let active;
-  function help(task, result, extras, actions) {
-    const identity = JSON.stringify([location.pathname,location.search,document.documentElement.lang,Boolean(extras),task]);
-    if (active?.identity === identity && active.panel.open) {
-      active.update(result,extras,actions);
+  function help(input, result, extras, actions, connected = false) {
+    let item = typeof input === "string" ? {question:input} : input;
+    const task = [item.screen,item.question || item.task || item.front].filter(Boolean).join("\n"), answer = String(item.answer || "").trim();
+    const identity = JSON.stringify([location.pathname,location.search,document.documentElement.lang,Boolean(extras),task,answer,connected]);
+    if (active?.identity === identity && !!active.attempt===!!item.attempt && active.panel.open) {
+      active.update(item,result,extras,actions);
       return active.panel;
     }
-    const out = node("div", "stack");
-    out.setAttribute("aria-live", "polite");
-    const history = [];
-    const field = Object.assign(node("textarea", ""), { rows: 2, maxLength: 2000, placeholder: t("Ask a follow-up or paste commands and output", "Repregunta o pega órdenes y su salida") });
-    field.setAttribute("aria-label",field.placeholder);
-    const check = Object.assign(node("input", ""), { type: "checkbox" });
-    const attach = node("label", "row", check, t("Attach check result", "Adjuntar resultado de la comprobación"));
-    attach.hidden = !result?.();
-    const buttons = row();
-    async function ask(mode) {
-      if (pending.has(out)) return;
-      panel.refreshCheck();
-      const value = field.value.trim(), checked = check.checked && result?.();
-      if (mode === "review" && !value && !checked) {
-        out.replaceChildren(note(t("Paste your work or attach a check result first.", "Pega lo que has hecho o adjunta una comprobación.")));
-        field.focus();
-        return;
+    const lang = isEs() ? "es" : "en", coach = window.StudyCoach;
+    const attempt = () => String(item.attempt?.() || "").trim();
+    const out = node("div", "stack"), remote = node("div","stack"), refs = node("div","stack");
+    out.setAttribute("aria-live","polite");
+    remote.setAttribute("aria-live","polite");
+    const buttons = row(), history = [];
+    let index = 0, mode = answer ? "hint" : "explain";
+    const hints = answer ? coach.steps(item,lang) : [];
+    function show(text) {
+      out.replaceChildren(node("div","ai-reply",rich(text)));
+      if (!pending.has(remote)) remote.replaceChildren();  // a question on its way keeps its Stop button
+      const center = panel.closest(".session-center");
+      if (center) {
+        const q = center.querySelector(".session-q"), top = center.getBoundingClientRect().top;
+        if (q) center.scrollTop += q.getBoundingClientRect().top-top-8;
       }
-      const ctx = { query: mode === "review" ? "" : value, task: task.slice(0,1800), work: mode === "review" ? value : "", check: checked || "" };
-      for (const b of buttons.children) b.disabled = true;
-      await run(out, async signal => {
-        const r = await request({ mode, ...ctx, history }, signal);
+      else out.scrollIntoView?.({block:"nearest"});
+    }
+    function hint() {
+      const last = index===hints.length-1;
+      mode = last ? "explain" : "hint";
+      item.onHelp?.(last);
+      show(hints[index++]);
+      if (last) next.disabled = true;
+      else next.textContent = (index===hints.length-1 ? t("Show solution","Ver solución") : t("Another hint","Otra pista"))+" · "+(index+1)+t(" of "," de ")+hints.length;
+    }
+    const next = button(hints.length===1 ? t("Show solution","Ver solución") : t("Give me a hint","Dame una pista"),hint,true);
+    if (answer) {
+      buttons.append(next,button(t("Explain it","Explícamelo"),() => {
+        if (!attempt() && index<hints.length && !confirm(t("The explanation shows the answer. Continue?","La explicación enseña la respuesta. ¿Quieres verla?"))) return;
+        mode = "explain";
+        item.onHelp?.(true);
+        show(coach.explain(item,lang));
+      }));
+      if (item.attempt) buttons.append(button(t("Review my work","Revisa lo que he hecho"),() => {
+        const work = attempt();
+        if (work) mode = "review";
+        show(coach.review(work,item,lang));
+      }));
+    }
+    const field = Object.assign(node("textarea",""),{ rows:2,maxLength:2000,placeholder:t("Ask your question","Escribe tu pregunta") });
+    field.setAttribute("aria-label",field.placeholder);
+    const check = Object.assign(node("input",""),{type:"checkbox"});
+    const attach = node("label","row",check,t("Attach check result","Adjuntar resultado de la comprobación"));
+    function context() {
+      const work = attempt();
+      return {query:field.value.trim(),task:task.slice(0,1800),work:work.slice(0,2000),check:check.checked && result?.() || "",
+        reference:answer.slice(0,2000),reason:answer ? window.StudyGrade.grade(work,item,lang).reason : ""};
+    }
+    function sources(r) {
+      const hits = r.sources || [];
+      refs.replaceChildren();
+      if (hits.length) refs.append(node("details","ai-refs",node("summary","",t("Sources","Fuentes")+" · "+hits.length),hits.map((h,n)=>r.ai && !r.small ? node("div","ai-ref",node("b","","["+(n+1)+"]"),source(h)) : source(h))));
+    }
+    async function ask(kind) {
+      if (pending.has(remote)) return;
+      const ctx = context();
+      let stopped;
+      await run(remote,async signal => {
+        signal.addEventListener("abort",() => { stopped = signal.reason==="stopped"; });
+        const r = await request({mode:kind,...ctx,history},signal);
         signal.throwIfAborted();
-        history.push("Student: " + (value || mode), "Tutor: " + (r.answer || ""));
+        sources(r);
+        if (!r.ai || r.small || !r.answer) throw Object.assign(Error(),{code:r.error || "offline"});
+        history.push("Student: "+(ctx.query || kind),"Tutor: "+r.answer);
         history.splice(0,Math.max(0,history.length-6));
-        out.replaceChildren(reply(r, mode, actions?.(r), { ...ctx, onSuggest: w => { field.value = w; ask("explain"); } }));
-        if (field.value.trim() === value) field.value = "";
-        check.checked = false;
-      }, true, () => ({ mode, ...ctx, question: ctx.query }));
-      for (const b of buttons.children) b.disabled = false;
+        remote.replaceChildren(reply({...r,sources:[]},kind,actions?.(r),{onSuggest:x => { field.value=x; ask("explain"); }}));
+        if (field.value.trim()===ctx.query) field.value="";
+        check.checked=false;
+      });
+      if (!answer && remote.querySelector(".ai-warning") && !refs.childNodes.length) {
+        try { sources(await request({mode:"excerpts",query:task.slice(0,600)})); } catch {}
+      }
+      if (!stopped && hints.length>1 && !out.childNodes.length && !remote.querySelector(".ai-reply")) {
+        const failure = [...remote.childNodes];
+        hint();
+        remote.append(...failure);
+      }
     }
-    async function copyForFreeAI() {
-      if (pending.has(out)) return;
-      panel.refreshCheck();
-      const value = field.value.trim(), checked = check.checked && result?.();
-      const mode = value || checked ? "review" : "explain";
+    const copy = button(t("Copy for a free AI","Copiar para una IA gratuita"),async () => {
+      if (pending.has(remote)) return;
+      const ctx = context();
       let excerpts = [];
+      if (!answer) try { excerpts = (await request({mode:"excerpts",query:(ctx.query || task).slice(0,600)})).sources; } catch {}
+      if (pending.has(remote)) return;
+      const box = handoff({...ctx,mode,question:ctx.query,excerpts});
+      remote.replaceChildren(box);
+      box.querySelector("button")?.click();
+    });
+    if (!answer) buttons.append(button(t("Find course excerpts","Buscar fragmentos del curso"),async () => {
       try {
-        const r = await request({ mode: "excerpts", query: (value || task).slice(0, 600) }); // Only looks inside the course: no AI is asked.
-        if (Array.isArray(r?.sources)) excerpts = r.sources;
-      } catch {}
-      const spec = { mode, question: mode === "review" ? "" : value, task: task.slice(0, 1800), work: mode === "review" ? value : "", check: checked || "", excerpts };
-      const boxNode = handoff(spec);
-      out.replaceChildren(boxNode);
-      boxNode.querySelector("button")?.click();
-    }
-    buttons.append(button(t("Give me a hint", "Dame una pista"), () => ask("hint"), true),
-      button(t("Explain it", "Explícamelo"), () => ask("explain")),
-      button(t("Review my work", "Revisa lo que he hecho"), () => ask("review")),
-      button(t("Copy for a free AI", "Copiar para una IA gratuita"), copyForFreeAI));
+        const r = await request({mode:"excerpts",query:task.slice(0,600)});
+        sources(r);
+        out.replaceChildren(note(r.sources?.length ? t("Open Sources below.","Abre Fuentes al final.") : t("No matching excerpts.","No hay fragmentos relacionados.")));
+      } catch { out.replaceChildren(note(offline())); }
+    }));
     const more = extras && node("details","",node("summary","",t("More practice","Más práctica")),
-      row(button(t("Similar exercise","Ejercicio similar"),() => ask("exercise")),
-        button(t("Exam question","Pregunta de examen"),() => ask("quiz"))),extras);
-    const panel = node("details", "card ai-help", node("summary", "", t("Help", "Ayuda")),
-      node("div", "stack", buttons, field, attach,
-        note(t("Recognised secrets are hidden before sending. Remove personal data. Only the last six turns stay on this page.",
-          "Ocultamos los secretos reconocibles antes de enviar. Quita los datos personales. Solo conservamos los últimos seis turnos en esta página.")), out, more));
+      connected && row(button(t("Similar exercise","Ejercicio similar"),() => ask("exercise")),button(t("Exam question","Pregunta de examen"),() => ask("quiz"))),extras);
+    const panel = node("details","card ai-help",node("summary","",t("Help","Ayuda")),
+      node("div","stack",buttons,out,remote,connected && field,connected && attach,
+        connected && note(t("Your AI receives this exercise, your attempt and relevant excerpts. Remove personal data first.","Tu IA recibirá el ejercicio, tu intento y fragmentos del curso. Quita antes los datos personales.")),
+        row(connected && button(t("Ask my AI","Preguntar a mi IA"),() => ask(mode)),copy),more,refs));
     panel.ontoggle = () => {
-      if (panel.open) active = {identity,panel,update:(next,links,save) => {
-        result = next;
-        actions = save;
-        if (links && extras) extras.replaceWith(links);
-        extras = links;
-        panel.refreshCheck();
-      }};
+      if (panel.open) {
+        active = {identity,panel,attempt:!!item.attempt,update:(fresh,next,links,save) => {
+          item=fresh; result=next; actions=save;
+          if (links && extras) extras.replaceWith(links);
+          extras=links;
+          panel.refreshCheck();
+        }};
+        const center = panel.closest(".session-center");
+        if (center) center.scrollTop=0;
+      }
       panel.refreshCheck();
     };
     panel.refreshCheck = () => { attach.hidden = !result?.(); };
@@ -268,13 +318,16 @@ window.StudyAI = (t, request, source) => {
     if (!res.ok) throw Object.assign(Error(), { code: [401,403].includes(res.status) ? "signin" : data.error });
     return data;
   }
-  function settings({input,select,box,head,kicker,icon,lang,catalog}) {
+  function settings({input,select,box,head,kicker,icon,lang,catalog,params}) {
     const wrap = node("div", "ai-page", note(t("Loading…", "Cargando…")));
     const label = (title, control) => node("label", "ai-field", node("strong", "", title), control);
     const off = t("No AI", "Sin IA");
     const now = t("Currently using", "Ahora usas");
     async function load() {
-      try { draw(await api()); }
+      try {
+        if (catalog?.updates === false) throw Object.assign(Error(), { code: "signin" });
+        draw(await api());
+      }
       catch (e) {
         const code = e.code || (e instanceof TypeError ? "offline" : "invalid");
         const isSignin = code === "signin";
@@ -290,7 +343,7 @@ window.StudyAI = (t, request, source) => {
       const count = node("strong", "ai-count");
       const used = n => { count.textContent = n + " / " + s.limit + t(" requests today", " consultas hoy"); };
       used(s.used);
-      const current = box(kicker(now),head(s.model || off),note(s.kind === "small" ? tiny() : s.url || (s.kind === "off" ? guide() : t("Connected computer","Equipo conectado"))),
+      const current = box(kicker(now),head(s.kind==="small" ? t("Included small model","Modelo pequeño incluido") : s.model || off),note(s.kind === "small" ? tiny() : s.url || (s.kind === "off" ? guide() : t("Connected computer","Equipo conectado"))),
         count, s.saved && note(t("Key saved", "Clave guardada") + (s.suffix ? t(", ending in …", ", termina en …") + s.suffix : "")));
       const output = node("div", "stack",message || (s.warning ? why(s.warning) : ""));
       output.setAttribute("role","status");
@@ -299,6 +352,8 @@ window.StudyAI = (t, request, source) => {
       const local = ["Ollama","LM Studio"];
       const preset = Object.keys(s.presets).find(k => s.presets[k] === s.url);
       const kind = select(t("Connection","Conexión"),choices,s.lan || local.includes(preset) ? "lan" : s.kind,() => fields(),{id:"ai-kind"});
+      const provider = params?.get("provider");
+      if (!message && ["claude", "codex"].includes(provider)) kind.value = provider;
       const limit = input(t("Daily limit","Tope diario"),s.limit,false,{type:"number",id:"ai-limit"});
       limit.min = 1; limit.max = 10000;
       let read;
@@ -309,6 +364,7 @@ window.StudyAI = (t, request, source) => {
       function fields() {
         form.replaceChildren();
         const value = kind.value;
+        save.disabled = false;
         test.disabled = value === "off";
         read = () => ({kind:value});
         if (["api","lan"].includes(value)) {
@@ -343,15 +399,16 @@ window.StudyAI = (t, request, source) => {
         } else if (["codex","claude"].includes(value)) {
           const machine = select(t("Computer","Equipo"),[],"",() => {});
           read = () => ({kind:value,machine:machine.value});
-          form.append(label(t("Connected computer","Equipo conectado"),machine),note(t("Use the existing session on that computer.", "Usa la sesión ya iniciada en ese equipo.")));
-          for (const m of s.machines || []) machine.add(new Option(m.name || m.id,m.id));
-          if (s.machine) machine.value = s.machine;
-          if (!machine.length) {
-            const firstCourse = (catalog?.courses || []).find(c => !c.native);
-            const targetHref = firstCourse ? "/portable/index.html?course=" + encodeURIComponent(firstCourse.id) + "&view=target" : "/portable/index.html?view=create";
-            const targetLabel = firstCourse ? t("Go to Machines", "Ir a Máquinas") : t("Create a course", "Crear un curso");
-            form.append(warning(why("machine")), row(Object.assign(node("a", "btn", targetLabel), { href: targetHref })));
+          const computers = s.machines || [];
+          for (const m of computers) machine.add(new Option(m.name || m.id,m.id));
+          const chosen = !message && params?.get("machine") || s.machine;
+          if (computers.some(m => m.id === chosen)) machine.value = chosen;
+          if (computers.length) form.append(label(t("Connected computer","Equipo conectado"),machine),note(t("Use the existing session on that computer.", "Usa la sesión ya iniciada en ese equipo.")));
+          else {
+            test.disabled = save.disabled = true;
+            form.append(warning(why("machine")));
           }
+          form.append(row(Object.assign(node("a", "btn", t("Go to Machines", "Ir a Máquinas")), { href: "/portable/index.html?view=target&provider=" + value })));
         } else form.append(note(value === "small" ? tiny() : t("Search and practise using course excerpts. You also have “Copy for a free AI” in the tutor and in every exercise.", "Busca y practica con los fragmentos de tu curso. También tienes «Copiar para una IA gratuita» en el tutor y en cada ejercicio.")));
       }
       async function send(action, list) {
@@ -363,7 +420,7 @@ window.StudyAI = (t, request, source) => {
           if (list) { list(r.models); output.replaceChildren(); }
           else if (action === "test") {
             used(r.used);
-            output.replaceChildren(node("strong","",r.model+" · "+r.seconds+" s"),node("p","plain",r.answer));
+            output.replaceChildren(node("strong","",(body.kind==="small" ? t("Included small model","Modelo pequeño incluido") : r.model)+" · "+r.seconds+" s"),node("p","plain",r.answer));
           } else {
             catalog.ai = r.kind === "off" ? "offline" : r.kind === "small" ? "local" : "api";
             draw({...r,machines:s.machines},action === "save" ? t("Saved.", "Guardado.") : t("Disconnected.", "Desconectado."));
@@ -390,7 +447,7 @@ window.StudyAI = (t, request, source) => {
     load();
     return wrap;
   }
-  return {settings,help,reply,run,why,rich,handoff,buildPrompt};
+  return {settings,help,reply,run,why,rich,handoff,buildPrompt,redact};
 };
 /* Splits a text into prose and blocks of code: [{ text, code }]. Shared by the tutor and the chapters.
    A block has its own lines. Search results come in one line, so a block that opens and ends there, or is cut, also counts. */

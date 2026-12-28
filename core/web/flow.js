@@ -172,7 +172,7 @@ window.StudyFlow = (() => {
   const looksCommand = text => {
     const s = String(text || "").trim();
     if (!s) return false;
-    return s.includes("\n") || /^[$#]|^\/[a-z0-9_.-]+|^(sudo |systemctl |ip |ls |cd |cp |mv |rm |mkdir |grep |awk |sed |cat |head |tail |chmod |chown |chgrp |id |groups |find |tar |ssh |scp |curl |wget |dnf |apt |rpm |git |nmcli |ss |ps |kill |journalctl |firewall-cmd |kubectl |docker |podman |SELECT |INSERT |UPDATE |DELETE |show |get |set |diagnose )/i.test(s);
+    return s.includes("\n") || /^[$#]|^\/[a-z0-9_.-]+|^(sudo |systemctl |ip |ls |cd |cp |mv |rm |mkdir |grep |awk |sed |cat |head |tail |chmod |chown |chgrp |id |groups |find |tar |ssh |scp |curl |wget |dnf |apt |rpm |git |nmcli |ss |ps |kill |journalctl |firewall-cmd |kubectl |oc |helm |ansible|terraform |virsh |pct |qm |semanage |restorecon |lvcreate |vgcreate |pvcreate |mkfs|mount |umount |useradd |usermod |groupadd |crontab |docker |podman |SELECT |INSERT |UPDATE |DELETE |show |get |set |diagnose )/i.test(s);
   };
   const isTemplateQ = q => /^(Resume el punto clave de |Summarise the key point of )/i.test(String(q || "").trim()) || /(?:\.{3}|…)\s*$/.test(String(q || "").trim());
   const displayQuestion = (item, chTitle) => {
@@ -189,7 +189,7 @@ window.StudyFlow = (() => {
   function round(opts) {
     const items = (opts?.items || []).filter(Boolean);
     if (!items.length) { opts?.onLeave?.([]); return; }
-    let pending = items.map((_, i) => i), misses = {}, hits = 0, graded = 0, revealed = false, missed = false, missedItem = null, advanceTimer = 0, ended = false;
+    let pending = items.map((_, i) => i), misses = {}, hits = 0, graded = 0, missedItem = null, ended = false;
     const reduce = calm();
     const node = el("section", "session session-study");
     node.setAttribute("role", "dialog");
@@ -216,17 +216,7 @@ window.StudyFlow = (() => {
     const body = el("div", "session-center", panel);
     node.append(photoHost, scrim, rim, top, line, body, liveText);
     let ticker = 0;
-    const stopClock = () => { clearInterval(ticker); ticker = 0; clearTimeout(advanceTimer); advanceTimer = 0; };
-    const clearAdvance = () => { clearTimeout(advanceTimer); advanceTimer = 0; };
-    const advanceNow = revealNext => {
-      clearAdvance();
-      if (layer !== node || ended) return;
-      node.classList.remove("is-hit");
-      missed = false;
-      missedItem = null;
-      revealed = !!revealNext;
-      if (pending.length) draw(); else end(false);
-    };
+    const stopClock = () => { clearInterval(ticker); ticker = 0; };
     const end = timeUp => {
       if (ended) return;
       ended = true;
@@ -244,8 +234,9 @@ window.StudyFlow = (() => {
       panel.classList.remove("is-missed");
       panel.replaceChildren(...nodes(
         opts.label ? el("p", "session-kicker", opts.label) : null,
-        el("h2", "session-q", timeUp ? t("Time is up", "Se acabó el tiempo") : graded ? t("Round complete", "Ronda completada") : t("Nothing pending", "Nada pendiente")),
-        graded ? el("p", "session-end-stat", hits + " / " + items.length + " " + t("remembered", "recordadas")) : null,
+        el("h2", "session-q", timeUp ? t("Time is up", "Se acabó el tiempo") : graded || skipped ? t("Round complete", "Ronda completada") : t("Nothing pending", "Nada pendiente")),
+        graded ? el("p", "session-end-stat", hits + " / " + (items.length-skipped) + " " + t("remembered", "recordadas")) : null,
+        skipped ? el("p", "session-later", t(skipped + " to check. They come back tomorrow.", skipped + " por comprobar. Vuelven mañana.")) : null,
         el("div", "session-actions", next, stop)));
       next.focus({ preventScroll: true });
     };
@@ -265,91 +256,63 @@ window.StudyFlow = (() => {
       line.setAttribute("aria-valuenow", String(done));
       count.replaceChildren(String(Math.min(done + 1, items.length)), el("span", "", " / " + items.length));
     };
-    const reveal = () => { if (!revealed && !ended) { revealed = true; draw(); } };
-    const mark = ok => {
-      if (!revealed || ended || missed || advanceTimer) return;
-      const item = items[pending[0]];
-      opts.grade?.(item, ok);
-      graded++;
-      if (ok) hits++;
-      const moved = window.StudySession ? StudySession.step(pending, misses, ok) : { pending: pending.slice(1), misses };
-      pending = moved.pending;
-      misses = moved.misses;
-      liveText.textContent = ok ? t("Knew it", "Lo sabía") : t("It will come back in a bit.", "Volverá en un rato.");
-      if (ok) {
-        node.classList.add("is-hit");
-        if (reduce) { advanceNow(false); return; }
-        advanceTimer = setTimeout(() => advanceNow(false), 520);
-      } else {
-        missed = true;
-        missedItem = item;
-        draw();
+    let result=null, skipped=0;
+    const scored=new Set();
+    function mark(item,r) {
+      if(ended || result) return;
+      result=r;
+      const ok=r.verdict==="right";
+      if(r.verdict==="unsure") {
+        // Neither known nor missed: it keeps its level and comes back tomorrow.
+        if(!scored.has(item)) { skipped++; opts.grade?.(item,null); }
+        pending.shift();
       }
-    };
-    const handleKey = e => {
-      if (ended || e.ctrlKey || e.metaKey || e.altKey) return false;
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return false;
-      if (e.target.closest?.(".ai-help")) return false;
-      const enters = e.key === " " || e.key === "Enter";
-      if (enters && e.target.closest?.(".session-leave")) return false;
-      // A key held down answers once.
-      if (e.repeat && (enters || e.key === "1" || e.key === "2")) return true;
-      // Rapid keyboard flow: pressing Space/Enter/1/2 during the hit flash advances immediately.
-      if (advanceTimer) {
-        if (e.key === " " || e.key === "Enter" || e.key === "1" || e.key === "2") {
-          advanceNow(e.key === " ");
-          return true;
-        }
-        return false;
+      else {
+        opts.grade?.(item,ok);
+        scored.add(item);
+        graded++;
+        if(ok) hits++;
+        const moved=StudySession.step(pending,misses,ok);
+        pending=moved.pending;
+        misses=moved.misses;
       }
-      if (missed) {
-        if (e.key === " " || e.key === "Enter") { advanceNow(false); return true; }
-        return false;
-      }
-      if (e.key === " " && !revealed) { reveal(); return true; }
-      if (revealed && e.key === "1") { mark(false); return true; }
-      if (revealed && e.key === "2") { mark(true); return true; }
+      missedItem=item;
+      liveText.textContent=StudyAcademy.gradeLabel(r.verdict);
+      draw();
+    }
+    function advance() {
+      if(!result || ended) return;
+      result=missedItem=null;
+      if(pending.length) draw(); else end(false);
+    }
+    function handleKey(e) {
+      if(ended || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input,textarea,button,select,.ai-help")) return false;
+      if(result && (e.key===" " || e.key==="Enter")) { if(!e.repeat) advance(); return true; }
       return false;
-    };
+    }
     function draw() {
-      if (!missedItem) paintLine();
-      const item = missedItem || items[pending[0]];
-      if (!item) return end(false);
-      const chTitle = app?.chapterTitle?.(item) || "";
-      paintShot(photoHost, item);
-      const kickerRow = el("div", "session-kicker-row",
-        opts.label ? el("span", "session-kicker", opts.label) : null,
-        item.written ? el("span", "session-chapter", t("Written with AI", "Escrito con IA")) : null,
-        chTitle ? el("span", "session-chapter", chTitle) : null);
-      const ansText = String(item.answer || "");
-      const ansNode = revealed
-        ? el("div", "session-a" + (looksCommand(ansText) ? " is-code" : ""), ansText)
-        : null;
-      const laterNote = missed ? el("p", "session-later", t("It will come back in a bit.", "Volverá en un rato.")) : null;
-      let actions;
-      let focusTarget;
-      if (missed) {
-        const goNext = button("btn session-focus", () => advanceNow(false), t("Continue", "Seguir"));
-        actions = el("div", "session-actions", goNext);
-        focusTarget = goNext;
-      } else if (revealed) {
-        const missBtn = button("session-grade is-no", () => mark(false), el("span", "", t("Missed it", "No me salía")), el("kbd", "", "1"));
-        const hitBtn = button("session-grade is-yes", () => mark(true), el("span", "", t("Knew it", "Lo sabía")), el("kbd", "", "2"));
-        actions = el("div", "session-actions is-pair", hitBtn, missBtn);
-        focusTarget = hitBtn;
-      } else {
-        const showBtn = button("btn session-reveal", reveal, t("Show answer", "Ver respuesta"));
-        actions = el("div", "session-actions", showBtn);
-        focusTarget = showBtn;
+      if(!missedItem) paintLine();
+      const item=missedItem||items[pending[0]];
+      if(!item) return end(false);
+      const chTitle=app?.chapterTitle?.(item)||"", question=displayQuestion(item,chTitle);
+      if(!result) paintShot(photoHost,item);
+      const kickerRow=el("div","session-kicker-row",
+        opts.label?el("span","session-kicker",opts.label):null,
+        item.written?el("span","session-chapter",t("Written with AI","Escrito con IA")):null,
+        chTitle?el("span","session-chapter",chTitle):null);
+      const next=button("btn session-focus",advance,t("Continue","Seguir"));
+      panel.replaceChildren(...nodes(kickerRow,el("h2","session-q"+(question.length>90?" is-long":""),question),
+        result ? el("div","grade-review",
+          StudyAcademy.said(result.verdict,result.reason),
+          el("div","session-a"+(looksCommand(item.answer)?" is-code":""),item.answer),
+          ["wrong","empty","almost"].includes(result.verdict)?el("p","session-later",t("It will come back in a bit.","Volverá en un rato.")):null,next)
+          : StudyAcademy.reviewField(item,opts.pool||items,(r,value)=>mark(item,{...r,response:value})),
+        app?.tutor?.({...item,attempt:()=>result ? result.response||"" : panel.querySelector(".grade-input")?.value||""})));
+      if(result) next.focus({preventScroll:true});
+      else {
+        body.scrollTop=0;
+        if(!matchMedia("(pointer: coarse)").matches) panel.querySelector(".grade-input")?.focus({preventScroll:true});
       }
-      const hints = missed ? el("p", "session-keys", el("kbd", "", t("Space", "Espacio")), " " + t("continue", "seguir"))
-        : el("p", "session-keys",
-          el("kbd", "", t("Space", "Espacio")), " " + t("show", "ver"),
-          " · ", el("kbd", "", "1"), " " + t("missed it", "no me salía"),
-          " · ", el("kbd", "", "2"), " " + t("knew it", "lo sabía"));
-      panel.classList.toggle("is-missed", missed);
-      panel.replaceChildren(...nodes(kickerRow, el("h2", "session-q" + (displayQuestion(item, chTitle).length > 90 ? " is-long" : ""), displayQuestion(item, chTitle)), ansNode, laterNote, actions, hints, app?.tutor?.(item.question || item.front || "")));
-      focusTarget.focus({ preventScroll: true });
     }
     mount(node, () => { stopClock(); opts.onLeave?.(pending.map(i => items[i])); }, stopClock);
     typing = handleKey;

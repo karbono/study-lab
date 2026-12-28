@@ -67,9 +67,6 @@ def _build_prompt(goal, chunks, lang):
         },
     }
     mode_rule = rules["es" if es else "en"][mode]
-    if mode=="hint" and "category" in goal:
-        mode_rule = ("Solo un número: 1 general, 2 persistencia, 3 permisos, 4 entrada y salida, 5 redes." if es else
-                     "Only a number: 1 general, 2 persistence, 3 permissions, 4 input and output, 5 networking.")
     evidence = "\n".join(
         _clean(f'{c.get("id", "")}: {c.get("text", "")[:460]}')
         for c in excerpts[:4]

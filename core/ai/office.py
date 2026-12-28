@@ -20,7 +20,7 @@ DECKS = {".apkg"}
 FILES = DOCUMENTS|DECKS
 MAX_PART,MAX_ALL = 32_000_000,96_000_000  # XML with its marks, of one part and of all that is read, also when one is read again
 MAX_MARKS = 2_000_000
-_MONO = re.compile(r"(?i)consol|courier|mono|menlo|monaco|source code|preformat|\bcode\b|código")
+_MONO = re.compile(r"(?i)consol|courier|mono(?!type)|menlo|monaco|source code|preformat|\bcode\b|código")
 _READ = (zipfile.BadZipFile,zlib.error,lzma.LZMAError,OSError,ElementTree.ParseError,expat.ExpatError,RuntimeError,NotImplementedError,LookupError,UnicodeError,EOFError)
 
 
@@ -250,7 +250,10 @@ def _powerpoint(book):
             mark = _child(p,"pPr","buChar") is not None or _child(p,"pPr","buAutoNum") is not None
             yield "code" if code else "text" if plain and not mark else "item",text
     def pages():
-        for x in list(order)[:3000] if order is not None else ():
+        slides = list(order) if order is not None else []
+        if len(slides)>20000:
+            raise ValueError("large")
+        for x in slides:
             # A slide has two identifiers, and the one of the relation has its own namespace.
             part = known.get(next((v for k,v in x.attrib.items() if k.endswith("}id")),""))
             if part not in book.names:
@@ -397,14 +400,14 @@ def _cards(fields,tags,html=True):
     _gaps(front,lambda n,word,hint:gaps.add(n) or "")
     if gaps:
         # The gap is the question and the whole sentence is the answer. The other gaps are read as they are.
-        pairs = [(_gaps(front,lambda k,word,hint:f"\ue000[{hint or '…'}]" if k==n else word),front+("\n"+back if back else "")) for n in sorted(gaps)[:20]]
+        pairs = [(_gaps(front,lambda k,word,hint:f"\ue000[{hint or '…'}]" if k==n else word),
+                  _gaps(front,lambda k,word,hint:"\ue000"*(k==n)+word)+("\n"+back if back else "")) for n in sorted(gaps)[:20]]
     tag = tags.split()[0].replace("_"," ").replace("::"," · ") if tags.split() else ""
     for front,back in pairs:
         front,back = _side(front,html),_side(back,html)
-        # A long text is cut around its gap: both sides are the same up to there.
-        gap = front.find("\ue000")
-        cut = max(0,gap-450) if gap>800 else 0
-        front,back = ("…" if cut else "")+front[cut:cut+900].replace("\ue000",""),("…" if cut else "")+back[cut:cut+900]
+        # A long text is cut around its gap, each side where it has it.
+        cuts = [max(0,gap-450) if (gap := side.find("\ue000"))>800 else 0 for side in (front,back)]
+        front,back = (("…" if cut else "")+side[cut:cut+900].replace("\ue000","") for side,cut in zip((front,back),cuts))
         if front and back:
             yield front,back,tag
 

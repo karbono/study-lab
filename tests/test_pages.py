@@ -92,6 +92,21 @@ class Pages(unittest.TestCase):
         text = webpage.page("---\ntitle: x\n---\nUn _Pod_ es la unidad\nmás *pequeña* de `mi_app_web`.  \nOtra línea:\n- uno que\n  sigue\n- dos_tres_cuatro\n\n```sh\na\nb _c_\n```\nFin.\n\n![foto](/x.png)\n")[1]
         self.assertEqual(text,"Un Pod es la unidad más pequeña de `mi_app_web`.\nOtra línea:\n- uno que sigue\n- dos_tres_cuatro\n\n```sh\na\nb _c_\n```\nFin.")
 
+    def test_the_foot_of_a_page_is_only_at_its_foot(self):
+        page = "<main><h1>Shell</h1><p>Prev | Up | Next</p><p>Text.</p><h2>Feedback</h2><p>This page explains the feedback loop of the kernel.</p><pre>a\nPrev | Up | Next\nb</pre><h2>End</h2><p>Last.</p><h2>Feedback</h2><p>Was this page helpful? Yes No</p></main>"
+        found = webpage.sections("x",page)
+        self.assertEqual([t.split(" › ")[-1] for t,_ in found],["Shell","Feedback","End"])
+        self.assertNotIn("Prev",found[0][1])
+        self.assertIn("a\nPrev | Up | Next\nb",found[1][1])
+
+    def test_rst_keeps_empty_lines_of_code_and_short_titles(self):
+        title,body = webpage.rst("C\n=\n\nText.\n\nGo\n--\n\n.. code-block:: python\n\n   a = 1\n\n\n\n   b = 2\n\n\n\nEnd.\n\n- one\n\nno\n----x\n")
+        self.assertEqual(title,"C")
+        self.assertIn("## Go",body)
+        self.assertIn("a = 1\n\n\n\nb = 2",body)
+        self.assertIn("```\n\nEnd.",body)
+        self.assertNotIn("# no",body)
+
     def test_code_is_never_touched(self):
         code = "```js\nfuncs[0](ctx)\n<!-- _a_ -->\n```\n\n    sudo a [x](y)\n    sudo _b_"
         told = code.replace("    sudo a [x](y)\n    sudo _b_","```\nsudo a [x](y)\nsudo _b_\n```")

@@ -1,5 +1,6 @@
 """Study Lab HTTP entry point. Native SSH and VM controls are opt-in."""
 import base64
+import contextlib
 import hashlib
 import hmac
 import importlib.util
@@ -67,7 +68,7 @@ SETUP_TIMEOUT = 600  # scenario setup can pull a container image
 STEP_TIMEOUT = 25  # seconds per scenario check step (on the VM)
 MARKER_DIR = "/var/lib/rhcsa-scenarios"  # on the VM: one file per prepared scenario
 MAX_PROGRESS = 5 * 1024 * 1024  # bytes; real progress is a few KB
-_progress_lock = threading.Lock()
+_progress_lock = catalog.progress_lock
 AUTH_COOKIE = "study_lab_auth"
 AUTH_MAX_AGE = 180 * 24 * 3600  # seconds; change the token to log every browser out
 MIN_TOKEN = 16
@@ -190,11 +191,23 @@ def connector_notice(missing):
     return "Missing connector / Falta el conector: " + ", ".join(missing)
 
 
-def write_progress(path,state, base):
+class CourseGone(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def _still(there):
+    if there and not there():
+        raise CourseGone
+    yield
+
+
+def write_progress(path,state, base, there=None):
     """Save state if nobody changed the file since the client loaded `base`.
+    `there` is asked again with the lock held: the course may have just been deleted.
     Returns (saved, state, hash)."""
     path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-    with _progress_lock, open(path.with_name(path.name+".lock"),"a") as lock:
+    with _progress_lock, _still(there), open(path.with_name(path.name+".lock"),"a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         cur_state, cur_hash = read_progress(path)
         if base != cur_hash:
@@ -451,10 +464,10 @@ def run_exam(body):
 
 CHECKS_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_CHECKS")=="1"
 LAB_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_RHCSA_LABS")=="1"
-IMPORT = {"/api/import/"+x for x in ("draft","publish","review","fill","proposal","brief","revise","confirm","reload","drafts","open","discard","scan","plan","job","example","aside","restore",*catalog.FIND)}
+IMPORT = {"/api/import/"+x for x in ("draft","publish","review","fill","proposal","brief","revise","confirm","reload","drafts","open","discard","scan","plan","job","example","aside","restore","delete",*catalog.FIND)}
 # Both interfaces use one stylesheet and one icon set. The alias keeps them inside the offline scope.
 SHARED = {"/portable/shell.css":["style.css"],"/portable/living.css":["living.css"],"/portable/session.css":["session.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
-          "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/flow.js":["flow.js"],"/portable/living.js":["living.js"],"/portable/session.js":["session.js"]}
+          "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/grade.js":["grade.js"],"/portable/coach.js":["coach.js"],"/portable/flow.js":["flow.js"],"/portable/living.js":["living.js"],"/portable/session.js":["session.js"]}
 # The app travels compressed, and the address of each file says which one it is. The browser keeps it until it changes.
 SHELL = {".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".html":"text/html; charset=utf-8",".json":"application/json"}
 _shell,_shell_lock,SHELL_MAX = {},threading.Lock(),32_000_000
@@ -791,7 +804,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.path = path
         # A course set aside still has its page, so it can be brought back. Its files do not.
         retired = len(ids)==1 and ids[0] is not None and catalog.is_retired(ids[0])
-        if len(ids)!=1 or (ids[0] is not None and ids[0] not in catalog.metadata and not retired) or (ids[0] is None and path=="/api/progress"):
+        # A page left open on a course that is gone is told so, and keeps to itself what it had.
+        gone = path=="/api/progress" and len(ids)==1 and catalog.ID.fullmatch(ids[0] or "")
+        if len(ids)!=1 or (ids[0] is not None and ids[0] not in catalog.metadata and not retired and not gone) or (ids[0] is None and path=="/api/progress"):
             self.send_error(404)
             return False
         self.asked_mark,self.kept = urllib.parse.parse_qs(query).get("v",[None])[0],False
@@ -892,7 +907,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Location", dest if self.authorized() else "/login.html")
             self.end_headers()
             return None
-        if not self.authorized() and not ASSET.fullmatch(self.path) and self.path not in ("/","/index.html","/login.html","/style.css","/language.js","/language-default.js","/app.js","/logic.js","/study-features.js","/icons.js","/icon.svg","/favicon.ico"):
+        if not self.authorized() and not ASSET.fullmatch(self.path) and self.path not in ("/","/index.html","/login.html","/style.css","/language.js","/language-default.js","/app.js","/logic.js","/grade.js","/study-features.js","/icons.js","/icon.svg","/favicon.ico"):
             self.send_error(401)
             return None
         rng = self.headers.get("Range")
@@ -988,7 +1003,10 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path=="/api/ai":
             self.send_header("Cache-Control","no-store")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     # ---- API login ----
     def authorized(self):
@@ -1024,7 +1042,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_GET(self):
         if self.path in pwa.PATHS:
@@ -1144,7 +1165,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"courses":rows,"today":day.isoformat()})
         if self.path == "/api/progress":
             if not progress_writable(self.course):
-                return self.send_json({"error":"This course was set aside"},410)
+                msg = "This course was set aside" if catalog.is_retired(self.course) else "This course no longer exists"
+                return self.send_json({"error":msg},410)
             state, h = read_progress(self.progress)
             return self.send_json({"state": state, "hash": h})
         if self.path == "/api/lab":
@@ -1272,10 +1294,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(result,status)
         if self.path == "/api/progress":
             if not progress_writable(self.course):
-                return self.send_json({"error":"This course was set aside"},410)
+                msg = "This course was set aside" if catalog.is_retired(self.course) else "This course no longer exists"
+                return self.send_json({"error":msg},410)
             if not isinstance(body.get("state"),dict) or (self.native and not valid_state(body["state"])) :
                 return self.send_json({"error": "not a tracker state"}, 400)
-            saved, state, h = write_progress(self.progress,body["state"], body.get("base"))
+            try:
+                saved, state, h = write_progress(self.progress,body["state"], body.get("base"),lambda: progress_writable(self.course))
+            except CourseGone:
+                return self.send_json({"error":"This course no longer exists"},410)
             return self.send_json({"state": state, "hash": h}, 200 if saved else 409)
         if not self.native or not LAB_ENABLED:
             if self.native and self.path=="/api/exam" and body.get("action") in ("new","review"):

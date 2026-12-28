@@ -18,6 +18,16 @@ class Packages(unittest.TestCase):
     def setUp(self):
         self.course = json.loads((next(p for p in (ROOT/"courses/linux-demo",ROOT/"tests/courses/linux-demo") if p.is_dir())/"pack.json").read_text())
 
+    def test_grading_data(self):
+        item = self.course["cards"][0]
+        item.update(ideas=[["directory","directorio"]],alt=["folder"])
+        clean = importer._clean_pack(self.course)
+        self.assertEqual(clean["cards"][0]["ideas"],item["ideas"])
+        self.assertEqual(clean["cards"][0]["alt"],item["alt"])
+        item["ideas"] = ["plain string"]
+        with self.assertRaises(ValueError):
+            importer._clean_pack(self.course)
+
     def test_roundtrip(self):
         extra = library.prepare(None,dict(id=self.course["id"], notes="Practice directory permissions"))
         library.merge(self.course,extra)

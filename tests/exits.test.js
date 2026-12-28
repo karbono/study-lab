@@ -277,7 +277,75 @@ test("StudyAI.settings guides users on open servers and when codex/claude have n
   await new Promise(r => setTimeout(r, 15));
   const link = wrapNoMachine.querySelectorAll("a").find(a => a.textContent.includes("Ir a Máquinas"));
   assert.ok(link);
-  assert.equal(link.href, "/portable/index.html?course=linux-es&view=target");
+  assert.equal(link.href, "/portable/index.html?view=target&provider=codex");
+
+  const withLabs = loadAI("es", async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ kind: "codex", model: "Codex", limit: 100, used: 0, saved: false, presets: { OpenAI: "https://api.openai.com/v1" }, machines: [] }),
+  }));
+  const wrapWithLabs = withLabs.ai.settings({
+    input: withLabs.dom.input,
+    select: withLabs.dom.select,
+    box: withLabs.dom.box,
+    head: x => withLabs.dom.el("h2", "", x),
+    kicker: x => withLabs.dom.el("div", "", x),
+    icon: () => withLabs.dom.el("span", "ic"),
+    lang: () => "es",
+    catalog: { courses: [
+      { id: "linux-es", native: false, hasLabs: false, labProvider: "theory" },
+      { id: "openshift", native: false, hasLabs: true, labProvider: "openshift" },
+    ] },
+  });
+  await new Promise(r => setTimeout(r, 15));
+  const linkLabs = wrapWithLabs.querySelectorAll("a").find(a => a.textContent.includes("Ir a Máquinas"));
+  assert.ok(linkLabs);
+  assert.equal(linkLabs.href, "/portable/index.html?view=target&provider=codex");
+
+  const ocpNoLabs = loadAI("es", async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ kind: "codex", model: "Codex", limit: 100, used: 0, saved: false, presets: { OpenAI: "https://api.openai.com/v1" }, machines: [] }),
+  }));
+  const wrapOcp = ocpNoLabs.ai.settings({
+    input: ocpNoLabs.dom.input,
+    select: ocpNoLabs.dom.select,
+    box: ocpNoLabs.dom.box,
+    head: x => ocpNoLabs.dom.el("h2", "", x),
+    kicker: x => ocpNoLabs.dom.el("div", "", x),
+    icon: () => ocpNoLabs.dom.el("span", "ic"),
+    lang: () => "es",
+    catalog: { courses: [
+      { id: "linux-es", native: false, hasLabs: false, labProvider: "theory" },
+      { id: "openshift", native: false, hasLabs: false, labProvider: "openshift" },
+    ] },
+  });
+  await new Promise(r => setTimeout(r, 15));
+  const linkOcp = wrapOcp.querySelectorAll("a").find(a => a.textContent.includes("Ir a Máquinas"));
+  assert.ok(linkOcp);
+  assert.equal(linkOcp.href, "/portable/index.html?view=target&provider=codex");
+
+  const allTheory = loadAI("es", async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ kind: "codex", model: "Codex", limit: 100, used: 0, saved: false, presets: { OpenAI: "https://api.openai.com/v1" }, machines: [] }),
+  }));
+  const wrapTheory = allTheory.ai.settings({
+    input: allTheory.dom.input,
+    select: allTheory.dom.select,
+    box: allTheory.dom.box,
+    head: x => allTheory.dom.el("h2", "", x),
+    kicker: x => allTheory.dom.el("div", "", x),
+    icon: () => allTheory.dom.el("span", "ic"),
+    lang: () => "es",
+    catalog: { courses: [
+      { id: "linux-es", native: false, hasLabs: false, labProvider: "theory" },
+    ] },
+  });
+  await new Promise(r => setTimeout(r, 15));
+  const linkTheory = wrapTheory.querySelectorAll("a").find(a => a.textContent.includes("Ir a Máquinas"));
+  assert.ok(linkTheory);
+  assert.equal(linkTheory.href, "/portable/index.html?view=target&provider=codex");
 });
 
 test("StudySurvey.report shows free tool guides and per-file reload controls", () => {
@@ -487,6 +555,70 @@ test("StudyMachines.handsOn offers Connect or paper when no machine is connected
   assert.deepEqual(shown, ["labs"]);
 });
 
+test("StudyMachines preserves deviceCard and gearForm status after act()", async () => {
+  const { dom, sandbox } = loadAI("es");
+  const view = dom.el("div", "");
+  sandbox.fetch = async (url, opts) => {
+    const body = opts?.body ? JSON.parse(opts.body) : null;
+    if (url === "/api/machines") {
+      return { ok: true, status: 200, json: async () => ({ machines: [], key: "", command: "", bundled: false, plan: [], catalogue: { software: [], groups: [], systems: [] }, proxmox: null }) };
+    }
+    if (url === "/api/devices" && !body) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          devices: [{ id: "dev1", platform: "fortios", name: "FW Lab", host: "192.0.2.10", port: 22, user: "ro", seen: true, fingerprint: "SHA256:abc" }],
+          catalogue: { groups: ["firewall"], platforms: [{ id: "fortios", group: "firewall", name: "FortiGate", reach: "ssh", port: 22, user: "ro" }] },
+        }),
+      };
+    }
+    if (url === "/api/devices" && body?.action === "test") {
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+    if (url === "/api/devices" && body?.action === "scan") {
+      return { ok: false, status: 500, json: async () => ({ error: "machine-unreachable" }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  vm.runInContext(read("core/web/portable/machines.js"), sandbox);
+  const machines = sandbox.StudyMachines(
+    {
+      el: dom.el, btn: dom.btn, box: dom.box, row: dom.row, p: x => dom.el("p", "", x),
+      info: dom.info, detail: (l, ...c) => dom.el("details", "", dom.el("summary", "", l), ...c),
+      select: dom.select, input: dom.input, t: (en, es) => es, copyBox: x => dom.el("pre", "", x),
+      state: () => ({}), page: () => "target", view, show(p) { if (p === "target") { view.replaceChildren(); machines.targetView(); } },
+      refresh() { view.replaceChildren(); machines.targetView(); }, save() {},
+    },
+    {
+      env: () => ({ machine: null, config: { mode: "theory", caps: [], devices: {} }, canConnect: true }),
+      load: async () => null,
+      api: async () => ({}),
+      labs: () => [],
+      stateOf: () => ({ state: "ready", missing: [] }),
+      solve() {}, results: () => dom.el("div"), rich: x => dom.el("p", "", x),
+      pill: x => dom.el("span", "", x), CAPS: {}, many: (n, a) => n + " " + a,
+      manual: () => dom.el("div"), done: () => false, open() {},
+    }
+  );
+  machines.targetView();
+  await new Promise(r => setTimeout(r, 25));
+  assert.match(view.textContent, /FW Lab/);
+  const testBtn = view.querySelectorAll("button").find(b => b.textContent === "Probar");
+  assert.ok(testBtn);
+  testBtn.onclick();
+  await new Promise(r => setTimeout(r, 25));
+  assert.match(view.textContent, /Funciona\./);
+
+  const fwTile = view.querySelectorAll("button").find(b => b.dataset.gear === "firewall");
+  assert.ok(fwTile);
+  fwTile.onclick();
+  const scanBtn = dom.byId.get("gear-scan");
+  assert.ok(scanBtn);
+  scanBtn.onclick();
+  await new Promise(r => setTimeout(r, 25));
+  assert.match(view.textContent, /No responde\./);
+});
+
 test("modules.js offers paper and connect-machine exits in variant, unavailable, and ready-without-machine states", () => {
   const mod = read("core/web/portable/modules.js");
   assert.match(mod, /Hacerlo en papel aquí/);
@@ -645,4 +777,72 @@ test("StudyPWA insecure context offers copy current address and login distinguis
   assert.match(loginHtml, /La clave no es correcta/);
   assert.match(loginHtml, /STUDY_AUTO_KEY=1/);
   assert.match(loginHtml, /No se llega al servidor de Study Lab/);
+});
+
+test("freeId stays within 40 characters and avoids trailing hyphen before suffix", () => {
+  const src = read("core/web/portable/app.js");
+  const freeMatch = src.match(/function freeId\(name\) \{[\s\S]*?\n\}/);
+  const slugMatch = src.match(/function slugifyFolder\(name\) \{[\s\S]*?\n\}/);
+  assert.ok(freeMatch && slugMatch, "Expected freeId and slugifyFolder in portable/app.js");
+  const longBase = "a".repeat(40);
+  const hyphBase = "b".repeat(37) + "-xy";
+  const catalog = { courses: [{ id: longBase }, { id: hyphBase }, { id: "b".repeat(37) + "-2" }], aside: [] };
+  const ctx = { catalog };
+  vm.createContext(ctx);
+  vm.runInContext(slugMatch[0] + "\n" + freeMatch[0], ctx);
+  const r1 = ctx.freeId(longBase);
+  assert.ok(r1.length <= 40, `Expected <= 40 chars, got ${r1.length}: ${r1}`);
+  assert.match(r1, /^[a-z0-9][a-z0-9-]{0,39}$/);
+  assert.equal(r1, "a".repeat(38) + "-2");
+  const r2 = ctx.freeId("b".repeat(37) + "---");
+  assert.ok(r2.length <= 40);
+  assert.match(r2, /^[a-z0-9][a-z0-9-]{0,39}$/);
+  const r3 = ctx.freeId(hyphBase);
+  assert.ok(r3.length <= 40);
+  assert.match(r3, /^[a-z0-9][a-z0-9-]{0,39}$/);
+  assert.ok(!/--/.test(r3), `Unexpected double hyphen in ${r3}`);
+});
+
+test("StudyAcademy.forgetCourseStorage clears only the deleted course keys", () => {
+  const dom = makeDom();
+  const store = new Map([
+    ["study-v1:demo", '{"notes":"x"}'],
+    ["study-v1:demo-sync", '{"dirty":true}'],
+    ["study-v1:demo-backup", "[]"],
+    ["cover:demo", '{"short":"Demo"}'],
+    ["study-download:demo", "{}"],
+    ["study-active-course", "demo"],
+    ["study-glance", JSON.stringify({ demo: { id: "demo" }, openshift: { id: "openshift" } })],
+    ["study-v1:openshift", '{"notes":"keep"}'],
+    ["cover:openshift", '{"short":"OCP"}'],
+  ]);
+  const cleared = [];
+  const localStorage = {
+    getItem: k => store.has(k) ? store.get(k) : null,
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  };
+  const ctx = {
+    window: {},
+    document: dom.doc,
+    localStorage,
+    StudyIcons: {},
+    StudyPWA: { clear: async cid => { cleared.push(cid); } },
+    CSS: { escape: x => x },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    addEventListener() {},
+    requestAnimationFrame: fn => fn(),
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(read("core/web/academy.js"), ctx);
+  ctx.StudyAcademy.forgetCourseStorage("demo");
+  for (const k of ["study-v1:demo", "study-v1:demo-sync", "study-v1:demo-backup", "cover:demo", "study-download:demo", "study-active-course"]) {
+    assert.equal(store.has(k), false, `Expected ${k} to be removed`);
+  }
+  assert.equal(store.get("study-v1:openshift"), '{"notes":"keep"}');
+  assert.equal(store.get("cover:openshift"), '{"short":"OCP"}');
+  assert.deepEqual(JSON.parse(store.get("study-glance")), { openshift: { id: "openshift" } });
+  assert.deepEqual(cleared, ["demo"]);
 });

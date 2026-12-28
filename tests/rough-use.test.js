@@ -141,11 +141,12 @@ test("submitStep1 does not block a selected learning path on topicCard seek opti
   assert.match(app, /if \(!adding && !createState\.selectedPath && !\(createState\.seek \|\| \[\]\)\.length\)/);
 });
 
-test("mock cleans template questions and warns when answers are ungraded", () => {
+test("mock cleans template questions and auto-grades answers with optional AI check", () => {
   const app = fs.readFileSync(path.join(ROOT, "core/web/portable/app.js"), "utf8");
   assert.match(app, /const mockQuestion = c =>/);
-  assert.match(app, /Puntúa todas las respuestas antes de guardar \(falta 1\)\./);
-  assert.match(app, /Grade every answer before saving \(\$\{missing\} left\)\./);
+  assert.match(app, /StudyAcademy.assess/);
+  assert.match(app, /Copiar para una IA gratuita/);
+  assert.match(app, /StudyAcademy.askGrade/);
 });
 
 test("file inputs reset after import and AI proposal hides raw SyntaxError", () => {
@@ -184,4 +185,62 @@ test("manual lab grading validates empty output before sending request", () => {
   const mod = fs.readFileSync(path.join(ROOT, "core/web/portable/modules.js"), "utf8");
   const matches = mod.match(/Paste the output of the checker first\./g) || [];
   assert.equal(matches.length, 2);
+});
+
+const readFile = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+test("checkCommand handles OpenShift and EX280 aliases, quoted values and negative cases", () => {
+  const check=(input,answer)=>require("../core/web/grade").grade(input,{answer,kind:"cmd"}).verdict==="right";
+
+  // Positive cases
+  assert.equal(check("oc get deployments --namespace=study-ocp", "oc get deploy -n study-ocp"), true);
+  assert.equal(check("oc get cm study-ocp -n study-ocp -o=yaml", "oc get configmap study-ocp -n study-ocp -o yaml"), true);
+  assert.equal(check("oc get cm study-ocp -n study-ocp -oyaml", "oc get configmap study-ocp -n study-ocp -o yaml"), true);
+  assert.equal(check("oc get -n study-ocp deploy", "oc get deployments -n study-ocp"), true);
+  assert.equal(check("oc get route/shop -n study-ocp", "oc get route shop -n study-ocp"), true);
+  assert.equal(check("oc project --short", "oc project -q"), true);
+  assert.equal(check("oc get route shop -n study-ocp -o jsonpath='{.metadata.name} {.spec.to.name}'", "oc get route shop --namespace=study-ocp --output=jsonpath=\"{.metadata.name} {.spec.to.name}\""), true);
+  assert.equal(check("oc get pods --show-labels -n study-ocp", "oc get po -n study-ocp --show-labels"), true);
+
+  assert.equal(check("kubectl get deployments -n study-ocp", "oc get deployments -n study-ocp"), true);
+  // Negative cases
+  assert.equal(check("oc get deployments -n other-ns", "oc get deployments -n study-ocp"), false);
+  assert.equal(check("oc get pods -n study-ocp", "oc get deployments -n study-ocp"), false);
+});
+
+test("mock, recall, session.css, academy and flow handle edge cases cleanly", () => {
+  const app = readFile("core/web/portable/app.js");
+  const sessionCss = readFile("core/web/session.css");
+  const styleCss = readFile("core/web/style.css");
+  const flow = readFile("core/web/flow.js");
+  const academy = readFile("core/web/academy.js");
+  const mod = readFile("core/web/portable/modules.js");
+
+  // mock polish: dedup, abandon, labels, no manual score, one AI pass
+  assert.match(app, /const pickPool = \[\.\.\.cards\];/);
+  assert.match(app, /t\("Abandon", "Abandonar"\)/);
+  assert.match(app, /t\("Your answer", "Tu respuesta"\)/);
+  assert.match(app, /t\("Reference", "Referencia"\)/);
+  assert.doesNotMatch(app, /mock-manual|Ajustar nota a mano/);
+  assert.match(app, /!exam.asked/);
+
+  // direct view=target and drill pill color
+  assert.match(app, /reqView === "target" && !available\.some/);
+  assert.match(app, /hits === answered \? "ok" : hits \? "warn" : "bad"/);
+  assert.match(app, /recall: \(\) => Array\.isArray\(q\) \? drill\(q\) :/);
+
+  // session.css dark panel + safe flex alignment
+  assert.match(sessionCss, /\.session-study\s*\{[^}]*--panel:\s*#10161b;/);
+  assert.match(sessionCss, /align-items:\s*safe center;/);
+  assert.match(sessionCss, /align-items:\s*safe end;/);
+
+  // academy & flow edge cases
+  assert.match(styleCss, /\.ac-card-status\.bad\s*\{\s*color:\s*var\(--bad\);\s*\}/);
+  assert.match(academy, /openMenu\(false\);/);
+  assert.match(academy, /const today = day \|\| iso\(\);/);
+  assert.match(academy, /\boc \|/);
+  assert.match(flow, /\boc \|/);
+
+  // solution fold stays open across redraws
+  assert.match(mod, /sol\.open = ui\.open\.has\("sol:" \+ l\.id\);/);
 });

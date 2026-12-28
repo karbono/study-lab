@@ -59,7 +59,7 @@ def _offline(ident,meta):
             return None
     overview = catalog.respond({ident:pack},dict(course=ident,action="overview"))
     chunks = [{k:c.get(k) for k in ("id","text","title","source","seconds","url")} for c in pack["chunks"]]
-    return dict(meta=meta,overview=overview,chunks=chunks,scenarios=data("scenarios") or [],
+    return dict(required=["grade.js","coach.js"],meta=meta,overview=overview,chunks=chunks,scenarios=data("scenarios") or [],
                 sheets=(data("cheats") or {}).get("sheets",[]))
 
 

@@ -223,12 +223,15 @@ async function pushProgress() {
       body: JSON.stringify({ state: payload, base }),
     });
     const j = await r.json().catch(() => null);
-    // A course set aside must not be written back into existence.
+    // A course set aside or deleted must not be written back into existence.
     if (r.status === 410) {
       held = true;
       syncHeld = true;
-      $("notice").textContent = t("This course has been set aside. What you study now stays only on this device. You can bring it back from the academy.",
-        "Este curso está apartado. Lo que estudies ahora se queda solo en este dispositivo. Puedes recuperarlo desde la academia.");
+      $("notice").textContent = j?.error === "This course no longer exists"
+        ? t("This course no longer exists. What you study here stays only on this device.",
+          "Este curso ya no existe. Lo que estudies aquí se queda solo en este dispositivo.")
+        : t("This course has been set aside. What you study now stays only on this device. You can bring it back from the academy.",
+          "Este curso está apartado. Lo que estudies ahora se queda solo en este dispositivo. Puedes recuperarlo desde la academia.");
       return false;
     }
     if (r.ok && j) {
@@ -430,9 +433,8 @@ function modulesOf() {
   return NAV().filter(([, k]) => (!(k in has) || has[k]) && (!PART_OF[k] || on.includes(PART_OF[k])));
 }
 const shown = k => modulesOf().some(x => x[1] === k) && (REQUIRED.includes(k) || !state.hidden.includes(k));
-// No button when the learner has hidden that page: it would only lead back to Today.
 const ai = StudyAI(t, (opts,signal) => opts.mode === "excerpts" ? studyRequest("search",{query:opts.query},signal) : studyRequest("tutor",opts,signal), source);
-const tutor = (task, result) => shown("find") ? ai.help(task, typeof result === "function" ? result : null) : null;
+const tutor = (task, result) => ai.help(task, typeof result === "function" ? result : null, null, null, catalog.ai === "api");
 const setMenu = open => StudyAcademy.openMenu(open);
 function formatSource(hit) {
   const raw = String(hit.source || "");
@@ -465,59 +467,7 @@ function formatSource(hit) {
   for (let i = 1; i < parts.length; i++) parts[i] = cap(parts[i]);
   return parts.join(" · ");
 }
-function tokenizeCmd(s) {
-  const out = [];
-  const rx = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = rx.exec(s))) {
-    const tok = m[1] ?? m[2] ?? m[3];
-    if (tok.startsWith("--") && tok.includes("=")) {
-      const idx = tok.indexOf("=");
-      out.push(tok.slice(0, idx), tok.slice(idx + 1));
-    } else out.push(tok);
-  }
-  if (out[0] === "sudo") out.shift();
-  return out;
-}
-function expandShortFlags(tokens) {
-  if (!tokens.length || tokens[0] === "tar" || tokens[0] === "find") return tokens;
-  const out = [tokens[0]];
-  for (let i = 1; i < tokens.length; i++) {
-    const tok = tokens[i];
-    if (/^-[a-zA-Z]{2,}$/.test(tok)) {
-      const next = tokens[i + 1];
-      const noArgCmd = tokens[0] === "ls";
-      if (noArgCmd || !next || next.startsWith("-")) {
-        for (const ch of tok.slice(1)) out.push("-" + ch);
-        continue;
-      }
-    }
-    out.push(tok);
-  }
-  return out;
-}
-function checkCommand(typed, ref) {
-  const a = tokenizeCmd(String(typed || "").trim());
-  const b = tokenizeCmd(String(ref || "").trim());
-  if (!a.length || !b.length) return false;
-  if (a.length === b.length && a.every((v, i) => v === b[i])) return true;
-  if (a[0] !== b[0]) return false;
-  const ea = expandShortFlags(a), eb = expandShortFlags(b);
-  if (ea.length === eb.length && ea.every((v, i) => v === eb[i])) return true;
-  const splitParts = arr => {
-    const flags = [], rest = [];
-    for (let i = 1; i < arr.length; i++) {
-      const tok = arr[i];
-      if (/^-[a-zA-Z]$/.test(tok) && (!arr[i + 1] || arr[i + 1].startsWith("-"))) flags.push(tok);
-      else rest.push(tok);
-    }
-    return { flags: flags.sort(), rest };
-  };
-  if (a[0] === "tar") return false;
-  const pa = splitParts(ea), pb = splitParts(eb);
-  return pa.rest.length === pb.rest.length && pa.rest.every((v, i) => v === pb.rest[i]) &&
-    pa.flags.length === pb.flags.length && pa.flags.every((v, i) => v === pb.flags[i]);
-}
+const normalizeTextAnswer = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
 function switchCourse(newId) {
   if (!newId) return;
   write("study-active-course", newId);
@@ -693,6 +643,7 @@ async function academy() {
   }
 }
 const EXTRA = {
+  target: () => ["practice", t("Machines", "Máquinas"), id ? t("Choose where to practise.", "Elige dónde practicar.") : t("Connect and test computers and equipment.", "Conecta y prueba tus equipos.")],
   practise: () => ["practise", t("Practise", "Practicar"), t("What you do stays longer than what you read.", "Lo que haces se queda más que lo que lees.")],
   exams: () => ["exams", t("Exam", "Examen"), t("Find out where you are before the day comes.", "Mira cómo vas antes de que llegue el día.")],
   credits: () => ["credits", t("Credits", "Créditos"), t("Who made what you see and read.", "De quién es lo que ves y lo que lees.")],
@@ -719,11 +670,13 @@ function destination(next, q) {
   const viewName = next === "create" && placeAdd ? "add" : next === "academy" ? "" : (next || "");
   const item = viewName === "path" ? (q === undefined ? placeItem : String(q || "")) : viewName === "labs" ? placeLab : "";
   const query = viewName === "find" ? (q === undefined ? placeQuery : String(q || "")) : "";
-  const loose = !id && ["create", "add", "credits", "backup", "updates", "ai", ""].includes(viewName);
+  const loose = !id && ["create", "add", "credits", "backup", "updates", "ai", "target", ""].includes(viewName);
   return StudyPlaces.place({ course: loose ? "" : (id || ""), view: viewName, item, q: query });
 }
 function hrefOf(dest) {
-  return location.pathname + (StudyPlaces.address(dest) || "");
+  const href = location.pathname + (StudyPlaces.address(dest) || "");
+  const provider = params.get("provider");
+  return dest.view==="target" && !dest.course && ["codex","claude"].includes(provider) ? href+"&provider="+provider : href;
 }
 function recordPlace(next, q, prevScrollY = window.scrollY) {
   if (!window.StudyPlaces || historyQuiet) return;
@@ -879,9 +832,9 @@ function show(next, q, opts = false) {
   if ((!stay || opt.chrome) && !["plan", "path"].includes(next)) StudyAcademy.stage({ picture: scene(next), title: label, sub });
   document.title = label + " · " + (course?.title || "Study Lab");
   const handlers = {
-    plan, path: () => modules.path(q !== undefined ? q : (stay || opt.quiet ? undefined : "")), lessons, scenarios: scenariosView, practice, recall: () => drill(due()), mock, find: () => find(q || ""), notes, weak,
+    plan, path: () => modules.path(q !== undefined ? q : (stay || opt.quiet ? undefined : "")), lessons, scenarios: scenariosView, practice, recall: () => Array.isArray(q) ? drill(q) : q && Array.isArray(q.queue) ? drill(q.queue, false, q.seconds || 0) : drill(due()), mock, find: () => find(q || ""), notes, weak,
     sessions, reference, settings, help, create, labs: modules.labs, target: modules.target, coverage: modules.coverage,
-    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()), ai: () => put(ai.settings({input,select,box,head,kicker,icon,lang:()=>lang,catalog})), backup: () => put(backup()), updates: () => put(updates())
+    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()), ai: () => put(ai.settings({input,select,box,head,kicker,icon,lang:()=>lang,catalog,params})), backup: () => put(backup()), updates: () => put(updates())
   };
   const renderIntoFrag = () => {
     const frag = document.createDocumentFragment();
@@ -932,7 +885,7 @@ function doors(place) {
   const text = {
     labs: () => count(course.labs.filter(l => state.labs[l.id]?.done).length, course.labs.length, t("solved", "resueltos")),
     scenarios: () => count(scenarios.filter(x => state.scenarios[x.id || x.title]).length, scenarios.length, t("solved", "resueltos")),
-    practice: () => many(exercises.length, t("exercise", "ejercicio"), t("exercises", "ejercicios")),
+    practice: () => exercises.length ? many(exercises.length, t("exercise", "ejercicio"), t("exercises", "ejercicios")) : t("None yet. You can create them", "Aún no hay. Puedes crearlos"),
     recall: () => due().length ? many(due().length, t("card waiting", "tarjeta pendiente"), t("cards waiting", "tarjetas pendientes")) : t("Up to date", "Al día"),
     mock: () => state.score ? t("Last one: ", "Último: ") + state.score : t("Timed, with a score at the end", "Con reloj y nota al final"),
     coverage: () => t("What each objective has and what it lacks", "Qué tiene cada objetivo y qué le falta"),
@@ -967,8 +920,8 @@ function weak() {
       btn(t("Back to Today", "Volver a Hoy"), () => show("plan")),
     ),
   ));
-  view.append(btn(t("Retry misses", "Repetir fallos"), () => { if (shown("recall")) show("recall"); drill(items); }, true));
-  for (const item of items) view.append(box(p(item.question), tutor(item.question)));
+  view.append(btn(t("Retry misses", "Repetir fallos"), () => { if (shown("recall")) show("recall", items); else drill(items); }, true));
+  for (const item of items) view.append(box(p(item.question), tutor(item)));
 }
 function sessions() {
   const days = new Map(), at = d => days.get(d) || days.set(d, { log: [], count: 0, correct: 0 }).get(d);
@@ -1043,7 +996,25 @@ function asidePanel(title, courseId) {
   put(box(head(t("Set aside. Nothing was deleted.", "Apartado. No se ha borrado nada.")),
     p(t(`“${title}” is off the front page. The course, the progress and the notes are kept.`,
       `«${title}» ya no está en la portada. El curso, el progreso y las notas se conservan.`)),
-    btn(t("Bring it back", "Recuperarlo"), () => restoreAside(courseId), true, { id: "aside-restore" })));
+    row(
+      btn(t("Bring it back", "Recuperarlo"), () => restoreAside(courseId), true, { id: "aside-restore" }),
+      Object.assign(btn(t("Delete permanently", "Borrar definitivamente"), () => deleteCourse(courseId, title), false, { id: "aside-delete" }), { className: "danger" }),
+    )));
+}
+function deleteCourse(courseId, courseTitle) {
+  const which = courseId || id;
+  const title = courseTitle || course?.title || which;
+  const ask = t(
+    `Delete “${title}” permanently? The course, its progress, notes and cover will be removed and cannot be undone. Original files in inbox/ stay untouched.`,
+    `¿Borrar definitivamente «${title}»? Se eliminarán el curso, su progreso, sus notas y su portada y no se podrá deshacer. Los archivos originales en inbox/ no se tocan.`
+  );
+  if (!confirm(ask)) return;
+  importApi("delete", { id: which, confirm: which }).then(() => {
+    syncHeld = true;
+    clearTimeout(syncTimer);
+    StudyAcademy.forgetCourseStorage?.(which);
+    location.replace("/portable/index.html");
+  }, e => { $("notice").textContent = e.message; });
 }
 async function restoreAside(courseId) {
   const which = courseId || id;
@@ -1124,10 +1095,13 @@ function settings() {
       }))),
     course.units?.length ? box(head(t("Course content", "Contenido del curso")), info(t("Change sources, texts and decisions, or complete the course. Progress stays.", "Cambia fuentes, textos y decisiones, o completa el curso. El progreso se conserva.")),
       btn(t("Review this course", "Revisar este curso"), revise, false, { id: "revise-from-settings" })) : null,
-    courseMeta && !courseMeta.native ? box(head(t("Remove this course", "Quitar este curso")),
-      info(t("It leaves the front page. The course, the progress and the notes are kept, and the original material stays in the inbox.",
-        "Sale de la portada. El curso, el progreso y las notas se conservan, y el material original sigue en la bandeja.")),
-      btn(t("Set this course aside", "Quitar este curso"), asideCourse, false, { id: "aside-course" })) : null,
+    courseMeta && !courseMeta.native ? box(head(t("Remove or delete this course", "Quitar o borrar este curso")),
+      info(t("Setting it aside removes it from the front page while keeping progress and notes. Deleting permanently removes the course, its progress, notes and cover, and frees its ID. Original files in inbox/ are never deleted.",
+        "Apartarlo lo quita de la portada pero conserva el progreso y las notas. Borrarlo definitivamente elimina el curso, su progreso, sus notas y su portada, y libera su ID. Los archivos originales en inbox/ nunca se borran.")),
+      row(
+        btn(t("Set aside", "Apartar curso"), asideCourse, false, { id: "aside-course" }),
+        Object.assign(btn(t("Delete permanently", "Borrar definitivamente"), () => deleteCourse(id, course?.title || id), false, { id: "delete-course" }), { className: "danger" }),
+      )) : null,
     box(head(t("Data & tutor", "Datos y tutor")),
       (() => {
         const expStatus = info("");
@@ -1163,11 +1137,16 @@ function help() {
   put(
     part(t("1 · Study", "1 · Estudia"), t("Today suggests what to do with the time you have. Each chapter explains a topic once and shows where it comes from.", "Hoy te propone qué hacer con el tiempo que tienes. Cada capítulo explica un tema una sola vez y dice de dónde sale.")),
     part(t("2 · Practise", "2 · Practica"), t("Labs go from guided to open: exercise, incident and project. Ask for one hint at a time. The checker only reads the final state.", "Los labs van de guiado a libre: ejercicio, incidente y proyecto. Pide las pistas de una en una. El comprobador solo lee el estado final.")),
-    part(t("3 · Review", "3 · Repasa"), t("Answer before revealing the solution and grade yourself. Misses come back sooner.", "Responde antes de ver la solución y puntúate. Los fallos vuelven antes.")),
+    part(t("3 · Review", "3 · Repasa"), t("Check your answer or reveal the solution. Misses come back sooner.", "Comprueba tu respuesta o mira la solución. Los fallos vuelven antes.")),
     course.merged ? part(t("4 · Update", "4 · Actualiza"), t("Add material when you find something better. Chapters that change are marked and your progress stays.", "Añade material cuando encuentres algo mejor. Los capítulos que cambian quedan marcados y tu progreso se conserva.")) : null);
 }
 function grade(item, ok) {
   const now = Date.now();
+  if (ok === null) {  // nobody could judge it: that is not a miss
+    state.stats[item.key] = { level: state.stats[item.key]?.level ?? null, due: now + 86400000 };
+    save();
+    return;
+  }
   let r = state.reviews.at(-1);
   if (!r || now - r.end > 1800000) {
     r = {start: now, end: now, count: 0, correct: 0};
@@ -1275,7 +1254,7 @@ function openHook(hook) {
   const at = deck.findIndex(c => c.question === hook.question);
   if (at > 0) deck.unshift(deck.splice(at, 1)[0]);
   if ((course.units || []).length) show("path", hook.id); else show("lessons");
-  if (deck.length) StudyFlow.round({ items: deck, grade, label: t("Next chapter", "Siguiente capítulo") });
+  if (deck.length) StudyFlow.round({ items: deck, pool:cards, grade, label: t("Next chapter", "Siguiente capítulo") });
 }
 // Cards of what was already read. Reviewing a chapter that nobody opened yet makes no sense.
 function studied() {
@@ -1295,7 +1274,7 @@ function agenda(limit, seen = []) {
     const most = !limit ? 8 : !chapter ? limit : limit <= 15 ? 4 : limit <= 30 ? 5 : 8;
     const minutes = Math.min(most, StudyAcademy.minutesFor(queue.length)), n = Math.min(queue.length, Math.max(1, Math.round(minutes / .4)));
     step({ key: "recall", icon: "recall", photo: scene("recall"), title: t("Review: ", "Repaso: ") + many(n, t("card", "tarjeta"), t("cards", "tarjetas")), minutes,
-      note: later.length ? t("What you miss most goes first", "Lo que más fallas, primero") : t("The ones due today", "Las que tocan hoy"), go: () => { show(shown("recall") ? "recall" : "weak"); drill(queue.slice(0, n)); } });
+      note: later.length ? t("What you miss most goes first", "Lo que más fallas, primero") : t("The ones due today", "Las que tocan hoy"), go: () => { if (shown("recall")) show("recall", queue.slice(0, n)); else { show("weak"); drill(queue.slice(0, n)); } } });
   }
   const lab = (!limit || limit > 10) && shown("labs") && modules.nextLab(seen, left - 5);
   const quiz = (!limit || limit >= 40) && shown("recall") && cards.length + exercises.length > 4;
@@ -1309,8 +1288,7 @@ function agenda(limit, seen = []) {
   }
   if (lab) steps.push({ key: "lab:" + lab.id, picture: scene("labs"), title: lab.title, minutes: lab.minutes, note: t("Practice", "Práctica"), go: () => modules.openLab(lab.id) });
   if (quiz) steps.push({ key: "quiz", icon: "clock", photo: scene("recall"), title: t("Five questions against the clock", "Cinco preguntas a contrarreloj"), minutes: 3, note: t("To check that it stays", "Para comprobar que se queda"), go: () => {
-    show("recall");
-    drill([...new Set([...due(), ...exercises, ...cards])].slice(0, 5), false, 180);
+    show("recall", { queue: [...new Set([...due(), ...exercises, ...cards])].slice(0, 5), seconds: 180 });
   } });
   return steps;
 }
@@ -1455,7 +1433,7 @@ function plan() {
   const emptyMore = !todaySteps.length ? row(
     !total && !catalog.offline ? btn(t("Add material", "Añadir material"), () => location.assign("index.html?course=" + encodeURIComponent(id) + "&view=add"), true) : null,
     total ? btn(t("Open topics", "Abrir temas"), () => show(byUnit ? "path" : "lessons"), true) : null,
-    shown("recall") && cards.length ? btn(t("Review all cards", "Repasar todas las tarjetas"), () => { show("recall"); drill(cards); }) : null,
+    shown("recall") && cards.length ? btn(t("Review all cards", "Repasar todas las tarjetas"), () => show("recall", cards)) : null,
     shown("mock") ? btn(t("Take a mock", "Hacer un simulacro"), () => show("mock")) : null,
   ) : null;
   const seqNode = StudyAcademy.session({ steps: todaySteps, changed: refresh, more: emptyMore });
@@ -1573,7 +1551,7 @@ function scenariosView() {
       sc.statement ? p(String(sc.statement)) : null,
       list,
       sol,
-      tutor([sc.title,sc.statement,...tasks].filter(Boolean).join(" ")),
+      tutor({...sc,question:[sc.title,sc.statement,...tasks].filter(Boolean).join(" "),answer:sc.solution}),
       row(
         toggle,
         btn(t("Save to notebook", "Guardar en el cuaderno"), () => jot(`${sc.title || scKey}\n${sc.statement || ""}`)),
@@ -1602,7 +1580,7 @@ function recallRound(queue, seconds = 0) {
       Object.assign(btn(t("Generate cards", "Generar tarjetas"), () => generate()), { className: "btn quiet recall-mode-btn" }));
     const noCards = !cards.length;
     const again = left.length
-      ? btn(t("Start review", "Empezar repaso"), () => StudyFlow.round({ items: left, seconds, grade, label, onLeave: resume }), true)
+      ? btn(t("Start review", "Empezar repaso"), () => StudyFlow.round({ items: left, pool:cards, seconds, grade, label, onLeave: resume }), true)
       : noCards
         ? btn(t("Generate cards", "Generar tarjetas"), () => generate(), true)
         : onward();
@@ -1624,178 +1602,94 @@ function recallRound(queue, seconds = 0) {
   };
   if (!queue.length) { resume([]); return; }
   resume(queue);
-  StudyFlow.round({ items: queue, seconds, grade, label, onLeave: resume });
+  StudyFlow.round({ items: queue, pool:cards, seconds, grade, label, onLeave: resume });
 }
 function drill(queue, commands = false, seconds = 0) {
   if (!commands) return recallRound(queue, seconds);
   clearInterval(timer);
-  keyFn = null;
-  const area = el("div", "stack");
-  const clockEl = seconds ? el("div", "clock", info(t("Time left", "Tiempo restante")), el("strong", "")) : null;
-  const deadline = seconds ? Date.now() + seconds * 1000 : 0;
-  const headBar = el("div", "drill-head");
-  const modeBar = (!commands && !seconds) ? el("div", "row drill-modes",
-    btn(t("All cards", "Todas") + " · " + cards.length, () => drill(cards)),
-    btn(t("Review misses", "Revisar fallos") + " · " + misses().length, () => drill(misses())),
-    btn(t("Generate cards", "Generar tarjetas"), () => generate())) : null;
-  if (commands) view.append(headBar, area);
-  else {
-    view.replaceChildren(...seconds ? [head(t("Speedrun · 3 min", "Contrarreloj · 3 min"))] : []);
-    if (modeBar) view.append(modeBar);
-    view.append(headBar);
-    if (clockEl) view.append(clockEl);
-    view.append(area);
-  }
-  let index = 0, hits = 0, answered = 0, ended = false;
-  const outcomes = new Array(queue.length).fill(null);
-  const paintHead = () => {
-    if (!queue.length) { headBar.replaceChildren(); return; }
-    const doneCount = outcomes.filter(x => x !== null).length;
-    const pctDone = Math.round(100 * doneCount / queue.length);
-    const prog = el("span", "bar", el("i"));
-    prog.firstChild.style.width = pctDone + "%";
+  keyFn=null;
+  const area=el("div","stack"), headBar=el("div","drill-head"), outcomes=[];
+  view.append(headBar,area);
+  let index=0;
+  function paint() {
+    const done=outcomes.filter(Boolean), answered=done.filter(v=>v!=="unsure").length, hits=StudyAcademy.points(done);
+    const prog=el("span","bar",el("i"));
+    prog.firstChild.style.width=Math.round(100*done.length/Math.max(queue.length,1))+"%";
     headBar.replaceChildren(...[
-      el("span", "drill-count", commands ? t("Exercise ", "Ejercicio ") + Math.min(index + 1, queue.length) + " / " + queue.length : t("Card ", "Tarjeta ") + Math.min(index + 1, queue.length) + " / " + queue.length),
-      prog,
-      answered ? el("span", "pill ok", hits + "/" + answered + " " + t("correct", "aciertos")) : null,
-      commands ? el("span", "muted small drill-note", t("Commands never run.", "Los comandos no se ejecutan.")) : null].filter(Boolean));
-  };
-  const finishTime = () => {
-    if (ended) return;
-    ended = true;
-    clearInterval(timer);
-    keyFn = null;
-    area.replaceChildren(box(head(t("Time is up", "Se acabó el tiempo")),
-      p(hits + " / " + queue.length + " " + t("correct", "aciertos")), onward()));
-  };
-  if (deadline) {
-    const tick = () => {
-      const s = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      if (!s) return finishTime();
-      clockEl.querySelector("strong").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-    };
-    timer = setInterval(tick, 500);
-    tick();
+      el("span","drill-count",t("Exercise ","Ejercicio ")+Math.min(index+1,queue.length)+" / "+queue.length),prog,
+      answered?el("span","pill "+(hits === answered ? "ok" : hits ? "warn" : "bad"),hits.toLocaleString(lang)+"/"+answered+" "+t("correct","aciertos")):null,
+      el("span","muted small drill-note",t("Commands never run.","Los comandos no se ejecutan."))].filter(Boolean));
   }
-  const splitPrompt = q => {
-    const s = String(q || ""), parts = s.split(" · ");
-    return parts.length >= 2 ? [parts.slice(0, -1).join(" · "), parts.at(-1)] : ["", s];
-  };
-  const next = () => {
-    if (ended) return;
-    paintHead();
-    const c = queue[index];
-    if (!c) {
-      clearInterval(timer);
-      keyFn = null;
-      const doneTotal = outcomes.filter(x => x !== null).length;
-      area.replaceChildren(box(head(doneTotal ? t("Round complete", "Ronda completada") : t("Nothing pending", "Nada pendiente")),
-        doneTotal ? p(hits + " / " + queue.length + " " + t("correct", "aciertos")) : null,
-        row(onward(), !queue.length ? btn(t("Go to topics", "Ir a los temas"), () => show(course.units?.length ? "path" : "lessons")) : null,
-          !queue.length && !catalog.offline ? btn(t("Add material", "Añadir material"), () => location.assign("index.html?course=" + encodeURIComponent(id) + "&view=add")) : null)));
-      if (doneTotal && hits === queue.length) StudyFlow.cheer(t("Round complete", "Ronda completada"), hits + " / " + queue.length);
+  function next(value="") {
+    const c=queue[index], at=index;
+    paint();
+    if(!c) {
+      const judged=outcomes.filter(v=>v && v!=="unsure");
+      area.replaceChildren(box(head(queue.length?t("Round complete","Ronda completada"):t("Nothing pending","Nada pendiente")),
+        judged.length?p(StudyAcademy.points(judged).toLocaleString(lang)+" / "+judged.length+" "+t("correct","aciertos")):null,
+        row(onward(),!queue.length?btn(t("Go to topics","Ir a los temas"),()=>show(course.units?.length?"path":"lessons")):null)));
       return;
     }
-    const field = input(commands ? t("Your command", "Tu comando") : t("Your answer (optional)", "Tu respuesta (opcional)"), "", !commands);
-    if (commands) {
-      field.autocomplete = "off";
-      field.autocapitalize = "none";
-      field.spellcheck = false;
-    }
-    const verdict = el("div", "visually-hidden"), asked = commands ? StudyAcademy.terminal(field) : field;
-    verdict.setAttribute("role", "status");
-    let revealed = false;
-    const mark = ok => {
-      grade(c, ok);
-      if (outcomes[index] === null) answered++;
-      else if (outcomes[index]) hits--;
-      outcomes[index] = ok;
-      if (ok) hits++;
-      const later = outcomes.findIndex((x, i) => i > index && x === null), left = later >= 0 ? later : outcomes.indexOf(null);
-      index = left >= 0 ? left : queue.length;
-      next();
+    const field=input(t("Your answer","Tu respuesta"),value,c.answer.includes("\n"));
+    field.autocomplete="off"; field.autocapitalize="none"; field.spellcheck=false; field.maxLength=4000;
+    field.setAttribute("autocorrect","off");
+    const result=el("div","stack-sm");
+    result.setAttribute("role","status");
+    let checked=false;
+    const submit=async raw=>{
+      if(checked) return;
+      checked=true;
+      let r=StudyGrade.grade(raw,c,lang);
+      field.disabled=check.disabled=reveal.disabled=true;
+      if(r.verdict==="unsure" && catalog.ai==="api" && !catalog.offline) {
+        result.textContent=t("Checking with AI…","Consultando a la IA…");
+        const [answer]=await StudyAcademy.askGrade(id,[{...c,response:raw}]);
+        if(answer && answer.verdict!=="unsure") r=answer;
+      }
+      if(!area.isConnected || index!==at || !result.isConnected) return;
+      const first=!outcomes[at];  // the answer is on screen after the first try
+      outcomes[at]=r.verdict;
+      if(first && r.verdict!=="unsure") grade(c,r.verdict==="right");
+      paint();
+      const move=btn(t("Next","Siguiente"),()=>{
+        const later=queue.findIndex((_,i)=>i>at && !outcomes[i]), left=later<0?queue.findIndex((_,i)=>!outcomes[i]):later;
+        index=left<0?queue.length:left; next();
+      },true);
+      result.replaceChildren(StudyAcademy.said(r.verdict,r.reason),el("p","answer",c.answer),
+        row(r.verdict==="almost"?btn(t("Try again","Volver a intentarlo"),()=>next(raw)):null,move));
+      actions.remove();
+      area.querySelector(".ai-help")?.refreshCheck?.();
+      move.focus({preventScroll:true});
+      result.scrollIntoView({block:"nearest"});
     };
-    const showAnswer = () => {
-      if (revealed) return;
-      revealed = true;
-      const ansEl = el("p", "answer", c.answer);
-      const actions = row(btn(t("Missed", "He fallado"), () => mark(false)), btn(t("Got it", "He acertado"), () => mark(true), true));
-      reveal.replaceWith(ansEl, actions);
-      checkBtn?.remove();
-      const target = commands ? termPane : recallCard;
-      if (!commands) StudyFlow.flip(recallCard);
-      StudyFlow.swipe(target, { left: () => mark(false), right: () => mark(true), no: t("Missed", "He fallado"), yes: t("Got it", "He acertado") });
-    };
-    const checkBtn = commands ? btn(t("Check command", "Comprobar comando"), () => {
-      const ok = checkCommand(field.value, c.answer);
-      const said = ok ? t("Matched", "Coincide") : t("Different from the reference", "Difiere de la referencia");
-      asked.replaceWith(StudyAcademy.terminal(field.value, { ok, said }));
-      verdict.textContent = said;
-      area.querySelector(".ai-help")?.refreshCheck();
-      showAnswer();
-      checkBtn?.blur();
-    }, true) : null;
-    const reveal = btn(t("Reveal answer", "Ver respuesta"), showAnswer, !commands);
-    if (commands) field.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); checkBtn.click(); } };
-    keyFn = e => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (["INPUT", "TEXTAREA", "SELECT", "SUMMARY", "A"].includes(e.target.tagName)) return;
-      if (!commands && e.target.tagName === "BUTTON") return;
-      if (e.key === " " && !revealed && !commands) { e.preventDefault(); showAnswer(); }
-      else if (revealed && e.key === "1") { e.preventDefault(); mark(false); }
-      else if (revealed && e.key === "2") { e.preventDefault(); mark(true); }
-    };
-    let termPane = null, recallCard = null;
-    if (commands) {
-      const [topic, task] = splitPrompt(c.question);
-      const list = el("ol", "drill-list", queue.map((q, i) => {
-        const [, shortTask] = splitPrompt(q.question), st = outcomes[i], cur = i === index;
-        const b = el("button", "drill-item" + (cur ? " now" : "") + (st === true ? " ok" : st === false ? " bad" : ""),
-          el("span", "drill-dot", st === true ? "✓" : st === false ? "✗" : String(i + 1)),
-          el("span", "drill-item-t", shortTask));
-        b.type = "button";
-        if (cur) b.setAttribute("aria-current", "step");
-        b.onclick = () => { index = i; next(); };
-        return el("li", "", b);
-      }));
-      const brief = el("section", "pan drill-brief",
-        topic ? kicker(topic) : null,
-        el("h2", "", task),
-        info(t("Compare your command with the reference and grade yourself.", "Compara tu comando con la referencia y puntúate.")),
-        tutor(c.question, () => verdict.textContent && field.value + " · " + verdict.textContent),
-        row(
-          btn(t("Save to notebook", "Guardar en el cuaderno"), () => jot(c.question + "\n" + field.value))),
-        c.source ? excerpt([c.source]) : null,
-        queue.length > 1 ? el("div", "drill-queue", el("h3", "", t("Exercises in this round", "Ejercicios de esta ronda")), list) : null);
-      termPane = el("section", "pan drill-term-pane",
-        el("div", "term-bar", icon("practice"), el("strong", "", t("Terminal", "Terminal")), el("span", "muted small", t("No execution", "Sin ejecución"))),
-        asked, verdict,
-        row(checkBtn, reveal),
-        el("p", "muted small keys-hint", el("kbd", "", "Enter"), " " + t("to check", "comprobar") + " · ", el("kbd", "", "1"), " " + t("Missed", "Fallo") + " · ", el("kbd", "", "2"), " " + t("Got it", "Acierto")));
-      area.replaceChildren(el("div", "drill-split", brief, termPane));
-      if (index) StudyFlow.slide(termPane);
-      if (matchMedia("(hover: hover) and (pointer: fine)").matches) setTimeout(() => field.focus({ preventScroll: true }), 40);
-      return;
-    }
-    recallCard = box(kicker((index + 1) + " / " + queue.length), head(c.question), asked, verdict,
-      row(reveal),
-      row(tutor(c.question),
-        btn(t("Save to notebook", "Guardar en el cuaderno"), () => jot(c.question + "\n" + field.value))),
-      c.source ? excerpt([c.source]) : null,
-      el("p", "muted touch-hint", t("After the answer, swipe right if you knew it and left if not.", "Tras ver la respuesta, desliza a la derecha si la sabías y a la izquierda si no.")));
-    recallCard.classList.add("recall-stage");
-    const aside = el("aside", "pan recall-aside",
-      el("h3", "", t("This round", "Esta ronda")),
-      StudyAcademy.nums([[hits + "/" + Math.max(answered, 0), t("hits", "aciertos")], [queue.length - answered, t("left", "quedan")]]),
-      el("div", "recall-keys keys-hint",
-        el("strong", "small", t("Keyboard shortcuts", "Atajos de teclado")),
-        el("ul", "plain",
-          el("li", "", el("kbd", "", t("Space", "Espacio")), " ", t("Reveal answer", "Ver respuesta")),
-          el("li", "", el("kbd", "", "1"), " ", t("Missed", "He fallado")),
-          el("li", "", el("kbd", "", "2"), " ", t("Got it", "He acertado")))));
-    area.replaceChildren(el("div", "recall-work", recallCard, aside));
-    if (index) StudyFlow.slide(recallCard);
-  };
+    const check=btn(t("Check","Comprobar"),()=>submit(field.value),true);
+    check.disabled=!value.trim();
+    field.oninput=()=>{check.disabled=!field.value.trim();};
+    field.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();check.click();}};
+    const reveal=btn(t("Show answer","Ver respuesta"),()=>submit(""));
+    const actions=row(check,reveal);
+    actions.classList.add("grade-actions");
+    const list=el("ol","drill-list",queue.map((q,i)=>{
+      const st=outcomes[i], cur=i===index, good=st==="right", missed=["wrong","empty"].includes(st);
+      const b=el("button","drill-item"+(cur?" now":"")+(good?" ok":missed?" bad":""),
+        el("span","drill-dot",good?"✓":missed?"✗":st==="almost"?"½":st?"?":String(i+1)),
+        el("span","drill-item-t",q.task||q.question));
+      b.type="button";
+      if(cur) b.setAttribute("aria-current","step");
+      b.onclick=()=>{index=i; next();};
+      return el("li","",b);
+    }));
+    const brief=el("section","pan drill-brief",c.title?kicker(c.title):null,el("h2","",c.task||c.question),StudyAcademy.given(c),
+      tutor({...c,attempt:()=>field.value}),
+      row(btn(t("Save to notebook","Guardar en el cuaderno"),()=>jot(c.question+"\n"+field.value))),
+      c.source?excerpt([c.source]):null,
+      queue.length>1?el("div","drill-queue",el("h3","",t("Exercises in this round","Ejercicios de esta ronda")),list):null);
+    const pane=el("section","pan drill-term-pane",
+      el("div","term-bar",icon("practice"),el("strong","",t("Your answer","Tu respuesta"))),
+      StudyGrade.isCommand(c)?StudyAcademy.terminal(field):field,actions,result);
+    area.replaceChildren(el("div","drill-split",brief,pane));
+    if(matchMedia("(hover: hover) and (pointer: fine)").matches) field.focus({preventScroll:true});
+  }
   next();
 }
 async function generate() {
@@ -1994,13 +1888,25 @@ function mock() {
     return;
   }
   if (!state.exam) {
-    const n = Math.min(10, pool.length);
+    const pickPool = [...cards];
+    const cardEntries = cards.map(c => ({
+      ans: normalizeTextAnswer(c.answer),
+      q: normalizeTextAnswer(c.question),
+    }));
+    for (const ex of exercises) {
+      const exAns = normalizeTextAnswer(ex.answer);
+      const exQ = normalizeTextAnswer(ex.question);
+      const dup = cardEntries.some(ce => ce.ans && ce.ans === exAns && (exQ === ce.q || (ce.q && exQ.endsWith(ce.q))));
+      if (!dup) pickPool.push(ex);
+    }
+    const n = Math.min(10, pickPool.length);
     view.append(box(head(n + " " + t("questions", "preguntas") + " · " + n + " min"),
-      p(t("The clock keeps running if you leave. Compare your answers and grade them at the end.", "El reloj sigue en marcha si sales. Al final podrás comparar tus respuestas y puntuarlas.")),
+      p(t("The clock keeps running if you leave. Answers are auto-graded when you finish.", "El reloj sigue en marcha si sales. Al terminar se corrige automáticamente.")),
       btn(t("Start mock", "Empezar simulacro"), () => {
         const items = [];
-        while (items.length < n) items.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0].key);
+        while (items.length < n) items.push(pickPool.splice(Math.floor(Math.random() * pickPool.length), 1)[0].key);
         state.exam = { items, answers: {}, marks: {}, end: Date.now() + 60000 * n };
+        state.exam.forms=items.map(k=>StudyGrade.form(pool.find(c=>c.key===k),pool,state.exam.end));
         save(); show("mock");
       }, true)));
     return;
@@ -2025,7 +1931,7 @@ function mock() {
     timer = setInterval(tick, 500);
     tick();
     view.append(el("div", "clock", info(t("Time left", "Tiempo restante")), clock));
-  } else view.append(info(t("Compare and grade each answer.", "Compara y puntúa cada respuesta.")));
+  }
   const mockQuestion = c => {
     const raw = String(c.question || "").trim();
     if (!isTemplateQ(raw)) return raw;
@@ -2033,33 +1939,97 @@ function mock() {
     const subject = stripped.split(" · ")[0].replace(/[.…]+$/, "").trim();
     return subject ? t(`What is the core idea of “${subject}”?`, `¿Qué es lo esencial de «${subject}»?`) : raw;
   };
-  const mockStatus = el("p", "machine-note bad", "");
-  mockStatus.setAttribute("role", "status");
-  items.forEach((c, i) => {
-    const question = head((i + 1) + ". " + mockQuestion(c));
-    const field = input(t("Your answer", "Tu respuesta") + " " + (i + 1), exam.answers[i] || "", true);
-    field.oninput = () => { if (time()) { exam.answers[i] = field.value; save(); } };
-    if (!finished) view.append(box(question, field));
-    else view.append(box(question, p(field.value || "—"), el("p", "answer", c.answer),
-      select(t("Score", "Nota") + " " + (i + 1), [["", "—"], ["0", t("Missed", "Fallo")], ["1", t("Correct", "Acierto")]],
-        exam.marks[i] || "", v => { exam.marks[i] = v; mockStatus.textContent = ""; save(); })));
-  });
-  view.append(mockStatus, btn(finished ? t("Save result", "Guardar resultado") : t("Finish and review", "Terminar y revisar"), () => {
-    if (!finished) { exam.finished = true; save(); show("mock"); return; }
-    const missing = items.filter((c, i) => !exam.marks[i]).length;
-    if (missing) {
-      mockStatus.textContent = missing === 1
-        ? t("Grade every answer before saving (1 left).", "Puntúa todas las respuestas antes de guardar (falta 1).")
-        : t(`Grade every answer before saving (${missing} left).`, `Puntúa todas las respuestas antes de guardar (faltan ${missing}).`);
-      Array.from(view.querySelectorAll("select")).find(x => !x.value)?.focus();
-      return;
-    }
-    const hits = items.filter((c, i) => exam.marks[i] === "1").length;
-    items.forEach((c, i) => grade(c, exam.marks[i] === "1"));
-    state.score = pct(hits, items.length);
+  const forms=exam.forms || items.map(c=>({type:StudyGrade.isCommand(c)?"command":"text"}));
+  const status=el("p","machine-note");
+  status.setAttribute("role","status");
+  const pending=()=>items.flatMap((c,i)=>exam.results[i].verdict==="unsure"?[{...c,i,question:mockQuestion(c),response:exam.answers[i]}]:[]);
+  const total=()=>StudyAcademy.points(exam.results.map(r=>r.verdict));
+  const finish=btn(finished?t("Save result","Guardar resultado"):t("Finish and correct","Terminar y corregir"),()=>{
+    if(!finished) { exam.finished=true; save(); show("mock"); return; }
+    const count=items.length-pending().length;
+    if(count) state.score=pct(total(),count);
+    items.forEach((c,i)=>{
+      const v=exam.results[i].verdict;
+      if(v!=="unsure") grade(c,v==="right");
+    });
     delete state.exam;
     save(); show("plan");
-  }, true));
+  },true);
+  if(finished) {
+    if(!exam.results) {
+      exam.finished=true;
+      exam.results=items.map((c,i)=>{
+        const old=exam.auto?.[i];
+        // Without that record the mark was set by hand in an earlier version: it stays.
+        if((!old || ["manual","ai"].includes(old.method)) && ["1","0"].includes(exam.marks?.[i]))
+          return {verdict:exam.marks[i]==="1"?"right":"wrong",reason:t("Score saved with this exam.","Nota guardada con este examen.")};
+        const {verdict,reason}=StudyAcademy.assess(c,forms[i],exam.answers[i]||"");
+        return {verdict,reason};
+      });
+      save();
+    }
+    const waiting=pending(), n=items.length-waiting.length;
+    const summary=el("div","summary",n?ring(total(),n,undefined,total().toLocaleString(lang)+"/"+n):null,el("div","summary-text",
+      el("p","lead",n?t(`${total()} of ${n} right`,`${total().toLocaleString(lang)} de ${n} bien`):t("No score yet","Aún sin nota")),
+      waiting.length?info(t(`${waiting.length} to check. They do not lower your score.`,`${waiting.length} por comprobar. No bajan la nota.`)):null));
+    summary.setAttribute("aria-live","polite");
+    view.append(summary);
+    const apply=rows=>{
+      if(state.exam!==exam) return;
+      let changed=false;
+      waiting.forEach(({i},k)=>{
+        const r=rows[k];
+        if(r && r.verdict!=="unsure" && r.reason && exam.results[i].verdict==="unsure") { exam.results[i]=r; changed=true; }
+      });
+      if(changed) save();
+      if(page==="mock") show("mock");
+    };
+    if(waiting.length && catalog.ai==="api" && !catalog.offline && !exam.asked) {
+      exam.asked=true;
+      save();
+      finish.disabled=true;
+      status.textContent=t("Checking the remaining answers with AI…","La IA está comprobando las respuestas pendientes…");
+      StudyAcademy.askGrade(id,waiting).then(apply);
+    } else if(waiting.length) {
+      const field=input(t("Paste the AI reply here","Pega aquí la respuesta de la IA"),"",true);
+      field.maxLength=12000;
+      const copy=btn(t("Copy for a free AI","Copiar para una IA gratuita"),async()=>{
+        const text=StudyGrade.prompt(waiting.map(c=>({...c,response:ai.redact(c.response)})),lang);
+        if(await StudyFlow.copy(text)) copy.textContent=t("Copied","Copiado");
+        else { field.value=text; field.focus(); field.select(); }
+      });
+      const read=btn(t("Read reply","Leer respuesta"),()=>{
+        const rows=StudyGrade.read(field.value,waiting);
+        if(rows.some(r=>r.verdict!=="unsure")) apply(rows);
+        else status.textContent=t("No clear verdicts found.","No se han encontrado resultados claros.");
+      });
+      view.append(box(head(t("Answers to check","Respuestas por comprobar")),
+        p(t("They may be right in another way. If you want to know, copy them, paste them into any free AI and bring its reply here.","Pueden estar bien de otra forma. Si quieres saberlo, cópialas, pégalas en cualquier IA gratuita y trae aquí su respuesta.")),row(copy),field,row(read)));
+    }
+    view.append(status);
+    items.forEach((c,i)=>{
+      const r=exam.results[i];
+      view.append(box(head((i+1)+". "+mockQuestion(c)),
+        Object.assign(StudyAcademy.said(r.verdict,r.reason),{title:r.verdict==="almost"?t("Half a point","Medio punto"):""}),
+        info(t("Your answer", "Tu respuesta")),el("p","answer",exam.answers[i]||"—"),
+        info(t("Reference", "Referencia")),el("p","answer",c.answer)));
+    });
+  } else {
+    items.forEach((c,i)=>{
+      const field=StudyAcademy.answerField(forms[i],exam.answers[i]||"",value=>{
+        if(time()) { exam.answers[i]=value; save(); }
+      },t("Your answer","Tu respuesta")+" "+(i+1));
+      view.append(box(head((i+1)+". "+mockQuestion(c)),StudyAcademy.given(c),field));
+    });
+  }
+  const abandonBtn = btn(t("Abandon", "Abandonar"), () => {
+    if (confirm(t("Abandon this mock without saving the score?", "¿Abandonar este simulacro sin guardar la nota?"))) {
+      delete state.exam;
+      save();
+      show("mock");
+    }
+  });
+  view.append(row(finish,abandonBtn));
 }
 function find(q) {
   const field = input(t("Topic, command or question", "Tema, comando o pregunta"), q);
@@ -2140,8 +2110,9 @@ function freeId(name) {
   const base = slugifyFolder(name), taken = new Set([...(catalog.courses || []), ...(catalog.aside || [])].map(c => c.id));
   if (!base || !taken.has(base)) return base;
   let n = 2;
-  while (taken.has(`${base.slice(0, 58)}-${n}`)) n++;
-  return `${base.slice(0, 58)}-${n}`;
+  const next = k => `${base.slice(0, 39 - String(k).length).replace(/-+$/, "") || "c"}-${k}`;
+  while (taken.has(next(n))) n++;
+  return next(n);
 }
 function slugifyFolder(name) {
   return String(name || "")
@@ -2253,6 +2224,9 @@ const problem = text => {
   "Nothing to bring back": t("There is nothing to bring back.", "No hay nada que recuperar."),
   "Could not bring it back": t("It could not be brought back.", "No se ha podido recuperar."),
   "This course was set aside": t("This course was set aside.", "Este curso se apartó."),
+  "Confirmation required": t("Confirmation is required to delete this course.", "Hace falta confirmación para borrar este curso."),
+  "Unknown course": t("This course was not found.", "No se ha encontrado este curso."),
+  "This course no longer exists": t("This course no longer exists.", "Este curso ya no existe."),
 })[text] || text;
 };
 // Drafts wait on the server, so closing the page or restarting does not lose a review.
@@ -2831,6 +2805,7 @@ const labName = key => ({
   kubernetes: "Kubernetes", openshift: "OpenShift", proxmox: "Proxmox",
 }[key] || key || t("Theory only", "Solo teoría"));
 const foldText = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const isAsideCourse = cid => (catalog.aside || []).some(c => c.id === cid);
 const pathExample = (item, preferred) => {
   const exMap = item?.example;
   if (!exMap) return null;
@@ -2847,7 +2822,7 @@ function pickPath(item) {
     pathId: item.id,
     objectives: objs,
     title: item.title?.[l] || item.title?.en || item.id,
-    id: item.id,
+    id: freeId(item.id),
     idTouched: true,
     lang: l,
     lab: item.lab || "theory",
@@ -3371,10 +3346,11 @@ function create() {
       const backBtn = btn("", () => { createState.selectedPath = null; createState.error = ""; show("create"); }, false, { id: "path-back" });
       backBtn.className = "path-back";
       backBtn.append(icon("back"), el("span", "", t("Back to paths", "Volver a rutas")));
+      const exAside = !!(ex && !ex.installed && isAsideCourse(ex.id));
       const header = box(
         row(areaObj ? el("span", "chip", icon(areaObj.icon), areaObj.title[l] || areaObj.title.en) : null,
           el("span", "chip", labName(item.lab)),
-          ex ? el("span", "chip ok", ex.installed ? t("Already installed", "Ya instalado") : t("Ready-made course", "Curso listo")) : null),
+          ex ? el("span", exAside ? "chip warn" : "chip ok", ex.installed ? t("Already installed", "Ya instalado") : exAside ? t("Set aside", "Apartado") : t("Ready-made course", "Curso listo")) : null),
         head(item.title[l] || item.title.en),
         p(item.audience[l] || item.audience.en),
       );
@@ -3382,12 +3358,14 @@ function create() {
       const readyBanner = ex ? box(
         el("div", "row path-ready-row",
           el("div", "grow",
-            el("strong", "", ex.installed ? t("This course is already in your academy", "Este curso ya está en tu academia") : t("Ready to start without setup", "Listo para empezar sin preguntas")),
+            el("strong", "", ex.installed ? t("This course is already in your academy", "Este curso ya está en tu academia") : exAside ? t("This course is set aside", "Este curso está apartado") : t("Ready to start without setup", "Listo para empezar sin preguntas")),
             info(`${ex.title} · ${ex.chapters} ${t("chapters", "capítulos")} · ${ex.labs} labs · ${ex.lang.toUpperCase()}`)),
           row(
             ex.installed
               ? btn(t("Open course", "Abrir curso"), () => switchCourse(ex.id), true, { id: "path-ready-open" })
-              : btn(createState.publishingExample === ex.folder ? t("Publishing…", "Publicando…") : t("Publish now", "Publicar ya"), e => publishExample(ex, e?.currentTarget), true, { id: "path-ready-publish", disabled: !!createState.publishingExample || busy }),
+              : exAside
+                ? btn(t("Bring back", "Recuperar curso"), () => restoreAside(ex.id), true, { id: "path-ready-restore" })
+                : btn(createState.publishingExample === ex.folder ? t("Publishing…", "Publicando…") : t("Publish now", "Publicar ya"), e => publishExample(ex, e?.currentTarget), true, { id: "path-ready-publish", disabled: !!createState.publishingExample || busy }),
           ))) : null;
       if (readyBanner) { readyBanner.className = "card path-ready-banner"; readyBanner.append(readyStatusEl); }
       const ownForm = el("form", "stack",
@@ -3517,12 +3495,13 @@ function create() {
       grid.replaceChildren(...(all ? filtered : filtered.slice(0, 12)).map(item => {
         const areaObj = data.areas.find(a => a.id === item.area);
         const ex = pathExample(item, l);
+        const exAside = !!(ex && !ex.installed && isAsideCourse(ex.id));
         const objsCount = (item.objectives?.[l] || item.objectives?.en || []).length;
         const pills = combinedPills(item.software, item.platforms, data).slice(0, 5);
         const card = el("article", "card path-card",
           el("div", "path-card-top",
             areaObj ? el("span", "path-area-tag", icon(areaObj.icon), areaObj.title[l] || areaObj.title.en) : null,
-            ex ? el("span", "chip ok small", ex.installed ? t("Installed", "Instalado") : t("Ready course", "Curso listo")) : null),
+            ex ? el("span", exAside ? "chip warn small" : "chip ok small", ex.installed ? t("Installed", "Instalado") : exAside ? t("Set aside", "Apartado") : t("Ready course", "Curso listo")) : null),
           el("h3", "", item.title[l] || item.title.en),
           el("p", "plain small", item.audience[l] || item.audience.en),
           pills.length ? el("div", "row path-meta-pills", pills) : null,
@@ -3533,7 +3512,9 @@ function create() {
             btn(t("Choose path", "Elegir esta ruta"), () => pickPath(item), !ex || ex.installed),
             ex ? (ex.installed
               ? btn(t("Open course", "Abrir curso"), () => switchCourse(ex.id), false)
-              : btn(createState.publishingExample === ex.folder ? t("Publishing…", "Publicando…") : t("Publish now", "Publicar ya"), () => publishExample(ex), true, { disabled: !!createState.publishingExample || busy })) : null),
+              : exAside
+                ? btn(t("Bring back", "Recuperar curso"), () => restoreAside(ex.id), true)
+                : btn(createState.publishingExample === ex.folder ? t("Publishing…", "Publicando…") : t("Publish now", "Publicar ya"), () => publishExample(ex), true, { disabled: !!createState.publishingExample || busy })) : null),
         );
         return card;
       }));
@@ -3595,12 +3576,13 @@ function create() {
     const cardsGrid = el("div", "ready-grid", shown.map(ex => {
       const photo = StudyPhotos.cover({ id: ex.id, title: ex.title });
       const imgEl = StudyPhotos.img(photo, { big: false, lang });
+      const exAside = !ex.installed && isAsideCourse(ex.id);
       const coverBox = el("div", "ready-cover", imgEl,
         el("div", "ready-cover-body",
           el("div", "row ready-cover-tags",
             el("span", "ready-tag", ex.lang.toUpperCase()),
             el("span", "ready-tag", labName(ex.lab)),
-            ex.installed ? el("span", "ready-tag ok", t("Installed", "Instalado")) : null),
+            ex.installed ? el("span", "ready-tag ok", t("Installed", "Instalado")) : exAside ? el("span", "ready-tag", t("Set aside", "Apartado")) : null),
           el("h3", "", ex.title)));
       const pills = combinedPills(ex.software, ex.platforms, data);
       const chaptersFold = ex.chapter_titles?.length ? el("details", "ready-chapters",
@@ -3622,7 +3604,9 @@ function create() {
             ex.installed
               ? [btn(t("Open course", "Abrir curso"), () => switchCourse(ex.id), true),
                 ex.lab !== "theory" ? btn(t("Configure machine", "Configurar máquina"), () => location.assign("index.html?course=" + encodeURIComponent(ex.id) + "&view=target"), false) : null]
-              : btn(busyThis ? t("Publishing…", "Publicando…") : t("Publish course", "Publicar curso"), e => publishExample(ex, e?.currentTarget), true, { disabled: !!createState.publishingExample || busy }))));
+              : exAside
+                ? btn(t("Bring back", "Recuperar curso"), () => restoreAside(ex.id), true)
+                : btn(busyThis ? t("Publishing…", "Publicando…") : t("Publish course", "Publicar curso"), e => publishExample(ex, e?.currentTarget), true, { disabled: !!createState.publishingExample || busy }))));
     }));
     root.append(cardsGrid);
     return;
@@ -3712,7 +3696,7 @@ function buildDeck() {
     unique.set(k, { ...c, key: k, written: written.has(k) });
   }
   cards = [...unique.values()];
-  exercises = (course.exercises || []).map(c => ({
+  exercises = (course.exercises || []).map(c => ({ ...c,
     question: c.title + " · " + c.task,
     answer: c.answer,
     key: JSON.stringify(["exercise", c.title, c.task]),
@@ -3728,11 +3712,11 @@ const finder = StudyFinder({ el, btn, row, info, input, t, lang: () => lang, api
   await loadInbox({ startPaint: false, endPaint: true });
 } });
 const survey = StudySurvey({ el, btn, row, info, box, head, icon, t, lang: () => lang, catalog: () => catalog });
-const modules = StudyModules({ fillRequest: body => importApi("fill", body), el, icon, btn, box, row, tutor, ai, p, info, detail, select, input, t, excerpt, copyBox, kicker, ring, get view() { return view; }, show, refresh, save, jot, lessonKey, revise,
+const modules = StudyModules({ params, fillRequest: body => importApi("fill", body), el, icon, btn, box, row, tutor, ai, p, info, detail, select, input, t, excerpt, copyBox, kicker, ring, get view() { return view; }, show, refresh, save, jot, lessonKey, revise,
   offline: () => !!catalog.offline, course: () => course, meta: () => courseMeta, cover, cards: () => cards, grade, many, state: () => state, page: () => page, id: () => id, lang: () => lang, coursePieces, openChapterTransition, saveNotes,
-  ask: deck => deck?.length && StudyFlow.round({ items: deck, grade, label: t("This chapter", "Este capítulo") }) });
+  ask: deck => deck?.length && StudyFlow.round({ items: deck, pool:cards, grade, label: t("This chapter", "Este capítulo") }) });
 const updates = StudyUpdates({ el, btn, box, row, p, info, t, copyBox, show, page: () => page, catalog: () => catalog });
-const backup = StudyBackup({ el, btn, box, row, p, info, detail, input, t, copyBox, view: viewEl, show, page: () => page, reload: fetchCatalog });
+const backup = StudyBackup({ el, btn, box, row, p, info, detail, input, t, copyBox, view: viewEl, show, page: () => page, reload: fetchCatalog, catalog: () => catalog });
 async function boot() {
   bindHistory();
   document.addEventListener("keydown", e => { if (keyFn) keyFn(e); });
@@ -3783,12 +3767,14 @@ async function boot() {
       || available.find(c => c.id === savedCourse && c.id !== "rhcsa")?.id
       || available.find(c => c.id !== "rhcsa")?.id
       || available[0]?.id;
+    const general = ["credits", "backup", "updates", "ai"].includes(reqView)
+      || reqView === "target" && !available.some(c => c.id === reqCourse && !c.native);
+    if (general || reqView === "create") id = undefined;
     if (available.find(c => c.id === id)?.native && !["create","add","ai"].includes(params.get("view"))) {
       location.replace(`../index.html?course=rhcsa`);
       return;
     }
     // Creating a course is not part of any other course. The credits and the copy belong to all of them.
-    if (["create", "credits", "backup", "updates", "ai"].includes(reqView)) id = undefined;
     if (id) write("study-active-course", id);
     courseMeta = available.find(c => c.id === id) || null;
     chrome();
@@ -3796,7 +3782,7 @@ async function boot() {
       course = { title: "Study Lab", lang, lessons: [], cards: [], exercises: [], warnings: [] };
       state = freshState();
       cards = []; exercises = [];
-      show(["credits", "backup", "updates", "ai"].includes(reqView) ? reqView : "create");
+      show(general ? reqView : "create");
       return;
     }
     const [loadedCourse, loadedScenarios] = await Promise.all([fetchCourseOverview(id), fetchScenarios(id),

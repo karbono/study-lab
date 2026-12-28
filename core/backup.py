@@ -196,6 +196,11 @@ def _gather(courses,progress,covers):
     return found
 
 
+def _owner(name):
+    """The course a place of the copy belongs to."""
+    return name.split("/")[1].removesuffix(".json")
+
+
 def connect(folder,url):
     """First step: which site it is and the key to leave there."""
     if not shutil.which("git"):
@@ -249,8 +254,14 @@ def save(folder,places,sure=False):
 
 
 def _upload(folder,c,places):
+    import catalog as registry
+    deleted = registry.erased()
     found = _gather(*places)
-    if not found and c.get("files"):
+    # What is being deleted, or was while the files were listed, is not copied again.
+    leaving = {k for k,left in deleted.items() if left} | registry.erased().keys()-deleted.keys()
+    found = {name:path for name,path in found.items() if _owner(name) not in leaving}
+    if not found and c.get("files") and not (_head(folder,c) and all(_owner(x) in deleted for x in
+            _git(folder,c,"ls-tree","-r","-z","--name-only",_head(folder,c),"--",*FOLDERS).split("\0") if x)):
         raise BackupError("nothing")  # a disk that is not there must not empty the copy
     (_home(folder)/"repo/.git/index.lock").unlink(missing_ok=True)  # left by a save that was cut short
     there,branch = _remote(folder,c)
@@ -282,6 +293,7 @@ def _upload(folder,c,places):
     if _head(folder,c)!=there:
         _git(folder,c,"push","-q",c["remote"],"HEAD:refs/heads/"+branch,timeout=600)
     _save(folder,dict(c,on=True,last=int(time.time()),error="",files=len(found)-len(skipped),skipped=skipped[:20]))
+    registry.forget_gone({k for k in deleted if k not in leaving})
 
 
 def restore(folder,places,welcome):
@@ -301,9 +313,11 @@ def restore(folder,places,welcome):
         # The same closed list of places decides what may come in.
         found = _gather(repo/"courses",repo/"progress",repo/"covers")
         import catalog as registry
+        # Set aside or deleted on purpose: a saved copy must not bring it back, nor what it had.
+        gone = registry.erased()
+        out = {name for name in found if registry.is_retired(_owner(name)) or _owner(name) in gone}
+        found = {name:path for name,path in found.items() if name not in out}
         for ident in sorted({name.split("/")[1] for name in found if name.startswith("courses/")}):
-            if registry.is_retired(ident):
-                continue  # set aside on purpose: a saved copy must not bring it back
             if (courses/ident).exists():
                 kept.append(ident)
                 continue

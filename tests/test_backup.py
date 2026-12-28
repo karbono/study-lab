@@ -114,6 +114,39 @@ class Copy(unittest.TestCase):
             backup.save(*old)
         self.assertIn("newer",self.bare("show","main:progress/linux.json"))
 
+    def test_a_deleted_course_does_not_come_back(self):
+        import catalog
+        house = self.house("one")
+        self.join(house)
+        backup.save(*house)
+        with patch.object(catalog,"ROOT",house[1][0]),patch.object(catalog,"shelf",house[1][2]),patch.dict(os.environ,{"STUDY_ASIDE_DIR":"","STUDY_PROGRESS_DIR":str(house[1][1])}),\
+                patch.dict(catalog.metadata,{"linux":{"title":"Linux"}},clear=True):
+            self.assertEqual(catalog.delete_course("linux","linux")[0],200)
+            self.assertEqual(backup.act(*house,dict(action="restore"),None)["brought"],[])
+            self.assertFalse((house[1][0]/"linux").exists() or (house[1][1]/"linux.json").exists() or (house[1][2]/"linux").exists())
+            # The only course is gone: the copy is emptied too, and from then on the name is free.
+            backup.save(*house)
+            self.assertEqual(self.files(),["README.md","study-lab.json"])
+            self.assertEqual(catalog.erased(),{})
+
+    def test_a_disk_that_is_not_there_never_empties_the_copy(self):
+        import catalog
+        house = self.house("one")
+        self.join(house)
+        backup.save(*house)
+        whole = self.files()
+        with patch.object(catalog,"ROOT",house[1][0]),patch.dict(os.environ,{"STUDY_ASIDE_DIR":"","STUDY_PROGRESS_DIR":str(house[1][1])}):
+            catalog._save_gone({"another":False})  # one was deleted, but not what the copy holds
+            with patch.object(backup,"_gather",return_value={}),self.assertRaisesRegex(backup.BackupError,"nothing"):
+                backup.save(*house)
+            self.assertEqual(self.files(),whole)
+            self.assertEqual(catalog.erased(),{"another":False})
+            # While one is being deleted it is not copied again, and its name is not freed.
+            catalog._save_gone({"linux":True})
+            backup.save(*house)
+            self.assertFalse([x for x in self.files() if "linux" in x])
+            self.assertEqual(catalog.erased(),{"linux":True})
+
     def test_a_new_repository_keeps_its_first_files(self):
         work = self.base/"work"
         work.mkdir()

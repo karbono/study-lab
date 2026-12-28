@@ -445,7 +445,7 @@ test("9. mobile academy separates course title from + button and chapter tabs sh
   assert.match(academy, /tabs\.addEventListener\("scroll", syncOthers, \{ passive: true \}\)/);
   assert.match(academy, /if \(!wide\(\)\) \{ syncOthers\(\); return; \}/);
 
-  assert.match(webCss, /@media \(max-width: 1099px\) \{[\s\S]*?body\.academy-live \.top-course \{ gap: 0; \}[\s\S]*?\.ac-others \{ padding-right: 1rem; \}[\s\S]*?\.ac-others\.can-right \{[\s\S]*?mask-image:[\s\S]*?\.ac-create \{ flex: none; margin-left: 0; border-left: 1px solid var\(--wire\); padding-inline: \.7rem; \}/);
+  assert.match(webCss, /@media \(max-width: 1099px\) \{[\s\S]*?body\.academy-live \.top-course \{ gap: 0; \}[\s\S]*?\.ac-others \{ padding-right: 1rem; \}[\s\S]*?\.ac-others\.can-right \{[\s\S]*?mask-image:[\s\S]*?\.ac-create \{ flex: none; min-width: 44px; justify-content: center; margin-left: 0; border-left: 1px solid var\(--wire\); padding-inline: \.7rem; \}/);
   assert.match(webCss, /@media \(min-width: 1100px\) \{[\s\S]*?\.ac-others \{ overflow: hidden; padding-right: 0; -webkit-mask-image: none; mask-image: none; \}[\s\S]*?\.ac-create \{ margin-left: auto; border-left: 0; \}/);
 
   assert.match(modules, /const syncTabs = \(\) => \{/);

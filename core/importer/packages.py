@@ -13,8 +13,8 @@ MAX_BYTES = 16_000_000
 _FIELDS = {
     "chunks": {"id","title","text","source","seconds","url"},
     "lessons": {"title","summary","sources"},
-    "cards": {"question","answer","source"},
-    "exercises": {"title","task","answer","kind"},
+    "cards": {"question","answer","source","kind","alt","ideas"},
+    "exercises": {"title","task","answer","kind","alt","ideas"},
 }
 _TOP = {*_FIELDS,"objectives","format","id","title","lang","lab"}
 _PRIVATE = re.compile(

@@ -99,7 +99,7 @@ window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page, cat
   function draw() {
     if (!state) {
       if (catalog?.().updates === false) {
-        state = { loginBlocked: true }; note = why("login"); bad = true;
+        state = { loginBlocked: true }; note = why("login"); bad = false;
         return [box(status(),
           info(t("Start the server with STUDY_API_TOKEN or STUDY_AUTO_KEY=1 to check updates from this page.", "Arranca el servidor con STUDY_API_TOKEN o STUDY_AUTO_KEY=1 para buscar actualizaciones desde esta página.")),
           p(t("Or update manually from the Study Lab folder:", "O actualiza a mano desde la carpeta de Study Lab:")),

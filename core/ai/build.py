@@ -60,7 +60,7 @@ def draft(root, lang=None, ai=False, transcribe=False, videos=True, objectives=N
         if not isinstance(data["exercises"],list) or not all(isinstance(e,dict) and
                 all(isinstance(e.get(k),str) for k in ("title","task","answer")) for e in data["exercises"]):
             raise ValueError("Invalid exercises")
-        course["exercises"] = [{k:e[k] for k in ("title","task","answer")} for e in data["exercises"]]
+        course["exercises"] = [{k:e[k] for k in ("title","task","answer","kind","ideas","alt") if k in e} for e in data["exercises"]]
     if "objectives" in data:
         if not isinstance(data["objectives"],list) or not all(isinstance(x,str) for x in data["objectives"]):
             raise ValueError("Invalid objectives")

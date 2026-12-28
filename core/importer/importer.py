@@ -199,6 +199,12 @@ def _clean_pack(pack):
     exercises = pack.get("exercises", [])
     if not isinstance(exercises, list) or not all(strs(x, ("title", "task", "answer")) for x in exercises):
         raise ValueError("Invalid exercises")
+    for row in cards+exercises:
+        ideas,alt = row.get("ideas",[]),row.get("alt",[])
+        def phrases(group):
+            return isinstance(group,list) and all(isinstance(v,str) and v.strip() for v in group)
+        if not phrases(alt) or not isinstance(ideas,list) or not all(phrases(g) and g for g in ideas):
+            raise ValueError("Invalid answer variants")
     warnings = pack.get("warnings", [])
     if not isinstance(warnings, list) or not all(isinstance(x, str) for x in warnings):
         raise ValueError("Invalid warnings")
@@ -212,9 +218,9 @@ def _clean_pack(pack):
         "id": course_id, "title": title, "lang": lang, "lab": lab, "status": "draft",
         "chunks": clean_chunks,
         "lessons": [{k: x[k] for k in ("title", "summary", "sources", "module") if k in x} for x in lessons],
-        "cards": [{k: x[k] for k in ("question", "answer", "source")} for x in cards],
+        "cards": [{k: x[k] for k in ("question", "answer", "source", "kind", "alt", "ideas") if k in x and (k!="kind" or isinstance(x[k],str))} for x in cards],
         "objectives": list(objectives),
-        "exercises": [{k: x[k] for k in ("title", "task", "answer", "kind") if isinstance(x.get(k), str)}
+        "exercises": [{k: x[k] for k in ("title", "task", "answer", "kind", "alt", "ideas") if k in x and (k!="kind" or isinstance(x[k],str))}
                       for x in exercises],
         "warnings": list(warnings),
         "meta": _meta(course_id, title, lang, lab, path_id),

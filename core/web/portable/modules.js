@@ -744,6 +744,8 @@ window.StudyModules = ctx => {
     if (l.solution) {
       const sol = detail(t("Solution", "Solución"), solution(l));
       sol.dataset.keep = "lab-sol:" + l.id;
+      sol.open = ui.open.has("sol:" + l.id);
+      sol.addEventListener("toggle", () => ui.open[sol.open ? "add" : "delete"]("sol:" + l.id));
       out.push(sol);
     }
     if (["source", "ai"].includes(l.origin) && l.sources.length) out.push(excerpt(l.sources));
@@ -752,7 +754,7 @@ window.StudyModules = ctx => {
       roll.dataset.keep = "lab-roll:" + l.id;
       out.push(roll);
     }
-    out.push(ctx.tutor([l.title,l.statement,...l.tasks].join(" "),
+    out.push(ctx.tutor({...l,question:[l.title,l.statement,...l.tasks].join(" "),answer:l.solution,attempt:ui.paper.has(l.id) ? () => ui.draft[l.id] : null},
       () => ui.result[l.id] && results(ui.result[l.id]).textContent),row(manual));
     return out;
   }
@@ -897,7 +899,8 @@ window.StudyModules = ctx => {
     return view;
   }
   function targetView() {
-    if (env?.canConnect) machines.targetView();
+    if (ctx.id()) ctx.view.append(row(btn(t("Manage all machines", "Gestionar todas las máquinas"), () => location.assign("?view=target"))));
+    if (!ctx.id() || env?.canConnect) machines.targetView();
     else manualView(ctx);
   }
   function manualView({ view }) {

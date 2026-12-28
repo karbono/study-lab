@@ -127,7 +127,7 @@ def walk(b,root,stop):
     b.click(".session-reveal")
     b.see(".session-a")
     b.shot("answer")
-    b.order("actions",actions=[{"type":"key","id":"k","actions":[{"type":"keyDown","value":"2"},{"type":"keyUp","value":"2"}]}])
+    b.click(".session-study .session-focus")
     b.until("(document.querySelector('.session-q')?.innerText||'')!==arguments[0]",first)
     print("review: ok",flush=True)
     # The offline copy, with the server gone for real.

@@ -330,6 +330,11 @@ def rst(text,depth=0):
                 heading(stripped, ("under", m2[1]))
                 i += 2
                 continue
+        # A title as short as «C» or «Go» has a line as short under it.
+        if re.fullmatch(r"\w{1,2}",stripped) and line==stripped and i+1<n and re.fullmatch(r"=+|~+|\^+|--",lines[i+1].rstrip()) and len(lines[i+1].rstrip())==len(stripped) and (not i or not lines[i-1].strip()):
+            heading(stripped, ("under", lines[i+1][0]))
+            i += 2
+            continue
         # Internal anchor label: .. _foo:
         if _RST_LABEL.match(stripped):
             i += 1
@@ -435,7 +440,9 @@ def rst(text,depth=0):
             continue
         out.append(_rst_inline(line))
         i += 1
-    body = re.sub(r"\n{3,}","\n\n","\n".join(out)).strip()
+    # The empty lines of a code block are part of it.
+    parts = re.split(r"(?ms)^(```|~~~)(.*?^\1[ \t]*$)","\n".join(out))
+    body = "".join(re.sub(r"\n{3,}","\n\n",x) if k%3==0 else x for k,x in enumerate(parts)).strip()
     return first, body
 
 
@@ -474,10 +481,14 @@ def sections(name,text):
         for title,blocks in page.sections:
             if not blocks:
                 continue
-            joined = _NAV_BAR.sub("",_join(blocks)).strip("\n")
-            # A form at the foot of the page, and not a chapter about it.
-            if joined.strip() and not (len(joined)<600 and _CHROME_HEAD.match(title.strip()) and _CHROME_TEXT.search(joined)):
-                found.append((shorten(title,160),joined))
+            found.append((title,blocks))
+        # The buttons to go on are at the head or the foot of the page, and never inside its code.
+        ends = {0,len(found)-1}
+        found = [(title,_join([(kind,text if kind=="code" or k not in ends else _NAV_BAR.sub("",text)) for kind,text in blocks]).strip("\n")) for k,(title,blocks) in enumerate(found)]
+        # A form at the foot of the page, and not a chapter about it.
+        while found and (not found[-1][1].strip() or len(found[-1][1])<600 and _CHROME_HEAD.match(found[-1][0].strip()) and _CHROME_TEXT.search(found[-1][1])):
+            found.pop()
+        found = [(shorten(title,160),text) for title,text in found if text.strip()]
         if found:
             return found
     return [] if whole else None

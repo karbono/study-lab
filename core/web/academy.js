@@ -95,7 +95,8 @@ window.StudyAcademy = (() => {
   }
   // Exam close first, then what was studied last. New courses keep the catalog order.
   function sorted(list) {
-    const near = c => { const n = c.exam ? gap(day, c.exam) : -1; return n >= 0 && n <= 45 && !finished(c) ? n : 999; };
+    const today = day || iso();
+    const near = c => { const n = c.exam ? gap(today, c.exam) : -1; return n >= 0 && n <= 45 && !finished(c) ? n : 999; };
     return [...list].sort((a, b) => near(a) - near(b) || (b.last || "").localeCompare(a.last || ""));
   }
   function week(list) {
@@ -323,8 +324,8 @@ window.StudyAcademy = (() => {
     if (quiz) return upper(quiz) + t(" so it stays.", " para no olvidarlo.");
     return c.total ? t("Nothing pending. Come back whenever you like.", "Nada pendiente. Vuelve cuando quieras.") : t("This course has no chapters yet.", "Este curso no tiene capítulos todavía.");
   }
-  let step = null, refit = null, keysBound = false, coverState = { revealed: false, answered: 0, hits: 0, status: "", busy: false, progressCache: new Map(), openerDone: false };
-  const freshCard = () => Object.assign(coverState, { revealed: false, answered: 0, hits: 0, status: "", openerDone: false });
+  let step = null, refit = null, keysBound = false, coverState = { revealed: false, answered: 0, hits: 0, status: "", statusBad: false, busy: false, progressCache: new Map(), openerDone: false };
+  const freshCard = () => Object.assign(coverState, { feedback: null, revealed: false, answered: 0, hits: 0, status: "", statusBad: false, openerDone: false, aside: [] });
   const cardInterval = level => [0, 1, 3, 7, 16, 35][level] * 86400000;
   function saveGlanceCache() {
     if (!rows) return;
@@ -350,7 +351,7 @@ window.StudyAcademy = (() => {
   }
   function looksCode(text) {
     const s = String(text || "").trim();
-    return s.includes("\n") || /^[$#]|^(sudo |systemctl |ip |ls |cd |grep |kubectl |docker |podman |firewall-cmd |dnf |apt |git |nmcli |find |chmod |chown |tar |ssh |curl |SELECT |INSERT |UPDATE )/i.test(s);
+    return s.includes("\n") || /^[$#]|^(sudo |systemctl |ip |ls |cd |grep |kubectl |oc |helm |ansible|terraform |virsh |pct |qm |semanage |restorecon |lvcreate |vgcreate |pvcreate |mkfs|mount |umount |useradd |usermod |groupadd |crontab |docker |podman |firewall-cmd |dnf |apt |git |nmcli |find |chmod |chown |tar |ssh |curl |SELECT |INSERT |UPDATE )/i.test(s);
   }
   async function fetchCourseProgress(cid) {
     // Work that has not been sent yet is only here: the copy of the server would erase it.
@@ -440,8 +441,10 @@ window.StudyAcademy = (() => {
     return { level, savedRemote };
   }
   function activePrompt(c) {
-    if (Array.isArray(c.prompts) && c.prompts.length) return { item: c.prompts[0], isDue: true };
-    if (c.opener && !coverState.openerDone) return { item: c.opener, isDue: false };
+    // What could not be judged here steps aside, or the same card would come back for ever.
+    const seen = x => coverState.aside?.includes(x.key || x.question), next = Array.isArray(c.prompts) && c.prompts.find(x => !seen(x));
+    if (next) return { item: next, isDue: true };
+    if (c.opener && !coverState.openerDone && !seen(c.opener)) return { item: c.opener, isDue: false };
     return null;
   }
   function heroSentence(c) {
@@ -469,20 +472,69 @@ window.StudyAcademy = (() => {
       ? t(`${c.done} of ${c.total} ${litWord} · next “${c.next.title}”`, `${c.done} de ${c.total} ${litWord} · sigue «${c.next.title}»`)
       : t(`${c.done} of ${c.total} ${litWord}`, `${c.done} de ${c.total} ${litWord}`);
   }
+  function forgetCourseStorage(courseId) {
+    if (!courseId) return;
+    try {
+      for (const k of ["study-v1:" + courseId, "study-v1:" + courseId + "-sync", "study-v1:" + courseId + "-backup", "cover:" + courseId, "study-download:" + courseId]) {
+        localStorage.removeItem(k);
+      }
+      if (localStorage.getItem("study-active-course") === courseId) localStorage.removeItem("study-active-course");
+      const seen = read("study-glance");
+      if (seen && typeof seen === "object" && !Array.isArray(seen) && courseId in seen) {
+        delete seen[courseId];
+        localStorage.setItem("study-glance", JSON.stringify(seen));
+      }
+    } catch {}
+    coverState.progressCache.delete(courseId);
+    try { window.StudyPWA?.clear?.(courseId)?.catch?.(() => {}); } catch {}
+  }
   function bringAside(row) {
-    return button("btn quiet", async () => {
+    const netMsg = e => e instanceof TypeError || /Failed to fetch|Load failed|NetworkError/i.test(String(e?.message || ""))
+      ? t("No connection to the server. Try again when it is back.", "Sin conexión con el servidor. Vuelve a probar cuando responda.")
+      : (e.message || t("Action could not be completed.", "No se ha podido completar la acción."));
+    const restoreBtn = button("btn quiet", async () => {
       try {
         const r = await fetch("/api/import/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw Error(j.error || "HTTP " + r.status);
         location.assign("/portable/index.html?course=" + encodeURIComponent(row.id) + "&view=settings");
       } catch (e) {
-        const msg = e instanceof TypeError || /Failed to fetch|Load failed|NetworkError/i.test(String(e?.message || ""))
-          ? t("No connection to the server. Try again when it is back.", "Sin conexión con el servidor. Vuelve a probar cuando responda.")
-          : (e.message || t("It could not be brought back.", "No se ha podido recuperar."));
-        alert(msg);
+        alert(netMsg(e) || t("It could not be brought back.", "No se ha podido recuperar."));
       }
     }, t("Bring back ", "Recuperar ") + row.title);
+    const deleteBtn = button("danger small", async () => {
+      const ask = t(
+        `Delete “${row.title}” permanently? The course, its progress, notes and cover will be removed and cannot be undone. Original files in inbox/ stay untouched.`,
+        `¿Borrar definitivamente «${row.title}»? Se eliminarán el curso, su progreso, sus notas y su portada y no se podrá deshacer. Los archivos originales en inbox/ no se tocan.`
+      );
+      if (!confirm(ask)) return;
+      deleteBtn.disabled = true;
+      restoreBtn.disabled = true;
+      try {
+        const r = await fetch("/api/import/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, confirm: row.id }) });
+        const j = await r.json().catch(() => ({}));
+        // A login page also answers 200: only the server's own word empties this browser.
+        if (!r.ok || j.deleted !== true) throw Error(j.error || "HTTP " + r.status);
+        forgetCourseStorage(row.id);
+        aside = aside.filter(c => c.id !== row.id);
+        if (Array.isArray(ctx.catalog().aside)) ctx.catalog().aside = ctx.catalog().aside.filter(c => c.id !== row.id);
+        const holder = wrap.parentElement;
+        wrap.remove();
+        if (!aside.length && holder) {
+          const sec = holder.closest(".ac-aside-sec");
+          if (sec) sec.remove();
+          else if (holder.classList?.contains("ac-aside")) holder.remove();
+        }
+      } catch (e) {
+        deleteBtn.disabled = false;
+        restoreBtn.disabled = false;
+        alert(netMsg(e));
+      }
+    }, t("Delete", "Borrar"));
+    deleteBtn.dataset.deleteAside = row.id;
+    deleteBtn.setAttribute("aria-label", t("Delete permanently ", "Borrar definitivamente ") + row.title);
+    const wrap = el("span", "ac-aside-item", restoreBtn, deleteBtn);
+    return wrap;
   }
   function view(list = rows) {
     const all = sorted(list), first = all[0], w = week(list);
@@ -507,8 +559,8 @@ window.StudyAcademy = (() => {
         el("section", "pan", el("h2", "", t("Did you already have a Study Lab?", "¿Ya tenías un Study Lab?")),
           el("p", "", t("Bring your courses, your progress and your notes from your private copy.", "Trae tus cursos, tu progreso y tus notas desde tu copia privada.")),
           plain("btn quiet", "/portable/index.html?view=backup", t("Recover my copy", "Recuperar mi copia")))),
-        aside.length ? el("section", "pan", el("h2", "", t("Set aside", "Apartados")),
-          el("p", "", t("Nothing was deleted. Bring a course back when you want it on the front page again.", "No se ha borrado nada. Recupera un curso cuando quieras verlo otra vez en la portada.")),
+        aside.length ? el("section", "pan ac-aside-sec", el("h2", "", t("Set aside", "Apartados")),
+          el("p", "", t("Bring a course back to the front page, or delete it permanently if you no longer need it.", "Recupera un curso para volver a verlo en la portada, o bórralo definitivamente si ya no lo necesitas.")),
           el("div", "row", aside.map(bringAside))) : null].filter(Boolean);
     }
 
@@ -619,6 +671,7 @@ window.StudyAcademy = (() => {
         : anchor("btn ac-go", c, { start: 1 }, started(c) ? t("Continue", "Continuar") : t("Start", "Empezar"), el("span", "", "→"));
       go.id = "go-on";
       const syllabus = anchor("ac-lead-link", c, c.native ? { view: "chapters" } : { view: "path" }, t("See the topics", "Ver temario"));
+      const manage = !c.native && !ctx.catalog().offline ? anchor("ac-lead-link ac-lead-quiet", c, { view: "settings" }, t("Settings", "Ajustes")) : null;
       const [first, rest] = twoTone(c.title), n = c.title.length;
       const h1 = el("h1", "ac-display" + (n > 44 ? " is-vast" : n > 22 ? " is-long" : ""), first, rest ? " " : null, rest ? el("span", "", rest) : null);
       const pieces = piecesOf(c), at = pieces.find(p => p.id === c.next?.item) || pieces.find(p => p.title === c.next?.title);
@@ -636,7 +689,7 @@ window.StudyAcademy = (() => {
         el("p", "ac-eyebrow", c.total ? t(`${c.done} of ${c.total} ${c.total === 1 ? "chapter" : "chapters"}`, `${c.done} de ${c.total} ${c.total === 1 ? "capítulo" : "capítulos"}`) : t("No chapters yet", "Sin capítulos todavía"), goal ? el("span", "", goal) : null),
         h1, bar,
         el("p", "ac-sentence", next(c), minutes ? el("small", "", minutes + " min") : null),
-        el("div", "ac-lead-row", go, syllabus),
+        el("div", "ac-lead-row", go, syllabus, manage),
         el("p", "ac-quiet", t(`This week: ${time(w.minutes)}, ${active} of 7 days`, `Esta semana: ${time(w.minutes)}, ${active} de 7 días`)),
         aside.length ? el("div", "ac-aside", aside.map(bringAside)) : null].filter(Boolean));
     };
@@ -650,6 +703,7 @@ window.StudyAcademy = (() => {
         coverState.answered++;
         if (ok) coverState.hits++;
         const days = [0, 1, 3, 7, 16, 35][res.level] || 0;
+        coverState.statusBad = false;
         coverState.status = ok
           ? (res.savedRemote ? t(`Saved · back in ${days === 1 ? "1 day" : days + " days"}`, `Guardado · vuelve en ${days === 1 ? "1 día" : days + " días"}`) : t(`Saved here · back in ${days === 1 ? "1 day" : days + " days"}`, `Guardado aquí · vuelve en ${days === 1 ? "1 día" : days + " días"}`))
           : t("Saved · comes back today", "Guardado · vuelve hoy");
@@ -687,6 +741,7 @@ window.StudyAcademy = (() => {
         renderLead(c);
         renderOthers();
       } catch {
+        coverState.statusBad = true;
         coverState.status = t("Could not save it. Try again.", "No se pudo guardar. Vuelve a intentarlo.");
       } finally {
         coverState.busy = false;
@@ -696,7 +751,7 @@ window.StudyAcademy = (() => {
 
     const renderStudy = c => {
       studyHost.setAttribute("aria-label", t("Study right now", "Estudiar ahora"));
-      const cur = activePrompt(c);
+      const cur = coverState.feedback || activePrompt(c);
       if (!cur) {
         const nextChapter = c.next;
         if (c.due && (!c.native || !coverState.answered)) {
@@ -724,7 +779,7 @@ window.StudyAcademy = (() => {
         studyHost.replaceChildren(...[
           el("div", "ac-card-kicker is-ok", t("Up to date", "Al día")),
           el("p", "ac-card-done", doneLine),
-          coverState.status ? el("p", "ac-card-status", coverState.status) : null,
+          coverState.status ? el("p", "ac-card-status" + (coverState.statusBad ? " bad" : ""), coverState.status) : null,
           nextBtn,
           finishExtra,
         ].filter(Boolean));
@@ -738,39 +793,19 @@ window.StudyAcademy = (() => {
       const chapterLink = item.unitTitle
         ? anchor("ac-card-unit", c, c.native ? { view: "chapters" } : (item.unitId ? { view: "path", item: item.unitId } : { view: "path" }), item.unitTitle)
         : null;
-      const revealBtn = button("btn ac-reveal", () => {
-        coverState.revealed = true;
-        renderStudy(c);
-      }, t("Show answer", "Ver respuesta"));
-      revealBtn.id = "ac-reveal";
-      revealBtn.disabled = coverState.busy;
+      const feedback=coverState.feedback;
+      const ansBlock=feedback ? el("div","ac-ans"+(looksCode(feedback.item.answer)?" is-code":""),
+        said(feedback.verdict,feedback.reason),el("div","ac-ans-text",feedback.item.answer)) : null;
+      const controls=el("div","ac-card-actions",feedback
+        ? button("btn ac-next",()=>{ coverState.feedback=null; renderStudy(c); },t("Next","Siguiente"))
+        : reviewField({...item,kind:item.answerKind||item.kind},c.prompts||[],r=>{
+          coverState.feedback={...r,item,isDue};
+          if(item.key && !c.native && r.verdict!=="unsure") handleGrade(c,item,isDue,r.verdict==="right");
+          else { (coverState.aside ||= []).push(item.key || item.question); renderStudy(c); }
+        },"",c.id));
+      if(coverState.busy) controls.inert=true;
 
-      const ansBlock = coverState.revealed
-        ? el("div", "ac-ans" + (looksCode(item.answer) ? " is-code" : ""), item.answer)
-        : null;
-
-      let controls;
-      if (!coverState.revealed) {
-        controls = el("div", "ac-card-actions",
-          revealBtn,
-          el("div", "ac-key-hints",
-            el("span", "", el("kbd", "", t("Space", "Espacio")), " ", t("show", "ver")),
-            item.kind === "card" ? el("span", "", el("kbd", "", "1"), " ", t("missed", "no")) : null,
-            item.kind === "card" ? el("span", "", el("kbd", "", "2"), " ", t("knew it", "sí")) : null));
-      } else if (item.kind === "card" && !c.native) {
-        const miss = button("ac-grade ac-grade-no", () => handleGrade(c, item, isDue, false), t("Missed it", "No me salía"), el("kbd", "", "1"));
-        const hit = button("ac-grade ac-grade-yes", () => handleGrade(c, item, isDue, true), t("Knew it", "Lo sabía"), el("kbd", "", "2"));
-        miss.id = "ac-grade-no";
-        hit.id = "ac-grade-yes";
-        miss.disabled = hit.disabled = coverState.busy;
-        controls = el("div", "ac-card-actions", el("div", "ac-grades", miss, hit));
-      } else {
-        const goNext = anchor("btn ac-study-next", c, c.native ? { view: "chapters" } : (item.unitId ? { view: "path", item: item.unitId } : { view: "path" }),
-          icon("play"), item.unitTitle ? t("Open «", "Abrir «") + item.unitTitle + "»" : t("Open course", "Abrir curso"));
-        controls = el("div", "ac-card-actions", goNext);
-      }
-
-      const statusNode = coverState.status ? el("p", "ac-card-status", coverState.status) : null;
+      const statusNode = coverState.status ? el("p", "ac-card-status" + (coverState.statusBad ? " bad" : ""), coverState.status) : null;
       if (statusNode) statusNode.setAttribute("role", "status");
 
       studyHost.replaceChildren(...[
@@ -806,16 +841,6 @@ window.StudyAcademy = (() => {
         if (e.target.closest?.("input, textarea, select, dialog")) return;
         const c = rows && sorted(rows).find(x => x.id === shown);
         if (!c) return;
-        const cur = activePrompt(c);
-        if (cur && e.key === " " && !coverState.revealed && !e.target.closest?.("button, a, summary")) {
-          e.preventDefault();
-          document.getElementById("ac-reveal")?.click();
-          return;
-        }
-        if (cur && coverState.revealed && cur.item.kind === "card" && !c.native) {
-          if (e.key === "1") { e.preventDefault(); document.getElementById("ac-grade-no")?.click(); return; }
-          if (e.key === "2") { e.preventDefault(); document.getElementById("ac-grade-yes")?.click(); return; }
-        }
         // The tabs are painted again: the keyboard stays on the one that is open.
         const move = by => { const mine = document.activeElement?.closest(".ac-others"); step(by); if (mine) document.querySelector('.ac-other[aria-pressed="true"]')?.focus({ preventScroll: true }); };
         if (e.key === "ArrowLeft" && step) { e.preventDefault(); move(-1); }
@@ -831,12 +856,13 @@ window.StudyAcademy = (() => {
   const streak = () => rows ? week(rows).streak : 0;
 
   // The courses again, as short links for the side menu.
-  const links = (list = rows || []) => sorted(list).map(c => anchor("nav-link nav-course", c, {}, monogram(c), el("span", "nav-name", named(c)), el("span", "nav-badge", percent(c) + " %")));
+  const links = (list = rows || (ctx.catalog().courses || []).map(c => glance({ ...(read("study-glance") || {})[c.id], ...c }))) => sorted(list).map(c => anchor("nav-link nav-course", c, {}, monogram(c), el("span", "nav-name", named(c)), el("span", "nav-badge", percent(c) + " %")));
 
   // ---- the switcher ----
   let sheet = null;
   async function choose(catalog, current, front = false) {
     if (sheet) return;
+    openMenu(false);
     const close = () => sheet?.close();
     const grid = el("div", "course-grid small");
     const x = button("icon-btn", close, icon("close"));
@@ -883,6 +909,110 @@ window.StudyAcademy = (() => {
   }
 
   // ---- the page of a course, the same in all of them ----
+  function gradeLabel(v) {
+    return ({right:t("Right","Bien"),almost:t("Almost","Casi"),wrong:t("Wrong","Mal"),
+      empty:t("Unanswered","Sin responder"),unsure:t("To check","Por comprobar")})[v];
+  }
+  // The verdict and its reason. What goes between backticks is code.
+  function said(v, reason="") {
+    const parts=String(reason).split("\x60");
+    return el("p","grade-feedback is-"+v,el("strong","",gradeLabel(v)),
+      el("span","",parts.length%2 ? parts.map((x,i)=>i%2?el("code","",x):x) : reason));
+  }
+  // What the exercise takes for granted, so nobody has to guess it.
+  function given(c) {
+    const list=StudyGrade.given(c);
+    return list.length?el("p","grade-given",t("Use: ","Usa: "),list.flatMap((x,i)=>[i?", ":"",el("code","",x)])):null;
+  }
+  // An almost is half a point, the same everywhere.
+  const POINTS={right:1,almost:.5,wrong:0,empty:0};
+  const points=list=>list.reduce((n,v)=>n+(POINTS[v]||0),0);
+  function answerField(form, value, change, label=t("Your answer","Tu respuesta")) {
+    const node=el("div","grade-field");
+    if (form.type==="choice") {
+      node.setAttribute("role","group");
+      node.setAttribute("aria-label",label);
+      for (const x of form.choices) {
+        const b=button("grade-choice",()=>{
+          for(const other of node.children) other.setAttribute("aria-pressed",String(other===b));
+          change(x);
+        },x);
+        b.setAttribute("aria-pressed",String(x===value));
+        node.append(b);
+      }
+    } else {
+      if(form.type==="gap") node.append(el("p","grade-gap"+(form.whole?" is-code":""),form.gap));
+      const field=el(form.type==="command"?"textarea":"input","grade-input");
+      field.value=value;
+      field.rows=2;
+      field.setAttribute("aria-label",label);
+      field.placeholder=form.type==="gap"?t("Missing term","Término que falta"):label;
+      field.maxLength=4000;
+      field.autocomplete="off";
+      field.autocapitalize="none";
+      field.setAttribute("autocorrect","off");
+      field.spellcheck=false;
+      field.oninput=()=>change(field.value);
+      node.append(field);
+    }
+    return node;
+  }
+  function assess(c, form, value) {
+    if(form.type==="choice" && value && value!==c.answer) return {verdict:"wrong",reason:t("The selected answer belongs to another question.","La opción elegida responde a otra pregunta.")};
+    // The piece is judged inside its command, so a short name or another spelling of an option counts too.
+    if(form.whole) return StudyGrade.grade(value.trim()?form.gap.replace("____",()=>value.trim()):"",c,ctx.lang());
+    const r=StudyGrade.grade(value,form.type==="gap"?{answer:form.answer,kind:"text"}:c,ctx.lang());
+    // A name has one spelling. An everyday word may have a synonym that is just as good.
+    if(form.type==="gap" && r.verdict==="unsure") return {verdict:/[\d_./:-]|\p{Ll}\p{Lu}|^\p{Lu}{2,}$/u.test(form.answer) && /^\S+$/.test(value.trim())?"wrong":"unsure",
+      reason:t("The missing term was ","Faltaba el término ")+form.answer+"."};
+    return r;
+  }
+  function reviewField(c,pool,submit,value="",course=new URLSearchParams(location.search).get("course")) {
+    const touch=matchMedia("(pointer: coarse)").matches, seed=(c.key||c.id)+new Date().toDateString();
+    const form=touch && StudyGrade.piece(c,seed) || StudyGrade.form(c,pool,c.key||c.id), node=el("div","grade-review");
+    const check=button("btn grade-check",()=>send(value),t("Check","Comprobar"));
+    async function send(x) {
+      if(node.inert) return;
+      node.inert=true;
+      let r=assess(c,form,x);
+      if(r.verdict==="unsure" && course && ctx.catalog()?.ai==="api" && !ctx.catalog().offline) {
+        check.textContent=t("Checking with AI…","Consultando a la IA…");
+        const [reply]=await askGrade(course,[{...c,question:c.question||c.front,response:x}]);
+        if(!node.isConnected) return;  // another card is on screen by now
+        if(reply && reply.verdict!=="unsure") r=reply;
+      }
+      submit(r,x);
+    }
+    const field=answerField(form,value,x=>{
+      value=x; check.disabled=!x.trim();
+      if(form.type==="choice") send(x);
+    });
+    check.disabled=!value.trim();
+    field.onkeydown=e=>{
+      if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing && e.target.matches("input,textarea")) {
+        e.preventDefault(); check.click();
+      }
+    };
+    const reveal=button("btn quiet session-reveal recall-show",()=>send(""),t("Show answer","Ver respuesta"));
+    node.append(...[form.whole?null:given(c),field].filter(Boolean),el("div","row grade-actions",form.type!=="choice"?check:null,reveal));
+    return node;
+  }
+  async function askGrade(course,items) {
+    // One answer too long for the server stays to be checked, without taking the others with it.
+    const rows=items.map(c=>({question:c.question,reference:c.answer,alt:c.alt,ideas:c.ideas,response:c.response}));
+    const fits=rows.flatMap((r,i)=>JSON.stringify(r).length<2000 && String(r.response||"").trim()?[i]:[]), out=items.map(()=>({verdict:"unsure",reason:""}));
+    if(!fits.length) return out;
+    try {
+      const response=await fetch("/api/study",{method:"POST",headers:{"Content-Type":"application/json"},
+        signal:AbortSignal.timeout(90000),body:JSON.stringify({course,lang:ctx.lang(),action:"tutor",mode:"grade",
+          items:fits.map(i=>rows[i])})});
+      if(response.ok) {
+        const r=await response.json();
+        if(r.ai && !r.small) StudyGrade.read(r.answer,fits.map(i=>items[i])).forEach((v,k)=>{out[fits[k]]=v;});
+      }
+    } catch {}
+    return out;
+  }
   function ring(n, total, pct = total ? Math.round(100 * n / total) : 0, label = n + "/" + total) {
     const r = 40, c = 2 * Math.PI * r;
     return el("div", "ring",
@@ -1025,7 +1155,7 @@ window.StudyAcademy = (() => {
     const slot = el("div", "foot-install");
     slot.id = "foot-install";
     const row = (view, name, text) => plain("foot-row", "/portable/index.html?view=" + view, el("span", "nav-ic", icon(name)), el("span", "nav-label", text));
-    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("ai", "spark", t("Your AI", "Tu IA")), row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("credits", "reference", t("Credits", "Créditos"))], slot, out);
+    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("ai", "spark", t("Your AI", "Tu IA")), row("target", "practice", t("Machines", "Máquinas")), row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("credits", "reference", t("Credits", "Créditos"))], slot, out);
     node.replaceChildren(...[el("div", "foot-picks", themePick, langPick), extra, more].filter(Boolean));
     news(node, row);
     if (focusId) node.querySelector("#" + (window.CSS && CSS.escape ? CSS.escape(focusId) : focusId))?.focus({ preventScroll: true });
@@ -1294,7 +1424,7 @@ window.StudyAcademy = (() => {
     scrolled();
   }
     return {
-      theme, setTheme, paintTheme, syncTheme, sidebar, sideNames, openMenu, ask, watch, opened, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence,
-      ring, foot, iso, spread, icon, style, el, button, t, photo
+      theme, setTheme, paintTheme, syncTheme, sidebar, sideNames, openMenu, ask, watch, opened, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence, forgetCourseStorage,
+      gradeLabel, said, given, points, answerField, reviewField, assess, askGrade, ring, foot, iso, spread, icon, style, el, button, t, photo
     };
 })();

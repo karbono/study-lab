@@ -255,6 +255,119 @@ class Aside(unittest.TestCase):
                     urllib.request.urlopen(base + "/courses/" + path, timeout=5)
                 self.assertEqual(caught.exception.code, 404, path)
 
+    def test_delete_live_course_removes_all_artifacts_and_frees_id(self):
+        import time
+        (self.progress / "masa.json.lock").write_text("")
+        (self.progress / "masa.json.damaged-abc123").write_text("{broken")
+        (self.progress / ".labs").mkdir(parents=True, exist_ok=True)
+        (self.progress / ".labs" / "masa.json").write_text('{"mode":"ssh"}')
+        catalog.drafts["upd-masa"] = {"pack": {"id": "masa"}, "update": True, "until": time.time() + 3600}
+        catalog.drafts["upd-other"] = {"pack": {"id": "linux-demo"}, "update": True, "until": time.time() + 3600}
+
+        self.assertEqual(catalog.change("delete", {"id": "masa"})[0], 400)
+        self.assertEqual(catalog.change("delete", {"id": "masa", "confirm": "wrong"})[0], 400)
+        self.assertTrue((self.courses / "masa").is_dir())
+
+        catalog.metadata["linux-demo"]["native"] = True
+        self.assertEqual(catalog.change("delete", {"id": "linux-demo", "confirm": "linux-demo"})[0], 403)
+        self.assertTrue((self.courses / "linux-demo").is_dir())
+        self.assertEqual(catalog.change("delete", {"id": "noexiste", "confirm": "noexiste"})[0], 404)
+
+        code, res = catalog.change("delete", {"id": "masa", "confirm": "masa"})
+        self.assertEqual(code, 200, res)
+        self.assertTrue(res["deleted"])
+        self.assertFalse((self.courses / "masa").exists())
+        self.assertFalse((self.progress / "masa.json").exists())
+        self.assertFalse((self.progress / "masa.json.lock").exists())
+        self.assertFalse((self.progress / "masa.json.damaged-abc123").exists())
+        self.assertFalse((self.progress / ".labs" / "masa.json").exists())
+        self.assertFalse((self.covers / "masa").exists())
+        self.assertNotIn("masa", catalog.metadata)
+        self.assertNotIn("masa", catalog.courses)
+        self.assertNotIn("upd-masa", catalog.drafts)
+        self.assertIn("upd-other", catalog.drafts)
+        self.assertFalse(catalog.is_retired("masa"))
+        self.assertFalse(server.progress_writable("masa"))
+        self.assertEqual(self.note.read_bytes(), self.before)
+
+        code_new, draft_new = catalog.change("draft", {"id": "masa", "title": "Masa 2", "lang": "es", "lab": "theory", "notes": "# Masa\n\nHarina y agua."})
+        self.assertEqual(code_new, 200, draft_new)
+
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        port = httpd.server_address[1]
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.shutdown)
+        self.addCleanup(httpd.server_close)
+        with patch.object(server, "API_MODE", "open"):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/api/progress?course=masa", timeout=5)
+            self.assertEqual((caught.exception.code, json.loads(caught.exception.read())["error"]), (410, "This course no longer exists"))
+
+    def test_delete_set_aside_course_removes_only_exact_kept_entries(self):
+        kept = self.aside / ".kept"
+        (kept / "masa-12345").mkdir(parents=True)
+        (kept / "masa-12345" / "extra.md").write_text("x")
+        (kept / "masa-67890.json").write_text("{}")
+        (kept / "masa-99999-cover").mkdir()
+        (kept / "masa-extra-12345").mkdir()
+        (kept / "masa-extra-67890.json").write_text("{}")
+
+        self.assertEqual(catalog.change("aside", {"id": "masa"})[0], 200)
+        self.assertTrue(catalog.is_retired("masa"))
+        code, res = catalog.change("delete", {"id": "masa", "confirm": "masa"})
+        self.assertEqual(code, 200, res)
+        self.assertFalse((self.aside / "masa").exists())
+        self.assertFalse(catalog.is_retired("masa"))
+        self.assertEqual(catalog.retired_rows(), [])
+        self.assertFalse((kept / "masa-12345").exists())
+        self.assertFalse((kept / "masa-67890.json").exists())
+        self.assertFalse((kept / "masa-99999-cover").exists())
+        self.assertTrue((kept / "masa-extra-12345").is_dir())
+        self.assertTrue((kept / "masa-extra-67890.json").is_file())
+
+        code_new, draft_new = catalog.change("draft", {"id": "masa", "title": "Masa", "lang": "es", "lab": "theory", "notes": "# Masa\n\nHarina y agua."})
+        self.assertEqual(code_new, 200, draft_new)
+
+    def test_a_delete_cut_halfway_ends_at_the_next_start(self):
+        real, calls = catalog._discard, []
+        def cut(path):
+            calls.append(path)
+            if len(calls) > 1:
+                raise OSError("cut")
+            real(path)
+        with patch.object(catalog, "_discard", cut):
+            self.assertEqual(catalog.change("delete", {"id": "masa", "confirm": "masa"})[0], 200)
+        self.assertEqual(catalog.erased(), {"masa": True})
+        self.assertEqual(catalog.change("draft", {"id": "masa", "title": "Otra", "lang": "es", "lab": "theory", "notes": "# A\n\nB."})[0], 409)
+        catalog.init(None, self.covers)
+        self.assertEqual(catalog.erased(), {"masa": False})
+        self.assertFalse((self.covers / "masa").exists() or (self.progress / "masa.json").exists())
+
+    def test_nobody_saves_progress_while_it_is_deleted(self):
+        path, erase, said = catalog._progress_root()/"masa.json", catalog._erase, []
+
+        def slow(ident):
+            erase(ident)
+            try:
+                server.write_progress(path, {"version": 2}, None, lambda: server.progress_writable(ident))
+            except server.CourseGone:
+                said.append(ident)
+        with patch.object(catalog, "_erase", slow):
+            self.assertEqual(catalog.delete_course("masa", "masa")[0], 200)
+        self.assertEqual((said, path.exists()), (["masa"], False))
+
+    def test_a_delete_that_cannot_start_leaves_the_course_whole(self):
+        with patch.object(catalog, "_discard", side_effect=OSError("read only")):
+            with self.assertRaises(OSError):
+                catalog.delete_course("masa", "masa")
+        self.assertEqual((catalog.erased(), "masa" in catalog.metadata), ({}, True))
+        self.assertIn("cuaderno", (self.progress / "masa.json").read_text())
+
+    def test_no_delete_while_its_material_is_read(self):
+        with patch.object(catalog, "job", {"state": "working", "id": "masa", "key": "k"}):
+            self.assertEqual(catalog.change("delete", {"id": "masa", "confirm": "masa"})[0], 409)
+        self.assertTrue((self.courses / "masa").is_dir())
+
 
 if __name__ == "__main__":
     unittest.main()

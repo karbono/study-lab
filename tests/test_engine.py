@@ -370,7 +370,7 @@ trailer << /Root 1 0 R /Size 6 >>
         qs = [c["question"] for c in course["cards"]]
         ans = [c["answer"] for c in course["cards"]]
         self.assertTrue("¿Qué es Bake?" in qs, qs)
-        self.assertTrue(any(q.startswith("Resume el punto clave de ") and q.endswith("Drenar un nodo de forma segura") for q in qs), qs)
+        self.assertFalse(any(q.startswith("Resume el punto clave de ") for q in qs), qs)
         self.assertFalse(any("¡Bienvenido" in a for a in ans))
         for c in course["cards"]:
             self.assertNotIn(c["answer"][:35], c["question"])

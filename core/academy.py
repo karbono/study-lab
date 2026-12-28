@@ -298,6 +298,9 @@ def _generic(ident,state):
             opener = dict(kind="card",key=ckey,question=_natural_question(card,owner,lang,0),answer=ans,
                           source=card.get("source") or "",unitId=owner["id"] if owner else "",
                           unitTitle=owner["title"] if owner else "",isOpener=True)
+    for prompt in prompts+([opener] if opener else []):
+        src = deck_map.get(prompt["key"]) or (ex if prompt["kind"]=="exercise" else {})
+        prompt.update(alt=src.get("alt",[]),ideas=src.get("ideas",[]),answerKind=src.get("kind"))
     return dict(done=len(done),total=total,next=step,due=due,weak=weak,need=need,
                 labs=[sum(bool(_dict(solved.get(x["id"])).get("done")) for x in labs),len(labs)],
                 pieces=pieces,prompts=prompts,opener=opener,spot=_spot(labs,solved,following["id"] if units and following else None))

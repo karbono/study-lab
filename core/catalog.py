@@ -48,6 +48,7 @@ LANGUAGE = "en" if AUTO else os.getenv("STUDY_LANGUAGE","es")
 SLOTS = threading.BoundedSemaphore(3)
 lock = threading.Lock()
 jobs = threading.Lock()
+progress_lock = threading.Lock()  # held while a course's progress is written
 job = None      # the one long import that goes on without the page
 drafts = {}
 MAX_DRAFTS = 4
@@ -67,7 +68,7 @@ def register(folder):
     if not ID.fullmatch(ident) or folder.is_symlink() or not folder.is_dir():
         return
     # A course set aside stays aside, even if another browser still has a copy of the folder.
-    if is_retired(ident):
+    if is_retired(ident) or erased().get(ident):
         return
     files = [folder/"course-meta.json",folder/"pack.json"]
     if any(f.is_symlink() for f in files) or not files[0].is_file():
@@ -109,6 +110,7 @@ def register(folder):
         short=str(style.get("short") or (title if len(title)<=20 else title[:21].rsplit(" ",1)[0]))[:20])
     meta["credits"] = _credits(folder)
     meta["plan"] = None if meta["native"] else survey.load(folder)
+    meta["hasLabs"] = bool(courses[ident].get("labs"))
     metadata[ident] = meta
 
 
@@ -458,6 +460,95 @@ def bring_back(ident):
         return 200, {"id": ident, "title": metadata[ident].get("title") or row["title"]}
 
 
+def erased():
+    """Courses deleted for good, as {id: whether something is still left to erase}. A private copy made before must not bring them back."""
+    path = _aside_root()/".deleted.json"
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))["courses"] if path.is_file() and not path.is_symlink() else {}
+        return {k: v is True for k, v in rows.items() if ID.fullmatch(k)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        logging.warning("Ignoring an unreadable list of deleted courses")
+        return {}
+
+
+def _save_gone(rows):
+    folder = _aside_root()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    engine._write({"courses": rows}, folder/".deleted.json")
+    os.chmod(folder/".deleted.json", 0o600)
+
+
+def forget_gone(idents):
+    """The private copy no longer has them: their names are like new."""
+    if idents:
+        with _aside_lock():
+            _save_gone({k: left for k, left in erased().items() if left or k not in idents})
+
+
+def _erase(ident):
+    """All that belongs to a course, its folder first. The inbox is never touched."""
+    kept, progress = _aside_root()/".kept", _progress_root()
+    mine = re.compile(rf"{re.escape(ident)}-\d+(?:\.json|-cover)?")
+    rest = [_aside_root()/ident, *(p for p in (kept.iterdir() if kept.is_dir() and not kept.is_symlink() else ()) if mine.fullmatch(p.name)),
+            *progress.glob(f"{ident}.json.damaged-*"), progress/f"{ident}.json", progress/f"{ident}.json.lock", progress/".labs"/f"{ident}.json",
+            *([Path(shelf)/ident] if shelf else [])]
+    for path in [ROOT/ident, *rest]:
+        if path.exists() and not path.is_symlink():
+            _discard(path) if path.is_dir() else path.unlink(missing_ok=True)
+
+
+def delete_course(ident, confirm=None):
+    """Delete for good a course the app published, on the front page or set aside, with its progress, notes and cover."""
+    if confirm != ident:
+        return 400, {"error": "Confirmation required"}
+    with _aside_lock():
+        live, rows = ROOT/ident, retired_rows(True)
+        if ident == "rhcsa" or (metadata.get(ident) or {}).get("native"):
+            return 403, {"error": "This course is part of the installation"}
+        with jobs:
+            importing = bool(job and job["state"] == "working" and job["id"] == ident)
+        if importing or any(j.get("running") and (drafts.get(k) or {}).get("pack", {}).get("id") == ident for k, j in list(writing.items())):
+            return 409, {"error": "Import in progress"}
+        row = next((r for r in rows if r["id"] == ident), None)
+        if row is None and not (_owned(ident) and live.is_dir() and not live.is_symlink()):
+            return 404, {"error": "Unknown course"}
+        title = str((metadata.get(ident) or {}).get("title") or (row or {}).get("title") or ident)[:200]
+        # Written before touching anything: if it is cut halfway, the next start finishes it.
+        before, home = erased(), live if live.exists() else _aside_root()/ident
+        _save_gone({**before, ident: True})
+        with progress_lock:  # from here on, no browser can save progress for it
+            was = courses.pop(ident, None), metadata.pop(ident, None)
+        try:
+            _erase(ident)
+        except OSError:
+            if home.exists():
+                _save_gone(before)  # the course is still whole or can still be brought back
+                for shelf_, old in zip((courses, metadata), was):
+                    if old is not None:
+                        shelf_[ident] = old
+                raise
+            logging.warning("Something of %s is still on the disk. The next start will erase it", ident)
+        else:
+            _save_gone({**before, ident: False})
+        if row is not None:
+            _save_retired([r for r in rows if r["id"] != ident])
+        for key in [k for k, d in list(drafts.items()) if d.get("update") and d.get("pack", {}).get("id") == ident]:
+            _forget(key)
+        return 200, {"id": ident, "title": title, "deleted": True}
+
+
+def heal_gone():
+    """Finish what a cut left half erased."""
+    rows = erased()
+    for ident in [k for k, left in rows.items() if left]:
+        try:
+            _erase(ident)
+            _save_retired([r for r in retired_rows(True) if r["id"] != ident])
+            _save_gone(rows := {**rows, ident: False})
+        except OSError:
+            logging.warning("Could not finish deleting %s", ident)
+
+
 def init(folder=None,pictures=None,material=None):
     global store,shelf,free
     store,shelf,free = folder,pictures,material
@@ -467,6 +558,7 @@ def init(folder=None,pictures=None,material=None):
     try:
         if _aside_root().is_dir():
             with _aside_lock():
+                heal_gone()
                 heal_aside()
     except (OSError, ValueError):
         logging.warning("Could not read courses set aside")
@@ -670,7 +762,7 @@ def _draft(body):
         body["omit"] = omit
         body["keep"] = list(dict.fromkeys([*(x for x in (stored.get("keep") or []) if isinstance(x,str)),*keep]))
         body["updating"] = True
-    elif ident in metadata or is_retired(ident):
+    elif ident in metadata or is_retired(ident) or erased().get(ident):
         return 409,{"error":"Course already exists"}
     # "devops con carpinteria" is two courses, whatever material comes with it.
     if not update and isinstance(body.get("topic"),str) and gather.themes.read(body["topic"][:80]).verdict=="apart":
@@ -680,7 +772,7 @@ def _draft(body):
         if update:
             raise ValueError("append")
         pack = packages.draft(body["package"],ident)
-        if pack["id"] in metadata or is_retired(pack["id"]):
+        if pack["id"] in metadata or is_retired(pack["id"]) or erased().get(pack["id"]):
             return 409,{"error":"Course already exists"}
     else:
         root = _root(body.get("folder"))
@@ -1048,7 +1140,7 @@ def change(action,body):
             cid = body.get("id") or info["id"]
             if not isinstance(cid,str) or not ID.fullmatch(cid):
                 raise ValueError("Invalid id")
-            if cid in metadata or is_retired(cid):
+            if cid in metadata or is_retired(cid) or erased().get(cid):
                 return 409,{"error":"Course already exists"}
             # Written for this app, so there is nothing to ask about.
             pack = importer.draft(EXAMPLES,{
@@ -1124,6 +1216,11 @@ def change(action,body):
             if not isinstance(ident, str) or not ID.fullmatch(ident):
                 raise ValueError("id")
             return set_aside(ident) if action == "aside" else bring_back(ident)
+        if action == "delete":
+            ident = body.get("id")
+            if not isinstance(ident, str) or not ID.fullmatch(ident):
+                raise ValueError("id")
+            return delete_course(ident, body.get("confirm"))
         if action=="plan" and "id" in body:
             # The plan of a published course. Its content and progress stay as they are.
             ident = body["id"]
@@ -1337,7 +1434,7 @@ def respond(courses, body=None, *, embedded=False, lang=None):
         if action=="generate":
             subset = {"chunks":engine.search(course,q,8)} if q else course
             return {"cards":engine.generate(subset,lang)}
-        if action=="tutor" and body.get("mode") in ("hint","quiz","explain","exercise","review"):
+        if action=="tutor" and body.get("mode") in ("hint","quiz","explain","exercise","review","grade"):
             return engine.tutor(course,q,lang,body["mode"],body)
         raise ValueError("action")
     finally:

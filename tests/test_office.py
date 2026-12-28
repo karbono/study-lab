@@ -196,6 +196,11 @@ class Office(unittest.TestCase):
         self.assertIn("kernel final",back)
         self.assertNotIn("kernel",front)
         self.assertLess(len(front),902)
+        (front,back,_), = office._cards(["palabra "*200+"{{c1::kernel::"+"una pista muy larga "*60+"}} final","x"],"")
+        self.assertIn("[una pista",front)
+        self.assertIn("kernel final",back)
+        self.assertIsNone(office._MONO.search("Monotype Corsiva"))
+        self.assertTrue(office._MONO.search("DejaVu Sans Mono"))
         start = time.monotonic()
         for evil in ("{{c1::"*9000,"{{c1::"+"a::"*9000,"<style>"*9000,"["*20000):
             office._side(evil)
@@ -212,6 +217,13 @@ class Office(unittest.TestCase):
         (self.root/"mazo.txt").write_text('#separator:tab\n#html:true\n#notetype:Basic\n#deck:Linux\n#tags column:3\n¿Qué es &lt;PID&gt;?\t"El ""número"" de un proceso."\tProcesos\n&#35;! se llama\tShebang\t\n',encoding="utf-8")
         self.assertEqual(office.deck(self.root/"mazo.txt"),[("¿Qué es <PID>?",'El "número" de un proceso.',"Procesos"),("#! se llama","Shebang","")])
         self.assertEqual(len(engine.build(self.root,"es")["cards"]),2)
+
+    def test_a_card_without_its_excerpt_names_no_source(self):
+        self.anki("x.apkg",[(("Uno","Primera respuesta"),""),(("Dos","Segunda respuesta"),"")])
+        real = engine._deck
+        with patch.object(engine,"_deck",lambda path:[*real(path),("Tres","No está en ningún sitio","")]):
+            with patch.object(office,"pages",lambda cards,name:[(name,"Uno\nPrimera respuesta\n\nDos\nSegunda respuesta")]):
+                self.assertEqual([c["question"] for c in engine.build(self.root,"es")["cards"]],["Uno","Dos"])
 
     def test_anki_as_text_keeps_the_lines_of_its_code(self):
         (self.root/"mazo.txt").write_bytes('#separator:tab\r\n#html:false\r\nEjemplo en C\t"#include <stdio.h>\n\n# otra\na < b > c"\r\nPuerto\t22\r\n'.encode())

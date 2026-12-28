@@ -1,6 +1,6 @@
 "use strict";
 // The private copy: a Git repository of the learner with the courses, the progress and the notes.
-window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, view, show, page, reload }) => {
+window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, view, show, page, reload, catalog }) => {
   let state = null, url = "", busy = false, note = "", bad = false;
   const stuck = () => ["other", "half"].includes(state.error);
   const WHY = {
@@ -109,6 +109,15 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
   }
   return () => {
     if (!state) {
+      if (catalog?.().updates === false) {
+        const home = Object.assign(el("a", "btn quiet", t("Back to academy", "Volver a la academia")), { href: "/portable/index.html" });
+        return [box(
+          p(WHY.signin()),
+          info(t("Start the server with STUDY_API_TOKEN or STUDY_AUTO_KEY=1 to use automatic private copies.", "Arranca el servidor con STUDY_API_TOKEN o STUDY_AUTO_KEY=1 para usar la copia privada automática.")),
+          info(t("Meanwhile, you can export each course from Settings or your progress from Notebook.", "Mientras tanto, puedes exportar cada curso desde Ajustes o tu progreso desde Cuaderno.")),
+          row(home),
+        )];
+      }
       api().then(j => { state = j; paint(); }, e => {
         if (page() !== "backup") return;
         const msg = cause(e);
