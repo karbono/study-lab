@@ -328,6 +328,23 @@ class Aside(unittest.TestCase):
         code_new, draft_new = catalog.change("draft", {"id": "masa", "title": "Masa", "lang": "es", "lab": "theory", "notes": "# Masa\n\nHarina y agua."})
         self.assertEqual(code_new, 200, draft_new)
 
+    def test_changed_deletion_list_keeps_new_markers(self):
+        import backup
+        marker = {"masa":False}
+        catalog._save_gone(marker)
+        version = catalog.deletion_version()
+        def changed(*places):
+            catalog._save_gone({"masa":True})
+            catalog._save_gone(marker)
+            return {}
+        with patch.object(backup,"_gather",changed), self.assertRaisesRegex(backup.BackupError,"busy"):
+            backup._upload(self.base,{},())
+        catalog.forget_gone({"masa"},version)
+        self.assertEqual(catalog.erased(),marker)
+        with patch.object(backup,"_gather",return_value={}), patch.object(backup,"_head",return_value="head"), \
+                patch.object(backup,"_git",return_value="courses/masa/pack.json"), self.assertRaisesRegex(backup.BackupError,"nothing"):
+            backup._upload(self.base,{"files":1},())
+
     def test_a_delete_cut_halfway_ends_at_the_next_start(self):
         real, calls = catalog._discard, []
         def cut(path):

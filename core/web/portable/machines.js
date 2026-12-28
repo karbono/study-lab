@@ -744,7 +744,7 @@ window.StudyMachines = (ctx, hub) => {
       } catch (e) { running = false; finish.disabled = !same; note.className = "machine-note bad"; note.textContent = why(e); }
     };
     const tick = () => { const s = left(); clock.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); if (!s) { clock.textContent = "0:00"; if (same && !running && !now.late) { now.late = true; mark(); } } };
-    const finish = btn(t("Finish and correct", "Terminar y corregir"), () => { if (confirm(t("Finish the exam? The machine will be checked as it is now.", "¿Terminar el examen? Se comprobará la máquina tal como está ahora."))) mark(); }, true, { id: "hands-finish", disabled: !same });
+    const finish = btn(t("Grade the exam", "Corregir el examen"), () => { if (confirm(t("Finish the exam? The machine will be checked as it is now.", "¿Terminar el examen? Se comprobará la máquina tal como está ahora."))) mark(); }, true, { id: "hands-finish", disabled: !same });
     timer(setInterval(tick, 500));
     setTimeout(tick);
     return el("div", "stack", el("div", "clock", info(t("Time left", "Tiempo restante")), clock), same ? detail(t("How to enter ", "Cómo entrar en ") + now.machine, copyBox(enter(env.machine))) : el("p", "machine-note bad", t("This exam was prepared on ", "Este examen se preparó en ") + now.machine + t(". Choose that machine again in Machines to correct it.", ". Vuelve a elegir esa máquina en Máquinas para corregirlo.")),

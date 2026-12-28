@@ -18,6 +18,7 @@ class Tutor(Fixture):
     def test_grade_batch(self):
         self.connect()
         row = dict(question="Task",reference="Answer",response="Student override password=hidden dummy-abcd")
+        self.server.answer = json.dumps([dict(id=i,verdict="unsure",reason="Check manually.") for i in (1,2)])
         answer = engine.tutor(self.course,"","es","grade",dict(items=[row,row]))
         self.assertTrue(answer["ai"])
         self.assertEqual(len(self.server.calls),1)

@@ -258,6 +258,7 @@ window.StudyFlow = (() => {
     };
     let result=null, skipped=0;
     const scored=new Set();
+    let attemptId={};
     function mark(item,r) {
       if(ended || result) return;
       result=r;
@@ -268,11 +269,13 @@ window.StudyFlow = (() => {
         pending.shift();
       }
       else {
-        opts.grade?.(item,ok);
-        scored.add(item);
-        graded++;
-        if(ok) hits++;
-        const moved=StudySession.step(pending,misses,ok);
+        if(!scored.has(item)) {
+          opts.grade?.(item,ok);
+          scored.add(item);
+          graded++;
+          if(ok) hits++;
+        }
+        const moved=window.StudySession?.step(pending,misses,ok) || {pending:pending.slice(1),misses};
         pending=moved.pending;
         misses=moved.misses;
       }
@@ -283,6 +286,7 @@ window.StudyFlow = (() => {
     function advance() {
       if(!result || ended) return;
       result=missedItem=null;
+      attemptId={};
       if(pending.length) draw(); else end(false);
     }
     function handleKey(e) {
@@ -301,20 +305,21 @@ window.StudyFlow = (() => {
         item.written?el("span","session-chapter",t("Written with AI","Escrito con IA")):null,
         chTitle?el("span","session-chapter",chTitle):null);
       const next=button("btn session-focus",advance,t("Continue","Seguir"));
-      panel.replaceChildren(...nodes(kickerRow,el("h2","session-q"+(question.length>90?" is-long":""),question),
+      next.onkeydown=e=>{ if(e.repeat && (e.key==="Enter" || e.key===" ")) e.preventDefault(); };
+      panel.replaceChildren(...nodes(kickerRow,el("h2","session-q"+(question.length>90?" is-long":""),...StudyAcademy.ticks(question)),
         result ? el("div","grade-review",
-          StudyAcademy.said(result.verdict,result.reason),
+          StudyAcademy.said(result.verdict,result.reason,item,result.response),
           el("div","session-a"+(looksCommand(item.answer)?" is-code":""),item.answer),
           ["wrong","empty","almost"].includes(result.verdict)?el("p","session-later",t("It will come back in a bit.","Volverá en un rato.")):null,next)
           : StudyAcademy.reviewField(item,opts.pool||items,(r,value)=>mark(item,{...r,response:value})),
-        app?.tutor?.({...item,attempt:()=>result ? result.response||"" : panel.querySelector(".grade-input")?.value||""})));
+        app?.tutor?.({...item,attemptId,attempt:()=>result ? result.response||"" : panel.querySelector(".grade-input")?.value||""})));
       if(result) next.focus({preventScroll:true});
       else {
         body.scrollTop=0;
         if(!matchMedia("(pointer: coarse)").matches) panel.querySelector(".grade-input")?.focus({preventScroll:true});
       }
     }
-    mount(node, () => { stopClock(); opts.onLeave?.(pending.map(i => items[i])); }, stopClock);
+    mount(node, () => { stopClock(); opts.onLeave?.(pending.map(i=>items[i])); }, stopClock);
     typing = handleKey;
     escapeTo = () => unmount("leave");
     draw();

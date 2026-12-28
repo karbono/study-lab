@@ -393,3 +393,35 @@ trailer << /Root 1 0 R /Size 6 >>
         self.assertEqual(parts[0][0], "2.5. Querying a Table")
         self.assertIn("Use SELECT", parts[0][1])
         self.assertNotIn("Prev | Up | Next", parts[0][1])
+
+class OfflineTutor(unittest.TestCase):
+    def test_batch_contract(self):
+        item = dict(question="Task",reference="Answer",response="Attempt")
+        first = dict(id=1,verdict="right",reason="Equivalent.")
+        second = dict(first,id=2)
+        with patch.object(engine.provider,"current",return_value=dict(kind="api")), patch.object(engine,"_chat") as chat:
+            for rows in ("bad",[],[first],[first,first],[first,dict(second,verdict="maybe")],
+                         [first,dict(second,reason="")],[dict(first,id=True),second],[first,dict(second,id=3)],[second,first]):
+                chat.return_value = json.dumps(rows)
+                result = engine.tutor({},"","en","grade",dict(items=[item,item]))
+                self.assertEqual(result["ai"],rows==[second,first])
+                if not result["ai"]:
+                    self.assertEqual(result["answer"],"")
+            # Wrapped, as many models do.
+            chat.return_value = "Here it is:\n```json\n"+json.dumps([first,second])+"\n```"
+            result = engine.tutor({},"","en","grade",dict(items=[item,item]))
+            self.assertEqual(json.loads(result["answer"]),[first,second])
+
+    def test_review_commands_and_prose(self):
+        for work,example in (("Reiniciaría el servicio","systemctl restart web"),("git commit","git status\ngit commit"),
+                            ("chmod 644 file","chmod 600 file"),("grep old file","grep new file")):
+            reply = engine._review_fallback(work,"",[dict(text=example,title="Task")],True)
+            self.assertNotIn("en lugar de",reply)
+        self.assertEqual(engine._cmd_subcommand(["-C","repo","commit"],"git"),"commit")
+
+    def test_hint_excludes_the_answer_and_reason(self):
+        with patch.object(engine.provider,"secret",return_value=""), patch.object(engine,"search",return_value=[]), \
+                patch.object(engine.provider,"current",return_value=dict(kind="api",model="test")), \
+                patch.object(engine,"_chat",return_value="Hint") as chat:
+            engine.tutor(dict(chunks=[]),"Question","en","hint",dict(reference="answer",reason="answer"))
+            self.assertNotIn("answer",str(chat.call_args.args[1]))

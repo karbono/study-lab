@@ -1,6 +1,7 @@
 """Study Lab HTTP entry point. Native SSH and VM controls are opt-in."""
 import base64
 import contextlib
+import errno
 import hashlib
 import hmac
 import importlib.util
@@ -51,6 +52,7 @@ import platforms
 import proxmox
 import software
 import update
+import reports
 
 ROOT = catalog.ROOT/"rhcsa"
 WEB = CORE/"web"
@@ -466,7 +468,7 @@ CHECKS_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_CHECKS")=="1"
 LAB_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_RHCSA_LABS")=="1"
 IMPORT = {"/api/import/"+x for x in ("draft","publish","review","fill","proposal","brief","revise","confirm","reload","drafts","open","discard","scan","plan","job","example","aside","restore","delete",*catalog.FIND)}
 # Both interfaces use one stylesheet and one icon set. The alias keeps them inside the offline scope.
-SHARED = {"/portable/shell.css":["style.css"],"/portable/living.css":["living.css"],"/portable/session.css":["session.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
+SHARED = {"/portable/report.js":["report.js"],"/portable/shell.css":["style.css"],"/portable/living.css":["living.css"],"/portable/session.css":["session.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
           "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/grade.js":["grade.js"],"/portable/coach.js":["coach.js"],"/portable/flow.js":["flow.js"],"/portable/living.js":["living.js"],"/portable/session.js":["session.js"]}
 # The app travels compressed, and the address of each file says which one it is. The browser keeps it until it changes.
 SHELL = {".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".html":"text/html; charset=utf-8",".json":"application/json"}
@@ -825,6 +827,8 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_HEAD()
 
     def log_message(self, fmt, *args):
+        if getattr(self,"path","").startswith("/api/reports"):
+            return
         # Keep the terminal quiet for video chunks; log API calls and errors.
         if "/api/" in getattr(self,"path","") or (len(args)>1 and str(args[1])[:1] in "45"):
             super().log_message(fmt, *args)
@@ -1130,6 +1134,7 @@ class Handler(SimpleHTTPRequestHandler):
             except provider.Problem as error:
                 return self.send_json({"error":str(error)},400)
             except OSError:
+                reports.failure("ai")
                 return self.send_json({"error":"storage"},500)
             except (TypeError,AttributeError,ValueError,KeyError):
                 return self.send_json({"error":"invalid"},400)
@@ -1176,6 +1181,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, e.status)
         return super().do_GET()
 
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except Exception as error:
+            path = getattr(self,"path","")
+            # A page closed halfway is not a failure.
+            if not isinstance(error,(BrokenPipeError,ConnectionResetError,ConnectionAbortedError)) and not path.startswith("/api/reports"):
+                action = path.split("/")[2] if path.startswith("/api/") and self.authorized() else "server"
+                reports.failure(action)
+            raise
+
     def do_POST(self):
         origin = self.headers.get("Origin")
         # Same host over http, or https behind a reverse proxy (X-Forwarded-Proto).
@@ -1208,6 +1224,19 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.authorized():
             return self.deny()
 
+        if self.path in ("/api/reports","/api/reports/inbox"):
+            try:
+                if self.path.endswith("/inbox"):
+                    if API_MODE!="auth" or not reports.receiving():
+                        return self.send_json({},404)
+                    result = reports.inbox(body)
+                else:
+                    result = reports.settings(body,API_MODE=="auth")
+            except OSError:
+                return self.send_json({},503)
+            except Exception:
+                return self.send_json({},400)
+            return self.send_json(result)
         if self.path == "/api/study":
             return catalog.api(self,catalog.courses.copy(),body)
         if self.path == "/api/import/download":
@@ -1226,6 +1255,7 @@ class Handler(SimpleHTTPRequestHandler):
             except provider.Problem as error:
                 return self.send_json({"error":str(error)},400)
             except OSError:
+                reports.failure("ai")
                 return self.send_json({"error":"storage"},500)
             except (TypeError,AttributeError,ValueError,KeyError):
                 return self.send_json({"error":"invalid"},400)
@@ -1237,6 +1267,7 @@ class Handler(SimpleHTTPRequestHandler):
             except machines.MachineError as error:
                 return self.send_json({"error":str(error)},409)
             except (OSError,ValueError,KeyError):
+                reports.failure("backup")
                 logging.exception("Backup")
                 return self.send_json({"error":"failed"},500)
         if self.path == "/api/update":
@@ -1254,6 +1285,7 @@ class Handler(SimpleHTTPRequestHandler):
             except machines.MachineError as error:
                 return self.send_json({"error":str(error)},409)
             except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+                reports.failure("machines")
                 logging.exception("Proxmox")
                 return self.send_json({"error":"failed"},500)
         if self.path == "/api/machines":
@@ -1262,6 +1294,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 status,result = machine_api(body)
             except (OSError,subprocess.SubprocessError):
+                reports.failure("machines")
                 status,result = 503,{"error":"unreachable"}
             return self.send_json(result,status)
         if self.path == "/api/devices":
@@ -1270,6 +1303,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 status,result = device_api(body)
             except (OSError,subprocess.SubprocessError):
+                reports.failure("machines")
                 status,result = 503,{"error":"unreachable"}
             return self.send_json(result,status)
         if self.path == "/api/labs":
@@ -1300,6 +1334,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "not a tracker state"}, 400)
             try:
                 saved, state, h = write_progress(self.progress,body["state"], body.get("base"),lambda: progress_writable(self.course))
+            except OSError as error:
+                if error.errno in (errno.ENOSPC, errno.EDQUOT):
+                    return self.send_json({"error":"storage full"},507)
+                raise
             except CourseGone:
                 return self.send_json({"error":"This course no longer exists"},410)
             return self.send_json({"state": state, "hash": h}, 200 if saved else 409)
@@ -1347,6 +1385,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
+    reports.start()
     catalog.init(PROGRESS/".drafts",shelf(),PROGRESS/".free")
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8010
     if TOKEN_PROBLEM:

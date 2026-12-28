@@ -43,6 +43,16 @@ jobs:
           call study.cmd
           if not errorlevel 1 exit /b 1
           exit /b 0
+      - name: The report when nothing starts
+        shell: cmd
+        env: { DOCKER_HOST: "tcp://127.0.0.1:1" }
+        run: |
+          call study.cmd informe
+          if errorlevel 1 exit /b 1
+          type study-report-*.txt | findstr /c:"Study Lab" || exit /b 1
+          type study-report-*.txt | findstr /r /c:"^[0-9]*\.[0-9]*\.[0-9]" || exit /b 1
+          type study-report-*.txt | findstr /c:"Container unknown" || exit /b 1
+          exit /b 0
       - name: study.cmd with Docker and the app stopped
         shell: cmd
         run: |

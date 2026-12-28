@@ -23,16 +23,27 @@
 
 ## Start
 
-You need [Docker](https://docs.docker.com/get-docker/) with Compose.
+Install [Docker](https://docs.docker.com/get-docker/) with Compose v2. On Windows or macOS, open Docker Desktop and wait for it to start. On Linux, check that Docker is running and your account can use it.
+
+Extract the ZIP to a permanent folder. Open PowerShell or a terminal **in the folder containing `compose.yml`**. Run each command separately. Stop if one fails.
 
 ```sh
-git clone https://github.com/karbono/study-lab.git
-cd study-lab
+docker info
+docker compose version
 docker compose up -d --build
 docker compose exec study cat progress/.access-key
 ```
 
 The last command prints your access key, made on the first start. Open <http://127.0.0.1:8010> and enter it. The page follows the language of your browser, English or Spanish.
+
+### If it does not start
+
+- If `docker info` fails, check your installation and start Docker. If `docker compose version` fails, install the Compose v2 plugin.
+- If the port is in use, add `STUDY_PORT=8011` to `.env` next to `compose.yml`. Use a text editor and save as UTF-8 without a `.txt` extension. Repeat the startup steps and open <http://127.0.0.1:8011>.
+- If the key is missing, wait a few seconds and repeat the last command. If you set `STUDY_API_TOKEN`, use that value. If startup still fails, check `docker compose ps -a` and `docker compose logs --tail 40 study`. Keep the logs private.
+- For help, run `.\study.cmd --help` in PowerShell or `sh study --help` on macOS and Linux. Replace `./study` in examples with `.\study.cmd` or `sh study`. Run `.\study.cmd report` or `sh study report` to create a local report without sending anything. Review the file before sharing it.
+
+[Backup and removal](docs/configuration.md#backup) · [Update from a ZIP](docs/configuration.md#update)
 
 ## Your first course
 
@@ -60,7 +71,7 @@ Open **Practise → Machines** and choose:
 
 | Machine | How | Good for |
 | --- | --- | --- |
-| **The one from Study Lab** | `echo COMPOSE_PROFILES=lab >> .env` and `docker compose up -d --build` | Files, users, permissions, network, web |
+| **The one from Study Lab** | Set `COMPOSE_PROFILES=lab` in `.env` and `docker compose up -d --build` | Files, users, permissions, network, web |
 | **Virtual machines on your computer** | `cd vm` and `vagrant up` ([guide](vm/README.md)) | Everything: services, disks, SELinux, firewall |
 | **Virtual machines on your Proxmox** | Run [one script](vm/README.md#on-your-proxmox) there. Then create, start and clean them from the web, also from your own ISOs | The same, on your server |
 | **One you already have** | Its address in the web, and one command to paste on it | Any Linux with SSH |

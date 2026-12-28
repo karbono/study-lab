@@ -1436,6 +1436,12 @@ select { min-width: 0; }
 }
 
 /* ---- An import that goes on in the background ---- */
+.notice-ask { position: fixed; left: 12px; right: 12px; bottom: calc(12px + var(--above, 0px) + env(safe-area-inset-bottom)); z-index: 18; max-width: 560px; max-height: 70vh; overflow-y: auto; margin: auto; box-shadow: var(--shadow); }
+.notice-ask { padding: 1rem 1.1rem; font-size: .93rem; }
+.notice-ask strong { font-size: 1.05rem; }
+/* Room to scroll past it: nothing stays hidden behind. */
+body[data-page="academy"]:has(> .notice-ask) { padding-bottom: 19rem; }
+body:not([data-page="academy"]) > .notice-ask, body:has(.job-strip) > .notice-ask { display: none; }
 .job-strip { position: fixed; left: 12px; right: 12px; bottom: calc(12px + var(--above, 0px) + env(safe-area-inset-bottom)); z-index: 19; max-width: 560px; margin: auto; display: flex; align-items: center; gap: .8rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); box-shadow: var(--shadow); }
 .job-strip.bad { border-color: var(--bad, #ef6060); }
 .job-strip .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -1860,3 +1866,5 @@ body.academy-live main#view { max-width: none; width: 100%; padding: 0; margin: 
   .no-side .shell { display: block; }
   .no-side .side { display: none; }
 }
+
+.foot-row.reports-inbox[hidden] { display: none; }

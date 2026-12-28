@@ -9,6 +9,7 @@ services:
       - "${STUDY_LISTEN:-127.0.0.1}:${STUDY_PORT:-8010}:8010"
     environment:
       - STUDY_API_TOKEN
+      - STUDY_REPORTS_URL
       - STUDY_LANGUAGE=${STUDY_LANGUAGE:-auto}
       - STUDY_NAME
       - STUDY_HOSTS

@@ -93,10 +93,11 @@ class Pages(unittest.TestCase):
         self.assertEqual(text,"Un Pod es la unidad más pequeña de `mi_app_web`.\nOtra línea:\n- uno que sigue\n- dos_tres_cuatro\n\n```sh\na\nb _c_\n```\nFin.")
 
     def test_the_foot_of_a_page_is_only_at_its_foot(self):
-        page = "<main><h1>Shell</h1><p>Prev | Up | Next</p><p>Text.</p><h2>Feedback</h2><p>This page explains the feedback loop of the kernel.</p><pre>a\nPrev | Up | Next\nb</pre><h2>End</h2><p>Last.</p><h2>Feedback</h2><p>Was this page helpful? Yes No</p></main>"
+        page = "<main><h1>Shell</h1><p>Prev | Up | Next</p><p>Text.</p><h2>Feedback</h2><p>This page explains the feedback loop of the kernel.</p><pre>a\nPrev | Up | Next\nb</pre><h2>End</h2><p>Last.</p><p>Prev | Up | Next</p><h2>Feedback</h2><p>Was this page helpful? Yes No</p></main>"
         found = webpage.sections("x",page)
         self.assertEqual([t.split(" › ")[-1] for t,_ in found],["Shell","Feedback","End"])
         self.assertNotIn("Prev",found[0][1])
+        self.assertNotIn("Next",found[-1][1])
         self.assertIn("a\nPrev | Up | Next\nb",found[1][1])
 
     def test_rst_keeps_empty_lines_of_code_and_short_titles(self):

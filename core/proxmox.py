@@ -513,6 +513,8 @@ def _run(work,args,held):
     except machines.MachineError as e:
         error,detail = str(e),getattr(e,"detail","")
     except Exception:
+        import reports
+        reports.failure("machines")
         logging.exception("Proxmox")
         error = "failed"
     finally:

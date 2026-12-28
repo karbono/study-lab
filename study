@@ -1,6 +1,31 @@
 #!/bin/sh
 # The machines of Study Lab from the terminal: ./study --help
 cd "$(dirname "$0")" || exit 1
+case "$1" in
+  informe|report)
+    umask 077
+    file=$(mktemp study-report.XXXXXXXX) || exit 1
+    {
+      printf 'Study Lab '
+      awk '/^[0-9]+\.[0-9]+\.[0-9]+$/ {print; exit}' core/VERSION
+      case $(uname -s) in Linux) echo Linux;; Darwin) echo macOS;; *) echo Other;; esac
+      docker --version 2>/dev/null | awk '/^Docker version [0-9]+\.[0-9]+\.[0-9]+/ {split($3,v,/[^0-9.]/);print "Docker " v[1]; ok=1} END{if(!ok) print "Docker unavailable"}'
+      docker compose ps -a --format '{{.State}}' 2>/dev/null | awk '/^(running|created|paused|restarting|removing|exited|dead)$/ {print "Container " $1; ok=1} END{if(!ok) print "Container unknown"}'
+      docker compose logs --no-color --no-log-prefix --tail 40 study 2>/dev/null | awk '
+        /^(TypeError|ValueError|KeyError|RuntimeError|OSError|PermissionError|FileNotFoundError|ImportError|ModuleNotFoundError|SyntaxError):/ {split($0,a,":"); print a[1]; next}
+        /File ".*\/(server|catalog|start|update|reports|machines|backup|provider)\.py", line [0-9]+/ {
+          match($0,/\/(server|catalog|start|update|reports|machines|backup|provider)\.py", line [0-9]+/)
+          $0=substr($0,RSTART+1,RLENGTH-1); sub(/", line /,":")
+          split($0,a,","); if(a[1] ~ /^[a-z]+\.py:[0-9]+$/) print a[1]; next
+        }
+        /Traceback/ {print "Traceback"; next}
+        /ERROR/ {print "Error"; next}
+        /WARNING/ {print "Warning"; next}
+        {print "Log entry"}'
+    } >"$file" || exit 1
+    echo "$file"
+    exit 0;;
+esac
 [ -t 0 ] && [ -t 1 ] || quiet=-T
 why="Study Lab is not running. Start it with: docker compose up -d
 Study Lab está parado. Arráncalo con: docker compose up -d"

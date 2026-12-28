@@ -88,7 +88,7 @@ test("one prompt, fenced JSON, duplicates, pasted tables and hostile data",()=>{
   assert.equal(G.read("| 2 | Casi | Falta una opción |",items)[1].verdict,"almost");
   assert.equal(G.read("Everything is correct!",items)[0].verdict,"unsure");
 });
-test("all shipped cards, drills, exercises and generated examples accept their own answer",t=>{
+test("all shipped cards, drills, exercises and generated examples accept their own answer", { skip: process.platform === "win32" && "The importer runs in the container" }, t=>{
   let count=0;
   function verify(row) {
     const answer=row.answer||row.cmd||row.a||row.solution;
@@ -192,4 +192,160 @@ test("shell details that change what a command does",() => {
   assert.equal(v("show vlan 10","sh vl 10"),"right");
   assert.equal(v("touch /tmp/d && cat /tmp/d","touch /tmp/d","Crea el fichero y muestra su contenido"),"almost");
   assert.ok(G.piece({question:"q",kind:"cmd",answer:"useradd -m ana\n   \npasswd ana"},1));
+});
+
+test("do not commute actions, negation, dependent options or their operands",()=>{
+  for(const [a,b] of [
+    ["find . -delete -name x","find . -name x -delete"],
+    ["find . ! -name x -type f","find . -name x ! -type f"],
+    ["find . -print -type f","find . -type f -print"],
+    ["iptables -A INPUT -s source -d dest","iptables -A INPUT -d source -s dest"],
+    ["cp -i -f from to","cp -f -i from to"],["ls -lt -S","ls -lS -t"],
+    ["grep -A 1 -C 2 x","grep -C 2 -A 1 x"],["curl -sv url","curl -vs url"],
+    ["unknown -a x -b y","unknown -b x -a y"],
+    ["rm file~","rm file~1"],["git add file~","git add file~1"],
+    ["echo 192.0.2.1/32","echo 192.0.2.1"],["cat /etc/fstab","cat /etc/fstab/"],
+    ["echo foo","echo 'foo"],['echo "$HOME"',"echo '$HOME'"],['echo "$HOME"','echo "\\$HOME"'],
+    ['echo "$HOME"\\$USER','echo \\$HOME"$USER"'],["echo *","echo '*'"],
+    ["echo ok","echo ok &&"],["echo ok","echo ok ||"],["echo ok","echo ok |"],
+    ["show interfaces Ethernet1","show interfaces Ethernet"],["show vlan 10","show vlan 1"],
+    ["touch file && cat file","touch file"],["touch file; ls file","touch file"],
+  ]) {
+    for(const [x,y] of [[a,b],[b,a]]) assert.notEqual(G.grade(y,{kind:"cmd",answer:x},"es").verdict,"right",x);
+  }
+  for(const [a,b] of [['echo "$HOME"',"echo '$HOME'"],["echo a","echo 'a"],["rm file~","rm file~1"]])
+    assert.ok(!["same","equivalent"].includes(G.commandMatch(G.splitCommands(a)[0],G.splitCommands(b)[0]).level));
+  const match=(a,b,q)=>G.commandMatch(G.splitCommands(a)[0],G.splitCommands(b)[0],q);
+  assert.equal(match("docker ps","podman ps","Use Podman").level,"different");
+  assert.notEqual(match("ls && id","ls || id").level,"different"); // The first command is unchanged.
+  assert.notEqual(G.commandMatch(G.splitCommands("ls && id")[1],G.splitCommands("ls || id")[1]).level,"same");
+});
+
+test("shell syntax, scoped options and alternative answers",()=>{
+  for(const [a,b] of [
+    ["cut -d= -f1","cut -d '=' -f 1"],["sort -t=","sort -t '='"],["awk -F=","awk -F '='"],
+    ["git reset --soft HEAD^","git reset --soft HEAD~1"],["git tag","git tag -l"],
+    ["grep '/bin/sh$' file",'grep "/bin/sh$" file'],["ls -la","# find old logs\nls -al"],
+    ["kubectl logs pod -n ns -p","kubectl --namespace ns logs --previous pod"],
+    ["git stash push -u -m msg","git stash push --message=msg --include-untracked"],
+    ["docker logs -t -n 10 web","docker logs --tail 10 --timestamps web"],
+    ["systemctl --failed","systemctl list-units --state=failed"],["pip install --user pkg","pip --user install pkg"],
+    ["ip route add 192.0.2.1/32 dev test","ip route add 192.0.2.1 dev test"],
+  ]) check(a,b,"right");
+  check("show ip route","sh int Ethernet1","right",{alt:["show interfaces Ethernet1"]});
+  check("mkdir d","ls  -l","right",{alt:["ls -l"]});
+  check("SELECT 'inner join'","SELECT 'join'","unsure");
+  check("SELECT 'count ( 1 )'","SELECT 'count ( * )'","unsure");
+  check('SELECT "add column"','SELECT "add"',"unsure");
+  check("SELECT count(1) FROM t","select COUNT(*) from t;","right");
+  check("/etc/fstab","/etc/fstab/","wrong|unsure",{question:"File ____",kind:"text"});
+  assert.doesNotMatch(G.grade("git tag -l",{answer:"git tag",kind:"cmd"},"en").reason,/undefined/);
+});
+
+test("compare properties even with flat idea groups, reordered subjects and extra negations",()=>{
+  for(const question of ["X frente a Y","X vs. Y","Compare X with Y","X instead of Y","Compare X and Y","X versus Y","Entre X e Y"]) {
+    const more={question,kind:"text",ideas:["sends","receives"]};
+    check("X sends and Y receives","X sends messages, Y receives them","right",more);
+    check("X sends and Y receives","Y receives messages, X sends them","right",more);
+    check("X sends and Y receives","Y sends messages, X receives them","unsure",more);
+    check("X sends and Y receives","X never sends, Y receives","unsure",more);
+  }
+  check("Nunca comparte claves","No, nunca comparte claves","unsure",{kind:"text",ideas:["comparte","claves"]});
+  check("Cambia la configuración","CAMBIA  LA CONFIGURACION","right",{kind:"text",ideas:["ajustes"]});
+});
+
+test("phone gaps exclude names, values, unknown flags and positional operands",()=>{
+  for(const answer of ["cp source dest","git custom branch","ls -- -l","cp --made-up src dst","echo -name value","cut -d= file"])
+    assert.equal(G.piece({kind:"cmd",answer}),null,answer);
+  assert.equal(G.piece({kind:"cmd",answer:"git -C dir custom"}).answer,"-C");
+  for(let i=0;i<20;i++) {
+    const p=G.piece({kind:"cmd",answer:"git commit -m '-a'","question":"Save work"},i);
+    assert.ok(["commit","-m"].includes(p.answer));
+  }
+});
+
+test("copied grading text removes secrets from all fields without running input",()=>{
+  const text=G.prompt([{question:'--password "hidden one"',answer:"--token hidden2",response:'{"token":"hidden3","api_key":"hidden4"}',alt:["SECRET=hidden5"],ideas:[["Bearer hidden6"]]}],"en");
+  assert.doesNotMatch(text,/hidden/);
+  assert.doesNotThrow(()=>JSON.parse(text.split("\n").at(-1)));
+});
+
+test("bounded inputs with quotes, flags, separators and punctuation", {timeout:3000},()=>{
+  for(const x of ["'","\\","-",">","a ","_","!","/","1,","a;","--key="]) {
+    const raw=x.repeat(2000).slice(0,2000);
+    for(const answer of ["SELECT 'text'","git status","term"]) {
+      assert.ok(G.grade(raw,{answer,kind:"cmd"},"en").verdict);
+      G.prompt([{response:raw}],"en");
+    }
+  }
+});
+
+test("operators, expansion and ordered options keep their position",()=>{
+  for(const [a,b] of [
+    ["mkdir d && cd d","mkdir d ||\n\ncd d"],["echo ok","echo ok &&\n# wait"],
+    ["echo a | cat; wc","echo a; cat | wc"],["echo a | cat","echo a\n| cat"],
+    ["echo '*' *","echo * '*'"],["echo '$HOME' \"$HOME\"","echo \"$HOME\" '$HOME'"],
+    ["echo -n a","echo a -n"],["sed -e 's/a/b/' -f rules f","sed -f rules -e 's/a/b/' f"],
+    ["cp -aL src dst","cp -La src dst"],["grep -r val dir","grep -R val dir"],
+    ["git checkout file~","git checkout file~1"],["oc adm cordon host","oc cordon host"],
+    ["SELECT x - -1 FROM t","SELECT x --1 FROM t"],
+  ]) check(a,b,"unsure|wrong|almost");
+  check("echo a | cat","echo a |\ncat","right");
+  check("mkdir d && cd d","mkdir d &&\ncd d","right");
+  check("git reflog","git reflog show HEAD","right");
+  check("oc adm cordon host","kubectl cordon host","right");
+  check("oc adm top pods","kubectl top po","right");
+  check("show ip route","sh ip r","unsure");
+});
+
+test("units, protocols and abbreviations stay in context",()=>{
+  const text={kind:"text",question:"How many bits?"};
+  check("32","32 bits","right",text);
+  check("32","32 bytes","unsure|wrong",text);
+  check("32","port 32","unsure|wrong",text);
+  check("32 MB","32 Mb","unsure|wrong",text);
+  check("60 seconds","1 minute","unsure|right",text);
+  check("A","A record","right",{kind:"text",question:"Which DNS record?"});
+  check("HTTP","HTTPS","unsure|wrong",{kind:"text",question:"Fill in: Use ____."});
+  check("HTTP is available","HTTPS is available","unsure",{kind:"text",ideas:["HTTP"]});
+  check("Infrastructure as Code","Infraestructura como código","right",{kind:"text"});
+  check("404","404 Not Found","right",{kind:"text",question:"HTTP code for 'Not Found'?"});
+  check("404","404 Internal Server Error","unsure",{kind:"text",question:"HTTP code for 'Not Found'?"});
+});
+
+test("generated gaps keep the whole context and treat replacement text literally",()=>{
+  const form={type:"gap",gap:"____ then ____"};
+  assert.equal(G.responseFor(form," $& "),"$& then $&");
+  assert.equal(G.responseFor(form,""),"");
+  assert.equal(G.responseFor({type:"command"},"ls"),"ls");
+  if(full) for(const [typed,ref] of [["sort file | uniq","sort -u file"],["gpasswd -a user group","usermod -aG group user\nid user"]]) {
+    const r=L.checkAnswer(typed,ref);
+    assert.equal(r.verdict,"match");
+    assert.equal(r.matched,r.total);
+    assert.deepEqual(r.missed,[]);
+    assert.ok(r.lines.every(l=>l.level==="equivalent" || l.level==="same"));
+  }
+});
+
+test("a script without a recognised first command is not free-form prose",()=>{
+  for(const answer of ['(\nset -e\necho "$file"\n)', '# edit the unit\nreload && start']) {
+    const changed=answer.replace('"$file"',"'$file'").replace(" && "," ||\n");
+    check(answer,changed,"unsure",{kind:"exercise",solution:answer});
+  }
+});
+
+test("what is copied for an AI hides keys and keeps ordinary words",()=>{
+  const q=x=>JSON.parse(G.prompt([{question:x,answer:"a",response:""}],"en").split("\n").pop())[0].question;
+  for(const x of ["A basic unit of work","HTTP Basic authentication","mysql -p db"]) assert.equal(q(x),x);
+  assert.equal(q("curl -u ana:hunter22 https://host/x"),"curl -u […] https://host/x");
+  assert.equal(q("mysql -u root -phunter22 db"),"mysql -u root -p[…] db");
+  assert.equal(q("mysql -P3306 -p'my key' db"),"mysql -P3306 -p[…] db");
+  assert.equal(q("curl --user-agent x h"),"curl --user-agent x h");
+  for(const x of ["Basic YTpi","BaSiC YTpi"]) assert.equal(q(x),"[…]");
+  assert.equal(q("curl -u 'ana:my key' https://host"),"curl -u […] https://host");
+  for(const x of ["Authorization: Basic YWxhZGRpbjpvcGVu",'{"Authorization":"Basic YWxhZGRpbjpvcGVu"}',"headers={'Authorization': 'Basic YWxhZGRpbjpvcGVu'}",
+    "Basic YWxhZGRpbjpvcGVu",'{"Authorization": "Bearer YWxhword"}',"Bearer YWxhword","authorization=YWxhword",'Authorization: Bearer "YWxhword"','Basic "YWxhword"',"BaSiC YWxhword","curl -su ana:YWxh h","curl -sSu ana:YWxh h","curl -Aubuntu -u ana:YWxh h","curl -Acpu -u ana:YWxh h","curl -U ana:YWxh h","curl -u ana:x https://h # token: YWxhword","curl -u ana:x h -H Authorization:Bearer YWxhword","curl -u token: YWxhword h","curl -u ana:x -d '{\"token\": \"YWxh YWxh\"}' h",'curl -H "Authorization: Bearer YWxh" -u "ana:my YWxh" h',"curl -u 'ana:x\nYWxh' https://h",'echo "curl x"; curl -u "ana:my YWxh" https://h',"Don't use curl -u 'ana:my YWxh' h","curl -u ana:x\\\nYWxh https://h","--password x\\\nYWxh","curl -u ana://YWxh https://h","curl -u https://YWxh https://h","curl -u YWxh https://h","curl -uYWxh https://h","curl -u -ana:YWxh h","curl -Acpu \\\n-u ana:YWxh h","curl -d 'a -u' -u \"ana:YWxh\"","curl --proxy-user ana:YWxh h","curl -Acpu -Bcpu -sU ana:YWxh h","curl -u \\\n  ana:YWxh h","curl --user=ana:YWxh h","curl -H x:y https://h -uYWxh:YWxh","curl -u  ana:YWxh h","curl -s \\\n  --user ana:YWxh h",'curl -u ana:"YWxh word" https://h',"curl -u ana:'YWxh YWxh' https://h","curl -u ana:x\\ YWxh https://h","mysql -p\"YWxh YWxh\"","curl 'https://h/x?a=1&b=2' -u ana:YWxhword"]) assert.ok(!q(x).includes("YWxh"),x+" -> "+q(x));
+});
+test("two options are not the one that was asked for",()=>{
+  assert.notEqual(G.grade("option --force --dry-run",{question:"Topic · Fill in: Use ____ to try it first.",answer:"--dry-run"},"en").verdict,"right");
 });

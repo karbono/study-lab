@@ -45,6 +45,11 @@ class EmptyUploadTest(unittest.TestCase):
     def _enc(self, data):
         return base64.b64encode(data if isinstance(data, bytes) else data.encode("utf-8")).decode()
 
+    def test_unreadable_pdf_reports_missing_text(self):
+        st, res = self._draft([{"name": "broken.pdf", "data": self._enc(b"%PDF-1.4 x")}])
+        self.assertEqual(st, 400)
+        self.assertEqual(res["error"], "No usable content")
+
     def test_zero_byte_markdown_reports_filename(self):
         st, res = self._draft([{"name": "vacio.md", "data": self._enc("")}])
         self.assertEqual(st, 400)

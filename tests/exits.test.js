@@ -798,6 +798,7 @@ test("freeId stays within 40 characters and avoids trailing hyphen before suffix
   assert.ok(r2.length <= 40);
   assert.match(r2, /^[a-z0-9][a-z0-9-]{0,39}$/);
   const r3 = ctx.freeId(hyphBase);
+  assert.equal(r3, "b".repeat(37) + "-3");
   assert.ok(r3.length <= 40);
   assert.match(r3, /^[a-z0-9][a-z0-9-]{0,39}$/);
   assert.ok(!/--/.test(r3), `Unexpected double hyphen in ${r3}`);
@@ -845,4 +846,77 @@ test("StudyAcademy.forgetCourseStorage clears only the deleted course keys", () 
   assert.equal(store.get("cover:openshift"), '{"short":"OCP"}');
   assert.deepEqual(JSON.parse(store.get("study-glance")), { openshift: { id: "openshift" } });
   assert.deepEqual(cleared, ["demo"]);
+});
+
+test("an ungraded mock keeps the last score, and a rejected check leaves a manual path",async()=>{
+  const dom=makeDom(), view=dom.el("div",""), shown=[], saved=[];
+  const exam={items:["one"],answers:{0:"unsure"},finished:true,results:[{verdict:"unsure",reason:"Check"}]};
+  const state={score:"80%",exam};
+  const source=read("core/web/portable/app.js").match(/function mock\(\) \{[\s\S]*?\n\}/)[0];
+  const ctx={...dom,view,state,id:"demo",page:"mock",cards:[{key:"one",question:"Task",answer:"Answer"}],exercises:[],
+    catalog:{ai:"api"},t:en=>en,head:dom.info,p:dom.info,isTemplateQ:()=>false,save:()=>saved.push(state.score),
+    StudyGrade:require("../core/web/grade"),StudyAcademy:{said:dom.info,ticks:x=>[x],points:()=>0,askGrade:async()=>{throw Error("offline");}},
+    show:page=>shown.push(page),grade:()=>assert.fail("unsure was counted")};
+  vm.createContext(ctx);
+  vm.runInContext(source,ctx);
+  ctx.mock();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(shown,["mock"]);
+  view.replaceChildren();
+  ctx.mock();
+  assert.match(view.textContent,/Copy for a free AI/);
+  const finish=view.querySelectorAll("button").find(b=>b.textContent==="Close without a score");
+  assert.ok(!finish.disabled);
+  finish.onclick();
+  assert.equal(saved.at(-1),"80%");
+  assert.equal(state.exam,undefined);
+  assert.equal(shown.at(-1),"plan");
+});
+
+test("the speed round accepts a check submitted before the deadline",{skip:!fs.existsSync(path.join(ROOT,"core/web/app.js")) && "Only in the full edition"},async()=>{
+  let now=1, submit, reply;
+  const r={deadline:2,items:[{id:"one",answer:"ls"}],i:0,typed:"dir",hits:0,unsure:0};
+  const noop=()=>{};
+  const ctx={Date:{now:()=>now},coach:{round:r},S:{drills:{}},CATALOG:{ai:"api"},currentCourseId:"demo",
+    h:(tag,attrs)=>{ if(tag==="form") submit=attrs.onsubmit; return {}; },
+    save:noop,render:noop,document:{getElementById:noop},fmtClock:noop,tt:en=>en,contextualTutor:noop,
+    StudyFlow:{live:()=>false},StudyLanguage:{current:()=>"en"},StudyGrade:{grade:()=>({verdict:"unsure"})},
+    StudyAcademy:{given:noop,terminal:noop,askGrade:()=>new Promise(resolve=>{reply=resolve;})}};
+  vm.runInNewContext(read("core/web/app.js").match(/function drillPanel\(r\) \{[\s\S]*?\n\}/)[0],ctx);
+  ctx.drillPanel(r);
+  const request=submit({type:"submit",preventDefault:noop});
+  now=3;
+  ctx.drillPanel(r);
+  assert.ok(!r.recorded);
+  reply([{verdict:"right"}]);
+  await request;
+  ctx.drillPanel(r);
+  assert.equal(ctx.S.drills.one.tries,1);
+  assert.equal(ctx.S.speedrun.best,1);
+});
+
+test("a failed VM recheck warns before reusing an earlier result",{skip:!fs.existsSync(path.join(ROOT,"core/web/app.js")) && "Only in the full edition"},async()=>{
+  const run={start:Date.now(),ticked:{one:true}}, state={running:run};
+  const buttons={},alerts=[],noop=()=>{};
+  const ctx={apiOnline:true,mState:()=>state,apiPost:async()=>{throw Error("offline");},apiUrl:noop,
+    tt:en=>en,render:noop,save:noop,fmtClock:noop,labStrip:noop,rebootChecklist:noop,
+    checkButton:()=>({}),cmdBox:noop,weakAdd:noop,h:(tag,attrs,...children)=>{
+      if(tag==="button") buttons[children[0]]=attrs;
+      if(attrs.role==="alert") alerts.push(children.join(""));
+      return attrs;
+    }};
+  vm.runInNewContext(read("core/web/app.js").match(/const pendingMocks =[\s\S]*?function mockRun\(m\) \{[\s\S]*?\n\}/)[0],ctx);
+  const mock={minutes:1,tasks:[{id:"one",points:1}]};
+  ctx.mockRun(mock);
+  const check=buttons["Check all on VM"].onclick();
+  ctx.mockRun(mock);
+  assert.equal(buttons["Finish and save score"].disabled,true);
+  await check;
+  ctx.mockRun(mock);
+  assert.equal(run.ticked.one,true);
+  assert.match(alerts[0],/earlier results.*one/);
+  ctx.apiPost=async()=>({ok:false});
+  await buttons["Check all on VM"].onclick();
+  assert.equal(run.ticked.one,false);
+  assert.equal(run.stale.length,0);
 });

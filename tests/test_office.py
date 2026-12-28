@@ -175,6 +175,15 @@ class Office(unittest.TestCase):
         db.unlink()
         return path
 
+    def test_anki_between_documents(self):
+        (self.root/"a.md").write_text("File permissions")
+        self.anki("b.apkg",[(("Read a file","cat"),"")])
+        (self.root/"c.md").write_text("File permissions")
+        (self.root/"d.md").write_text("List directories")
+        course = engine.build(self.root,"en")
+        self.assertEqual(len(course["chunks"]),3)
+        self.assertTrue(any(c["answer"]=="cat" for c in course["cards"]))
+
     def test_anki(self):
         rows = [(("¿Qué hace <b>chmod</b>?","Cambia permisos.<br><pre>chmod 640 x</pre>[sound:a.mp3]"),"permisos::basico otro"),
                 (("El puerto de SSH es el {{c1::22::número}}.",""),""),(("Sin respuesta",""),"")]
@@ -223,7 +232,9 @@ class Office(unittest.TestCase):
         real = engine._deck
         with patch.object(engine,"_deck",lambda path:[*real(path),("Tres","No está en ningún sitio","")]):
             with patch.object(office,"pages",lambda cards,name:[(name,"Uno\nPrimera respuesta\n\nDos\nSegunda respuesta")]):
-                self.assertEqual([c["question"] for c in engine.build(self.root,"es")["cards"]],["Uno","Dos"])
+                course = engine.build(self.root,"es")
+                self.assertEqual([c["question"] for c in course["cards"]],["Uno","Dos"])
+                self.assertIn("sin fragmento de origen: 1"," ".join(course["warnings"]))
 
     def test_anki_as_text_keeps_the_lines_of_its_code(self):
         (self.root/"mazo.txt").write_bytes('#separator:tab\r\n#html:false\r\nEjemplo en C\t"#include <stdio.h>\n\n# otra\na < b > c"\r\nPuerto\t22\r\n'.encode())

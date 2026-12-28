@@ -255,12 +255,17 @@ def save(folder,places,sure=False):
 
 def _upload(folder,c,places):
     import catalog as registry
+    version = registry.deletion_version()
     deleted = registry.erased()
     found = _gather(*places)
+    if registry.deletion_version()!=version:
+        raise BackupError("busy")  # the names alone cannot detect reuse during the scan
     # What is being deleted, or was while the files were listed, is not copied again.
-    leaving = {k for k,left in deleted.items() if left} | registry.erased().keys()-deleted.keys()
+    leaving = {k for k,left in deleted.items() if left}
+    # An earlier deletion of a name now in use cannot authorise an empty copy.
+    confirmed = deleted.keys()-registry.metadata.keys()
     found = {name:path for name,path in found.items() if _owner(name) not in leaving}
-    if not found and c.get("files") and not (_head(folder,c) and all(_owner(x) in deleted for x in
+    if not found and c.get("files") and not (_head(folder,c) and all(_owner(x) in confirmed for x in
             _git(folder,c,"ls-tree","-r","-z","--name-only",_head(folder,c),"--",*FOLDERS).split("\0") if x)):
         raise BackupError("nothing")  # a disk that is not there must not empty the copy
     (_home(folder)/"repo/.git/index.lock").unlink(missing_ok=True)  # left by a save that was cut short
@@ -293,7 +298,7 @@ def _upload(folder,c,places):
     if _head(folder,c)!=there:
         _git(folder,c,"push","-q",c["remote"],"HEAD:refs/heads/"+branch,timeout=600)
     _save(folder,dict(c,on=True,last=int(time.time()),error="",files=len(found)-len(skipped),skipped=skipped[:20]))
-    registry.forget_gone({k for k in deleted if k not in leaving})
+    registry.forget_gone(deleted.keys()-leaving,version)
 
 
 def restore(folder,places,welcome):
@@ -393,5 +398,7 @@ def watch(folder,places,every=EVERY):
             except BackupError as e:
                 logging.warning("Backup: %s",e)
             except Exception:
+                import reports
+                reports.failure("backup")
                 logging.exception("Backup")
     threading.Thread(target=loop,daemon=True).start()

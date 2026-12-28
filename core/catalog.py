@@ -478,11 +478,21 @@ def _save_gone(rows):
     os.chmod(folder/".deleted.json", 0o600)
 
 
-def forget_gone(idents):
+def deletion_version():
+    """Atomic replacement changes the inode even if the same name was deleted twice."""
+    try:
+        info = (_aside_root()/".deleted.json").lstat()
+        return info.st_dev, info.st_ino, info.st_mtime_ns
+    except FileNotFoundError:
+        return ()
+
+
+def forget_gone(idents, version=None):
     """The private copy no longer has them: their names are like new."""
     if idents:
         with _aside_lock():
-            _save_gone({k: left for k, left in erased().items() if left or k not in idents})
+            if version is None or deletion_version()==version:
+                _save_gone({k: left for k, left in erased().items() if left or k not in idents})
 
 
 def _erase(ident):
@@ -859,6 +869,8 @@ def _work(mine,body):
             time.sleep(0.5)
         done = dict(state="done",token=result["token"]) if status==200 else dict(state="failed",error=result["error"])
     except Exception:
+        import reports
+        reports.failure("create")
         logging.exception("Import failed")
         done = dict(state="failed",error="Import failed")
     with jobs:
@@ -1013,6 +1025,8 @@ def _write_parts(key,item,turns,conf,job):
     except provider.Problem as error:
         job["error"] = str(error)
     except Exception as error:
+        import reports
+        reports.failure("ai")
         # Only what kind of failure it was: the answer may hold pieces of the material.
         logging.warning("Completing a course stopped: %s",type(error).__name__)
         job["error"] = "space" if str(error)=="Draft not saved" else "invalid"
@@ -1370,6 +1384,8 @@ def change(action,body):
         if isinstance(error,ValueError) and str(error)=="Invalid or empty draft":
             if names := _empty_upload_names(body):
                 return 400,{"error":"Empty file: "+", ".join(names)}
+            if action=="draft" and body.get("files"):
+                return 400,{"error":"No usable content"}
         if isinstance(error,ValueError) and (action in ("review","proposal") or str(error)=="Draft not saved"):
             return 400,{"error":str(error)[:200]}
         if str(error).startswith("Check sensitive content"):

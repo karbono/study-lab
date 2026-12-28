@@ -482,12 +482,16 @@ def sections(name,text):
             if not blocks:
                 continue
             found.append((title,blocks))
-        # The buttons to go on are at the head or the foot of the page, and never inside its code.
+        # A feedback form can hide the actual last navigation bar. Keep
+        # code blocks separate until both ends of the chapter are known.
+        while found:
+            title,blocks = found[-1]
+            body = _join([(kind,text if kind=="code" else _NAV_BAR.sub("",text)) for kind,text in blocks]).strip()
+            if body and not (len(body)<600 and _CHROME_HEAD.match(title.strip()) and _CHROME_TEXT.search(body)):
+                break
+            found.pop()
         ends = {0,len(found)-1}
         found = [(title,_join([(kind,text if kind=="code" or k not in ends else _NAV_BAR.sub("",text)) for kind,text in blocks]).strip("\n")) for k,(title,blocks) in enumerate(found)]
-        # A form at the foot of the page, and not a chapter about it.
-        while found and (not found[-1][1].strip() or len(found[-1][1])<600 and _CHROME_HEAD.match(found[-1][0].strip()) and _CHROME_TEXT.search(found[-1][1])):
-            found.pop()
         found = [(shorten(title,160),text) for title,text in found if text.strip()]
         if found:
             return found

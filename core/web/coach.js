@@ -101,6 +101,14 @@ umount:Unmount a filesystem:Desmonta un sistema de ficheros
 findmnt:Inspect mounts:Consulta los puntos de montaje
 parted:Manage partitions:Gestiona particiones
 mkfs.xfs:Create an XFS filesystem:Crea un sistema de ficheros XFS
+mkfs.ext4:Create an ext4 filesystem:Crea un sistema de ficheros ext4
+resize2fs:Resize an ext filesystem:Ajusta el tamaño de un sistema de ficheros ext
+xfs_growfs:Expand a mounted XFS filesystem:Amplía un sistema de ficheros XFS montado
+getfacl:Read file access control lists:Consulta las listas de control de acceso de los ficheros
+which:Locate an executable on the search path:Localiza un ejecutable en la ruta de búsqueda
+black:Format Python source code:Da formato al código Python
+sha256sum:Compute or check a SHA-256 digest:Calcula o comprueba una suma SHA-256
+lsof:List open files:Lista los ficheros abiertos
 mkswap:Initialise swap space:Prepara espacio de intercambio
 swapon:Enable or inspect swap:Activa o consulta el intercambio
 pvcreate:Initialise physical volumes:Prepara volúmenes físicos
@@ -145,13 +153,31 @@ deployments deployment deploy:Workloads managed as replicas:Aplicaciones gestion
 pod pods po:Groups of containers:Grupos de contenedores
 route routes:External access to a service:Acceso externo a un servicio
 yaml:Use YAML format:Usa el formato YAML`);
+  add("oc.logs kubectl.logs docker.logs podman.logs","-f --follow:Follow new log entries as they arrive:Sigue las nuevas entradas del registro en tiempo real");
+  add("oc.logs kubectl.logs","-p --previous:Read the previous container log:Lee el registro del contenedor anterior");
+  add("docker.build podman.build","-f --file:Choose the build file:Elige el fichero de construcción");
   add("oc", "project:Read or switch the active project:Consulta o cambia el proyecto activo\n-q --short:Show just the project name:Muestra solo el nombre del proyecto");
+  add("","traceroute:Trace the hops toward a destination:Sigue los saltos hasta un destino");
+  add("traceroute","-n:Skip reverse name lookups:Evita la resolución inversa de nombres");
   add("docker podman", `
 run:Create and start a container:Crea y arranca un contenedor
 ps:List containers:Lista contenedores
 images:List images:Lista imágenes
 build:Build an image:Construye una imagen
 exec:Run inside a container:Ejecuta dentro de un contenedor
+logs:Read container output:Consulta la salida del contenedor
+stop:Stop a running container:Detén un contenedor en ejecución
+rm:Remove a container:Elimina un contenedor
+rmi:Remove an image:Elimina una imagen
+compose:Work with services defined together:Trabaja con los servicios definidos en conjunto
+network:Manage container networks:Gestiona redes de contenedores
+volume:Manage persistent volumes:Gestiona volúmenes persistentes
+pull:Download an image:Descarga una imagen
+tag:Give an image another name:Asigna otro nombre a una imagen
+inspect:Read object metadata:Consulta los metadatos del objeto
+cp:Copy files between the host and a container:Copia ficheros entre el equipo y un contenedor
+stats:Check container resource usage:Consulta el consumo de recursos de los contenedores
+save:Export an image to an archive:Exporta una imagen a un archivo
 -d --detach:Run in the background:Ejecuta en segundo plano
 -p --publish:Map a host port to a container port:Asocia un puerto del equipo al del contenedor
 --name:Assign a container name:Asigna un nombre al contenedor
@@ -165,6 +191,20 @@ status:Inspect pending changes:Consulta cambios pendientes
 log:Show history:Muestra el historial
 branch:Manage branches:Gestiona ramas
 clone:Copy a repository:Copia un repositorio
+diff:Compare changes line by line:Compara cambios línea a línea
+restore:Recover file contents or unstage changes:Recupera ficheros o retira cambios del área de preparación
+fetch:Download remote history without merging it:Descarga el historial remoto sin fusionarlo
+merge:Combine histories:Combina historiales
+stash:Set changes aside or recover them:Aparta cambios o recupéralos
+tag:Work with named revisions:Trabaja con versiones etiquetadas
+remote:Manage links to other repositories:Gestiona conexiones con otros repositorios
+cherry-pick:Apply a specific commit:Aplica un commit concreto
+init:Initialise a repository:Inicializa un repositorio
+blame:Find the last change to each line:Localiza el último cambio de cada línea
+reflog:Trace recent movements of a reference:Rastrea los movimientos recientes de una referencia
+clean:Deal with untracked files:Trabaja con los ficheros sin seguimiento
+pull:Download and integrate remote changes:Descarga e integra cambios remotos
+reset:Reset the current revision or staged files:Restablece la revisión actual o los ficheros preparados
 push:Send commits to a remote:Envía commits a un repositorio remoto
 -m --message:Specify the message:Indica el mensaje`);
   add("git.switch","-c --create:Create the new branch:Crea la rama nueva");
@@ -185,6 +225,12 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
   add("journalctl","-u --unit:Filter by unit:Filtra por unidad\n-p --priority:Filter by priority:Filtra por prioridad\n-b:Filter by boot:Filtra por arranque");
   add("ansible ansible-playbook","-i --inventory:Choose the host inventory:Elige el inventario de equipos\n--check:Simulate changes:Simula los cambios");
   add("ansible","-m:Select the module:Selecciona el módulo\n-a:Pass module arguments:Pasa parámetros al módulo");
+  add("terraform tofu",`
+validate:Check the configuration for errors:Comprueba si hay errores en la configuración
+fmt:Work with the standard configuration format:Revisa el formato estándar de la configuración
+destroy:Remove managed infrastructure:Elimina la infraestructura gestionada
+workspace:Manage separate states:Gestiona estados separados
+import:Bring an existing resource into the state:Incorpora un recurso existente al estado`);
   add("terraform tofu","init:Initialise the directory:Prepara el directorio\nplan:Preview changes:Anticipa los cambios\napply:Apply changes:Aplica cambios\nstate:Inspect or manage saved state:Consulta o gestiona el estado guardado\noutput:Read output values:Consulta valores de salida");
   add("select update delete insert","from:Specify the source table:Indica la tabla de origen\nwhere:Filter rows:Filtra filas\ncount(*):Count rows:Cuenta filas\norder:Introduce sorting:Indica la ordenación\njoin:Combine tables:Combina tablas");
   add("ln","-s:Make a symbolic link:Crea un enlace simbólico\n-f:Replace an existing destination:Sustituye el destino existente\n-n:Do not follow a destination symlink to a directory:No sigas el enlace de destino a un directorio");
@@ -209,7 +255,11 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
   add("grep","-i:Ignore case:Ignora mayúsculas y minúsculas\n-E:Use extended regular expressions:Usa expresiones regulares extendidas\n-v:Select lines that do not match:Selecciona las líneas que no coinciden");
   add("find","-type:Match by file type:Filtra por tipo de fichero\n-perm:Match by permissions:Filtra por permisos\n-user:Match by owner:Filtra por propietario\n-name:Match by name:Filtra por nombre");
   add("tar","-c:Create an archive:Crea un archivo\n-z:Compress with gzip:Comprime con gzip\n-f:Specify the archive:Indica el archivo\n-x:Extract files:Extrae ficheros\n-t:List contents:Lista el contenido");
-  add("man","-k:Search descriptions:Busca en las descripciones");
+  add("man","-k:Search descriptions:Busca en las descripciones\n-f:Look up an exact page name:Busca el nombre exacto de una página");
+  add("ansible-vault","encrypt:Protect the contents of a file:Protege el contenido de un fichero\nview:Read a protected file without editing it:Consulta un fichero protegido sin editarlo");
+  add("pip pip3","install:Install Python packages:Instala paquetes de Python\nuninstall:Remove Python packages:Desinstala paquetes de Python\nfreeze:List installed versions for reproduction:Lista las versiones instaladas para reproducir el entorno\nshow:Read package metadata:Consulta los datos de un paquete");
+  add("","python3:Run the Python interpreter:Ejecuta el intérprete de Python\nnc:Check a network connection:Comprueba una conexión de red");
+  add("python3","-m:Run a module:Ejecuta un módulo\n-c:Run code supplied as an argument:Ejecuta código pasado como argumento\n--version:Display the interpreter version:Muestra la versión del intérprete");
   add("mount","-a:Mount entries from fstab:Monta las entradas de fstab\n-o:Specify mount options:Indica opciones de montaje");
   add("crontab","-l:List jobs:Lista tareas\n-e:Edit jobs:Edita tareas\n-u:Specify the user:Indica el usuario");
   add("ss","-l:Show listening sockets:Muestra sockets en escucha\n-n:Use numeric addresses:Usa direcciones numéricas\n-t:Include TCP:Incluye TCP\n-u:Include UDP:Incluye UDP\n-p:Show processes:Muestra procesos");
@@ -217,32 +267,48 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
   const tokens = s => s.match(token) || [];
   const stop = new Set("this that then with from your have into what which when they will should before after about show print list only using there their first each does more than also file make how the and for use you are not can its has que por del las los una con para como este esta estos estas pero cada entre sobre desde muestra solo cuando donde hace usar qué cómo sin really very tus use each into just same sure start set write add look one two get open need now configure change".split(" "));
   const terms = s => [...new Set(tokens(s).filter(x => x.length>2 && !stop.has(x.toLowerCase())))];
-  const clean = s => s.replace(/\*\*|\x60/g,"").replace(/^(What it is|Qué es):\s*/i,"").trim();
+  const clean = s => (Array.isArray(s)?s.join(" "):String(s??"")).replace(/\*\*|\x60/g,"").replace(/^(What it is|Qué es):\s*/i,"").trim();
+  function toolIndex(words) {
+    if(words[0]!=="sudo") return 0;
+    let i=1;
+    while(words[i]?.startsWith("-")) {
+      const flag=words[i++];
+      if(flag==="--") break;
+      if(/^(?:-[ugChpRT]|--user|--group|--host|--prompt|--chroot|--command-timeout)$/.test(flag)) i++;
+    }
+    return words[i]?i:0;
+  }
   function read(item,lang) {
-    const a = String(item.answer || item.solution || "").trim(), q = clean(item.question || item.task || item.front || "");
+    const a = String(item.answer || item.solution || "").trim(), q = clean(item.question || item.task || item.front || item.title || "");
     const first = a.split("\n").find(x => x.trim() && !/^\s*#/.test(x)) || a;
     const words = [];
     for (const word of grade.words(first)) {
       if (["|",";","&&","||","&"].includes(word)) break;
       words.push(word);
     }
-    const tool = (words[+(words[0]==="sudo")] || "").toLowerCase();
-    const cmd = !/^\w+ (?:es|is|without|means|significa) /i.test(a) && item.kind !== "text" && (dict[" "+tool] || item.kind==="command" && !/^(?:Add |In |GRUB:)/.test(first));
+    const head=words[toolIndex(words)]||"", tool=head.toLowerCase();
+    const explicit=["command","cmd"].includes(item.kind);
+    const sql=/^(?:select\s+.+\s+from|insert\s+into|update\s+\S+\s+set|delete\s+from)\b/i.test(first);
+    const prose=/^\w+ (?:es|is|without|means|significa|are|son|uses|usa|returns|devuelve) /i.test(a) || !explicit && /^\w+ (?:the|your|a|an|una?) /i.test(a) ||
+      !explicit && !sql && (head!==tool || /[.!?]$/.test(first) && !/ (?:-|\.|\/)/.test(first));
+    const cmd=item.kind!=="text" && !prose && (dict[" "+tool] || explicit && !/^(?:Add |In |GRUB:)/.test(first));
     const part = cmd && grade.parse(first)[0];
     return {a,q,words,tool,part,t:language(lang)};
   }
   // Preparing the ground or looking at the result is not what an exercise is about, unless it asks for it.
   const PREP = /^(?:(?:dnf|yum|apt|apt-get) (?:-\S+ )*install|mkdir|cat|ls|echo|cd|rpm|systemctl (?:daemon-reload|status)|ssh|set|export)\b/;
+  const usage=["Read the command’s built-in help","Consulta la ayuda de la propia orden"];
+  const asksHelp=(words,at)=>words.length===at+2 && words[at+1]==="--help";
   function orders(a) {
     const out = [];
     let until = "";
     for (const line of a.split("\n")) {
       if (until) { if (line.trim()===until) until = ""; continue; }
       if (!line.trim() || /^\s*#/.test(line)) continue;
-      until = /<<-?\s*['"]?(\w+)/.exec(line)?.[1] || "";
+      until = /(?<!<)<<(?!<)-?\s*['"]?([a-zA-Z_]\w*)/.exec(line)?.[1] || "";
       let words = [];
-      for (const w of [...grade.words(line),";"]) {
-        if (!["|",";","&&","||","&"].includes(w)) { words.push(w); continue; }
+      for (const {t:w,op} of [...grade.shellWords(line.replace(/^\s*\$\s+/,"")),{t:";",op:true}]) {
+        if (!op || !["|",";","&&","||","&"].includes(w)) { words.push(w); continue; }
         // The frame of a loop or a group is not a command.
         while (/^(?:[{}()]|do|done|then|else|fi|if|while|!)$/.test(words[0])) words.shift();
         if (words.length && !/^\d?[<>&]/.test(words[0])) out.push(words);
@@ -250,10 +316,11 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
       }
     }
     return out.map((words,n) => {
-      const at = +(words[0]==="sudo"), tool = (words[at] || "").toLowerCase(), sub = words[at+1];
+      const at = toolIndex(words), tool = (words[at] || "").toLowerCase();
+      const sub = ["oc","kubectl"].includes(tool) ? grade.parse(words.slice(at).join(" "))[0]?.sub : words[at+1];
       const sql = ["select","insert","update","delete"].includes(tool);
       const action = sub && !sub.startsWith("-") && !sql && dict[tool+" "+sub];
-      return {n,words,at,tool,sub,sql,action,desc:action || dict[" "+tool],line:words.join(" ")};
+      return {n,words,at,tool,sub,sql,action,desc:asksHelp(words,at)?usage:action || dict[" "+tool],line:words.join(" ")};
     }).filter((c,i,list) => c.desc || !list.some(x => x.desc) && !c.n);
   }
   function order(item,a,q,t) {
@@ -261,16 +328,40 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
     if (!all.length) return [];
     const weigh = c => c.words.filter(w => w.length>2 && asked.includes(w.toLowerCase().replace(/^-+/,""))).length*2 + Number(asked.includes(" "+c.tool+" "))*3 - (PREP.test(c.line.replace(/^sudo /,"")) && !(installs && /install/.test(c.line)) ? 6 : 0);
     const main = all.reduce((best,c) => weigh(c)>weigh(best) ? c : best), {words,at,tool,sub,sql,action} = main;
-    const start = at+1, opt = flag => grade.parse(main.line)[0]?.options.find(o => o.flag===flag)?.value, last = code(words.at(-1));
+    const start = at+1, parsed=grade.parse(words.slice(at).join(" "))[0];
+    const opt = flag => parsed?.options.find(o => o.flag===flag)?.value, last = code(words.at(-1));
     const named = [...new Set(words.slice(start+Number(!!action)))].filter(w => !w.startsWith("-") && /[\p{L}\d]/u.test(w) && w.length>1 && w.length<38 && !/^(from|where)$/i.test(w) && asked.includes(w.toLowerCase())).slice(0,3).map(code).join(", ");
     const table = words.find((w,i) => i>0 && /^from$/i.test(words[i-1])), kube = ["oc","kubectl"].includes(tool);
     const does = [...new Map(all.filter(c => c.desc).map(c => [c.desc[0],t(...c.desc)])).values()];
     const out = [];
     // First, what has to happen, without naming the tool.
     if (does.length>1) out.push(t("It takes several steps:","Hacen falta varios pasos:")+"\n"+does.slice(0,4).map((x,i) => (i+1)+". "+x).join("\n")+(named?"\n"+t("The main one works on ","El principal actúa sobre ")+named+".":""));
+    else if(tool==="man" && ["-k","-f","1","5"].includes(sub)) {
+      if(sub==="-k") out.push(t("Search the descriptions by keyword, even if the page name is unknown.","Busca por palabra clave en las descripciones aunque no conozcas el nombre de la página."));
+      if(sub==="-f") out.push(t("Look up the short descriptions of pages with that exact name.","Busca las descripciones breves de las páginas que tienen ese nombre exacto."));
+      if(sub==="1" || sub==="5") out.push(t("Choose the manual section for ","Elige la sección del manual de ")+(sub==="1"?t("user commands.","órdenes de usuario."):t("file formats.","formatos de fichero.")));
+    }
+    else if(tool==="firewall-cmd") {
+      const flags=words.map(w=>w.split("=")[0]);
+      const op=flags.find(f=>/^--(?:add|remove|query)-(?:port|service|source|rich-rule)$/.test(f));
+      if(op) {
+        const action=op.startsWith("--add")?t("Add","Añade"):op.startsWith("--remove")?t("Remove","Quita"):t("Check","Consulta");
+        const kind=op.endsWith("-port")?t("a port and protocol","un puerto y su protocolo"):op.endsWith("-service")?t("a named service","un servicio por nombre"):op.endsWith("-source")?t("a source address","una dirección de origen"):t("a rich rule","una regla enriquecida");
+        out.push(action+" "+kind+(flags.includes("--permanent")?t(" in the saved firewall configuration."," en la configuración permanente del cortafuegos."):t(" in the active firewall rules."," en las reglas activas del cortafuegos.")));
+      } else if(flags.includes("--reload")) out.push(t("Load the saved firewall configuration.","Carga la configuración guardada del cortafuegos."));
+    }
+    else if(tool==="echo" && words.includes(">>")) out.push(t("Add a line to the destination without replacing its contents.","Añade una línea al destino sin sustituir el contenido anterior."));
+    else if(tool==="echo" && words.includes(">")) out.push(t("Direct the text into the destination, replacing its contents.","Dirige el texto al destino y sustituye su contenido anterior."));
     else if (kube && sub==="get") {
-      const [,id] = grade.parse(main.line)[0]?.args || [], needs = [id && t("its name, ","su nombre, ")+code(id),opt("-n") && t("the project","el proyecto"),opt("-o") && t("the output format","el formato de salida")].filter(Boolean);
+      const [,id] = parsed?.args || [], needs = [id && t("its name, ","su nombre, ")+code(id),opt("-n") && t("the project","el proyecto"),opt("-o") && t("the output format","el formato de salida")].filter(Boolean);
+      if (words.some(w=>w==="-A" || w==="--all-namespaces")) needs.push(t("all namespaces","todos los espacios de nombres"));
+      if (words.some(w=>/^--sort-by[=]?/.test(w))) needs.push(t("the field to sort by","el campo por el que ordenar"));
       out.push(t("You only read here, nothing changes. ","Aquí solo consultas, no cambias nada. ")+t("Say what kind of resource you want","Di qué tipo de recurso buscas")+needs.map((x,i) => (i===needs.length-1 ? t(" and "," y ") : ", ")+x).join("")+".");
+    }
+    else if (["docker","podman"].includes(tool) && sub==="image" && words[start+1]==="prune") {
+      out.push(words.some(w=>w==="-a" || w==="--all") ?
+        t("Include every image unused by containers, even tagged images.","Incluye todas las imágenes que no use ningún contenedor, incluso las etiquetadas.") :
+        t("Limit cleanup to dangling images.","Limita la limpieza a las imágenes colgantes."));
     }
     else if (tool==="oc" && sub==="project" && words.includes("-q")) out.push(t("You need just the active project name, without the server address.","Necesitas solo el nombre del proyecto activo, sin la dirección del servidor."));
     else if (tool==="select" && table) out.push(t("Read from ","Consulta ")+code(table)+t(". Separate the fields to return from the conditions on rows.",". Separa los campos que quieres ver de las condiciones que deben cumplir las filas.")+(/count\(/i.test(a)?t(" Count matching rows."," Cuenta las filas que coinciden."):""));
@@ -281,7 +372,7 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
     else if (tool==="id" && words.includes("-Gn")) out.push(t("You want group names, not numeric identifiers.","Busca los nombres de tus grupos en lugar de sus identificadores numéricos."));
     else if (main.desc) out.push(t("You need a command that does this: ","Busca una orden que haga esto: ")+t(...main.desc).replace(/^./,c => c.toLowerCase())+"."+(named?" "+t("Use it with ","Úsala con ")+named+".":""));
     // Then the tool, and what its options do, without giving the letters.
-    const name = words.slice(0,start+Number(!!action)).join(" ");
+    const name = words.slice(at,start).concat(action?[sub]:[]).join(" ");
     const known = w => dict[tool+"."+sub+" "+w] || dict[tool+" "+w];
     const flags = words.slice(start).filter(w => /^-/.test(w)).flatMap(w => { const f = w.split("=")[0]; return known(f) ? [f] : /^-[a-zA-Z]{2,}$/.test(f) ? [...f.slice(1)].map(c => "-"+c) : [f]; });
     const wants = [...new Set(flags.map(known).filter(Boolean).map(d => t(...d).replace(/^./,c => c.toLowerCase())))].slice(0,4);
@@ -302,12 +393,29 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
     if (gap.includes("____")) out.push((all.length>1 ? t("The main part: ","La parte principal: ") : t("Fill in the gaps: ","Completa los huecos: "))+code(gap.join(" ")));
     return out;
   }
+  function leakCheck(item,a) {
+    const lower = s => clean(s).toLowerCase().replace(/\s+/g," ").replace(/['"]/g,"");
+    const fragments=[a,...[item.alt||[]].flat()].flatMap(x=>{
+      const lines=String(x).split("\n").map(line=>line.trim()).filter(line=>line && !line.startsWith("#"));
+      const commands=lines.flatMap(line=>/[;&|]/.test(line) ? grade.splitCommands(line).map(grade.cmdText) : []);
+      return [x,...lines,...commands].filter(line=>line===x || line.length>2 || item.solution);
+    }).map(lower).filter(Boolean);
+    return s=>{
+      const text=lower(s);
+      return fragments.some(x=>x.length>2?text.includes(x):(/[^\p{L}\d_-]/u.test(x) ? text.split(/\s+|\x60/) : text.split(/[^\p{L}\d_-]+/u)).includes(x));
+    };
+  }
+  function safeHints(item) {
+    const leaks=leakCheck(item,item.solution||item.answer||"");
+    return (item.hints||[]).filter(s=>typeof s==="string" && s.trim() && !leaks(s));
+  }
   function steps(item,lang) {
     const {a,q,words,tool,part,t} = read(item,lang);
     if (!a) return [];
-    const hints = [], lower = s => clean(s).toLowerCase().replace(/\s+/g," ");
+    const hints=[], leaks=leakCheck(item,a);
+    const lower=s=>clean(s).toLowerCase().replace(/\s+/g," ");
     const hint = s => {
-      if (s && !lower(s).includes(lower(a)) && !hints.includes(s)) hints.push(s);
+      if (s && !leaks(s) && !hints.includes(s) && hints.length<3) hints.push(s);
     };
     const topic = clean(item.task || q).replace(/^(?:Summarise the key point of|Resume el punto clave de) /i,"");
     const keys = terms(topic).slice(0,4);
@@ -328,27 +436,39 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
     if (/^:\d+\s/.test(a) && /\bvim\b/i.test(q)) {
       hint(t("In Vim, jump to the line number before deleting. Undo in normal mode.","En Vim, salta al número de línea antes de borrar. Deshaz el cambio en modo normal."));
       hint(t("In Vim, a colon starts a command and a repeated delete acts on a whole line.","En Vim, los dos puntos abren una orden y repetir la tecla de borrar elimina la línea entera."));
-      hint("Vim · "+a.replace(/\b\d*dd\b/,"____").split("\n").map(code).join(" → "));
-      return [...hints,a];
+      const masked=a.replace(/\b\d*dd\b/,"____");
+      if(masked!==a) hint("Vim · "+masked.split("\n").map(code).join(" → "));
+      if(hints.length) return [...hints,a];
     }
     if (/^!!\s/.test(a)) {
-      hint(t("In Bash history, distinguish the previous command from a numbered entry.","En el historial de Bash, distingue la orden anterior de una entrada numerada."));
+      hint(t("In Bash, distinguish the previous command from a numbered entry.","En el historial de Bash, distingue la orden anterior de una entrada numerada."));
       hint(t("Use history to find the entry number. An exclamation mark recalls an entry.","Usa history para buscar el número de entrada. La exclamación recupera una orden."));
-      return [...hints,a];
+      if(hints.length) return [...hints,a];
     }
-    if (item.solution && item.title && (item.tasks || item.hints)) {
+    if (item.solution && item.title && (item.tasks || item.hints || a.includes("\n"))) {
       // Prefer the course author's instructions for long labs and configuration files.
       const label = item.title+" · ";
-      for (const line of (item.hints || []).slice(0,2)) if (typeof line==="string" && line.trim()) hint(label+line);
+      for (const line of item.hints || []) {
+        if(typeof line==="string" && line.trim()) hint(label+line.replace(/undefined references/g,"references to missing variables"));
+        if(hints.length===2) break;
+      }
       if (!hints.length && item.tasks?.[0]) hint(label+item.tasks[0]);
       // The path through the solution in words. Its lines are the solution, so they wait for the last step.
       const path = [...new Map(orders(a).filter(c => c.desc && !PREP.test(c.line.replace(/^sudo /,"")) && !/^(?:for|test|printf|sleep|true|install|rm|mktemp|mv|curl|aws)$/.test(c.tool)).map(c => [c.desc[0],t(...c.desc)])).values()].slice(0,5);
-      if (path.length>1) hint(label+t("The way there:","El camino:")+"\n"+path.map((x,i) => (i+1)+". "+x).join("\n"));
+      if (path.length) hint(label+t("The way there:","El camino:")+"\n"+path.map((x,i) => (i+1)+". "+x).join("\n"));
       for (const task of hints.length<2 && item.tasks || []) if (hints.length<3 && typeof task==="string") hint(label+t("Check this first: ","Comprueba primero esto: ")+task);
       if (hints.length) return [...hints,a];
     }
     if (part && !item.screen) {
-      order(item,a,q,t).forEach(hint);
+      const suggestions=order(item,a,q,t);
+      for(const s of suggestions) hint(s);
+      // Two tasks on the same tool can differ only in their target.
+      // Anchor the action to the subject of this question.
+      const targets=terms(topic).filter(w=>w.length<=36 && !leaks(w) && !lower(hints[0]).includes(lower(w)) &&
+        (/[\d./_]|^[A-Z]{2,}/.test(w) || lower(a).includes(lower(w)) && lower(w)!==tool));
+      targets.sort((x,y)=>Number(/[\d./_]/.test(y))-Number(/[\d./_]/.test(x)));
+      const focus=targets.slice(0,2).join(" · ") || (suggestions.length>hints.length ? cue : "");
+      if(hints.length && focus && !hints[0].startsWith(t("The tool is ","La herramienta es ")) && !leaks(focus+" · "+hints[0])) hints[0]=focus+" · "+hints[0];
       if (hints.length) return [...hints,a];
     }
     {
@@ -365,15 +485,34 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
       const text = clean(a), unique = terms(text).filter(w => !keys.includes(w));
       const section = topic.includes(" · ") ? topic.split(" · ")[0]+" · " : "";
       // What the answer is made of: how each part begins, and the words that carry it.
-      const parts = item.ideas?.length ? [] : text.split(/(?<=[.!?])\s+(?=[\p{Lu}¿¡])|\n+/u).map(x => x.trim()).filter(x => x.length>12).slice(0,4);
+      const parts = item.ideas?.length || item.solution ? [] : text.split(/(?<=[.!?])\s+(?=[\p{Lu}¿¡])|\n+/u).map(x => x.trim()).filter(x => x.length>12).slice(0,4);
       if (parts.length>1) hint(section+t("The answer has ","La respuesta tiene ")+parts.length+t(" parts. They begin like this:"," partes. Empiezan así:")+"\n"+parts.map(x => "- "+x.split(/\s+/).slice(0,3).join(" ")+"…").join("\n"));
       const clues = item.ideas?.map(x => [x].flat()[0]) || unique.filter(w => !parts.some(x => x.split(/\s+/).slice(0,3).join(" ").includes(w))).sort((x,y) => /[A-Z./_-]/.test(y.slice(1))-/[A-Z./_-]/.test(x.slice(1)) || y.length-x.length).slice(0,3);
       if (clues.length) hint(section+(item.ideas?.length ? t("It has to mention: ","Tiene que hablar de: ") : t("Words that belong in it: ","Palabras que tienen que salir: "))+clues.join(", ")+".");
       const sentence = text.split("\n")[0].split(/(?<=[.!?])\s+/)[0].split(/\s+(?:sh|yaml|python) /)[0];
       const candidates = terms(sentence).filter(w => !keys.includes(w));
       const mask = candidates.filter((w,i)=>i%2===0).slice(0,3);
-      const gap = sentence.replace(token,w => mask.includes(w)?"____":w);
+      // A long sentence can contain the rest of the answer verbatim
+      // after the last gap, including an entire sequence of keystrokes.
+      const masked=sentence.replace(token,w=>mask.includes(w)?"____":w);
+      const gap=masked.split(/\s+/).length>12 ? masked.split(/\s+/).slice(0,10).join(" ")+"…" : masked;
       if (gap.includes("____") && gap.length<240 && terms(gap).some(w => w!=="____")) hint(section+t("It starts like this: ","Empieza así: ")+gap);
+    }
+    if(!hints.length) {
+      // A one-word answer can itself be the only keyword. Use the question
+      // and the shape of the answer instead of repeating it.
+      const focus=a.length>1 && !leaks(cue) && cue || terms(topic).filter(w=>!lower(w).includes(lower(a)) && !leaks(w)).slice(0,5).join(" · ");
+      const n=[...a].length, digits=/^\d+$/.test(a);
+      if(/^dns$/i.test(a)) hint((focus?focus+" · ":"")+t("Which service translates a host name into an address?","¿Qué servicio traduce el nombre de un equipo a una dirección?"));
+      const shape=/^\p{Lu}{2,}$/u.test(a)?t("Acronym","Siglas"):digits?t("Number","Número"):
+        /^\d+(?:\.\d+){3}$/.test(a)?t("IPv4 address","Dirección IPv4"):
+        /^[/~]/.test(a)?t("Path","Ruta"):a.includes("\n")?t("Lines","Líneas"):t("Length","Longitud");
+      const size=a.includes("\n")?a.split("\n").length:n;
+      if(n===1) hint((focus?focus+" · ":"")+t("1 symbol","1 signo"));
+      const clue=shape+" · "+size+(a.includes("\n")?"":digits?t(" digits"," cifras"):t(" characters"," caracteres"));
+      if(n>1) hint((focus?focus+" · ":"")+clue);
+      if(!hints.length) hint((focus?focus+" · ":"")+"□".repeat(Math.min(n,24)));
+      if(!hints.length) hints.push("◇".repeat(Math.min(n,24)));
     }
     return [...hints,a];
   }
@@ -385,7 +524,8 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
     }
     const lines = [a.includes("\n") || a.includes("\x60") ? a : code(a)], seen = new Set();
     for (const cmd of grade.parse(a)) {
-      const words = grade.words(cmd.text), tool = (words[+(words[0]==="sudo")] || "").toLowerCase();
+      const words = grade.words(cmd.text), at=toolIndex(words), tool = (words[at] || "").toLowerCase();
+      const sub=at ? grade.parse(words.slice(at).join(" "))[0]?.sub : cmd.sub;
       for (const [i,word] of words.entries()) {
         const prev = words[i-1];
         const scoped = ["kubectl","oc"].includes(tool);
@@ -393,7 +533,7 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
         if (seen.has(key) || !word) continue;
         seen.add(key);
         const flag = word.split("=")[0], sql = /^(select|insert|delete|update)$/.test(tool);
-        const known = x => dict[tool+"."+cmd.sub+" "+x] || dict[tool+" "+x];
+        const known = x => dict[tool+"."+sub+" "+x] || dict[tool+" "+x];
         const def = word.toLowerCase()===tool || word==="sudo" || /^(>>?|&&|\|)$/.test(word) ? dict[" "+word.toLowerCase()] : known(sql?word.toLowerCase():flag);
         const flags = /^-[a-zA-Z]{2,}$/.test(word) && [...word.slice(1)].map(c=>known("-"+c));
         let meaning = def ? t(...def) : flags && flags.every(Boolean) ? flags.map(d=>t(...d)).join(" · ")
@@ -401,7 +541,9 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
           : /^(~?\/|\.\.?\/)/.test(word) ? t("Path","Ruta")
           : !i ? t("Command or instruction","Orden o instrucción")
           : t("Name or value for ","Nombre o valor para ")+tool;
-        if (scoped && ["-n","--namespace"].includes(prev)) meaning = t("Project or namespace","Proyecto o espacio de nombres");
+        if(asksHelp(words,at) && i>=at) meaning=i===at?t(...usage):t("List available options","Muestra las opciones disponibles");
+        else if(i>0 && i<at) meaning=t("Run as another user or group","Ejecuta con otro usuario o grupo");
+        else if (scoped && ["-n","--namespace"].includes(prev)) meaning = t("Project or namespace","Proyecto o espacio de nombres");
         else if (scoped && !word.startsWith("-") && /^(configmaps?|cm|routes?|deployments?|pods?|po)$/.test(prev)) meaning = t("Resource name","Nombre del recurso");
         if (tool==="chmod" && /^[0-7]{3,4}$/.test(word)) meaning = t("Owner, group and others","Propietario, grupo y otros")+" · "+[...word.slice(-3)].map(n=>(n&4?"r":"-")+(n&2?"w":"-")+(n&1?"x":"-")).join(" ");
         lines.push(code(word)+" · "+meaning);
@@ -412,12 +554,14 @@ reload:Reload service configuration:Recarga la configuración del servicio`);
     return lines.join("\n");
   }
   function review(answer,item,lang) {
-    const r = grade.grade(answer,item,lang), t = language(lang);
+    const reference=String(item.answer||item.solution||"").trim();
+    const r = grade.grade(answer,{...item,answer:reference},lang), t = language(lang);
     const next = r.verdict==="right" ? t("Try it again from memory.","Inténtalo otra vez de memoria.") :
       r.verdict==="empty" ? t("Write your answer in the exercise.","Escribe tu respuesta en el ejercicio.") :
       steps(item,lang).slice(0,-1)[0] || t("Compare your attempt with the explanation.","Compara tu intento con la explicación.");
-    return [r.reason,next].filter(Boolean).join("\n");
+    const reason=reference && leakCheck(item,reference)(r.reason) ? "" : r.reason;
+    return [reason,next].filter(Boolean).join("\n");
   }
-  root.StudyCoach = {steps,explain,review};
+  root.StudyCoach = {steps,explain,review,safeHints};
   if (typeof module !== "undefined") module.exports = root.StudyCoach;
 })(typeof window==="undefined"?{}:window,typeof module==="undefined"?window.StudyGrade:require("./grade.js"));

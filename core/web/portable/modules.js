@@ -716,10 +716,11 @@ window.StudyModules = ctx => {
     } else if (l.variant && at.state === "variant") read.push(box(el("h3", "", t("Paper version", "Versión en papel")), rich(l.variant)));
     // Offline the environment is unknown, so both ways stay at hand.
     else if (l.variant && !env) read.push(detail(t("Without a machine", "Sin máquina"), rich(l.variant)));
-    const shown = Math.min(st.hints || 0, l.hints.length);
-    read.push(...l.hints.slice(0, shown).map((h, i) => el("div", "hint open", el("span", "hint-num", String(i + 1)), el("p", "", h))));
-    if (shown < l.hints.length) {
-      const hb = btn(t("Give me a hint", "Dame una pista") + ` · ${shown + 1}/${l.hints.length}`, () => {
+    const hints=StudyCoach.safeHints(l);
+    const shown = Math.min(st.hints || 0, hints.length);
+    read.push(...hints.slice(0, shown).map((h, i) => el("div", "hint open", el("span", "hint-num", String(i + 1)), el("p", "", h))));
+    if (shown < hints.length) {
+      const hb = btn(t("Give me a hint", "Dame una pista") + ` · ${shown + 1}/${hints.length}`, () => {
         ctx.state().labs[l.id] = { ...labState(l.id), hints: shown + 1 };
         ctx.save(); redraw();
       });
@@ -754,7 +755,7 @@ window.StudyModules = ctx => {
       roll.dataset.keep = "lab-roll:" + l.id;
       out.push(roll);
     }
-    out.push(ctx.tutor({...l,question:[l.title,l.statement,...l.tasks].join(" "),answer:l.solution,attempt:ui.paper.has(l.id) ? () => ui.draft[l.id] : null},
+    out.push(ctx.tutor({...l,question:[l.title,l.statement,...(l.tasks||[])].join(" "),answer:l.solution,attempt:ui.paper.has(l.id) ? () => ui.draft[l.id] : null},
       () => ui.result[l.id] && results(ui.result[l.id]).textContent),row(manual));
     return out;
   }
@@ -1281,7 +1282,7 @@ window.StudyModules = ctx => {
   }
   function aiLab(l) {
     const list = (title, rows) => rows.length ? [info(title), el("ul", "tasks", rows.map(x => el("li", "", x)))] : [];
-    return el("div", "stack", el("strong", "", KIND[l.kind]() + " · " + l.title), rich(l.statement), list(t("Tasks", "Tareas"), l.tasks), list(t("Hints", "Pistas"), l.hints),
+    return el("div", "stack", el("strong", "", KIND[l.kind]() + " · " + l.title), rich(l.statement), list(t("Tasks", "Tareas"), l.tasks), list(t("Hints", "Pistas"), StudyCoach.safeHints(l)),
       list(t("Checks", "Comprobaciones"), l.checks.map(({ id, type, label, hint, ...what }) => [label, [type, ...Object.values(what)].join(" "), hint].filter(Boolean).join(" · "))),
       [[t("Solution", "Solución"), l.solution], [t("Start again", "Volver a empezar"), l.rollback]].flatMap(([title, x]) => x ? [info(title), copyBox(x)] : []),
       l.variant ? [info(t("Paper version", "Versión en papel")), rich(l.variant)] : null);

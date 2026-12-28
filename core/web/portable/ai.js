@@ -16,7 +16,7 @@ window.StudyAI = (t, request, source) => {
   const guide = () => t("Course excerpts", "Fragmentos del curso");
   const isEs = () => t("en", "es") === "es";
   function redact(text) {
-    return String(text || "")
+    return (window.StudyGrade?.redact?.(text) ?? String(text || ""))
       .replace(/-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END[^\n-]*-----|$)/g, "[…]")
       .replace(/(\b[\w-]*(?:api[_-]?key|password|token|secret)[\w-]*["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:bearer|basic)\s+\S+|\S+)/gi, "$1[…]")
       .replace(/(\bauthorization["']?\s*[:=]\s*["']?(?:bearer|basic)\s+)[^\s"'$<{]+/gi, "$1[…]")
@@ -187,9 +187,9 @@ window.StudyAI = (t, request, source) => {
   let active;
   function help(input, result, extras, actions, connected = false) {
     let item = typeof input === "string" ? {question:input} : input;
-    const task = [item.screen,item.question || item.task || item.front].filter(Boolean).join("\n"), answer = String(item.answer || "").trim();
+    const task = [item.screen,item.question || item.task || item.front].filter(Boolean).join("\n"), answer = String(item.answer || item.solution || "").trim();
     const identity = JSON.stringify([location.pathname,location.search,document.documentElement.lang,Boolean(extras),task,answer,connected]);
-    if (active?.identity === identity && !!active.attempt===!!item.attempt && active.panel.open) {
+    if (active?.identity === identity && active.attempt===(item.attemptId ?? Boolean(item.attempt)) && active.panel.open) {
       active.update(item,result,extras,actions);
       return active.panel;
     }
@@ -250,6 +250,7 @@ window.StudyAI = (t, request, source) => {
     async function ask(kind) {
       if (pending.has(remote)) return;
       const ctx = context();
+      refs.replaceChildren();
       let stopped;
       await run(remote,async signal => {
         signal.addEventListener("abort",() => { stopped = signal.reason==="stopped"; });
@@ -283,6 +284,7 @@ window.StudyAI = (t, request, source) => {
       box.querySelector("button")?.click();
     });
     if (!answer) buttons.append(button(t("Find course excerpts","Buscar fragmentos del curso"),async () => {
+      refs.replaceChildren();
       try {
         const r = await request({mode:"excerpts",query:task.slice(0,600)});
         sources(r);
@@ -292,12 +294,12 @@ window.StudyAI = (t, request, source) => {
     const more = extras && node("details","",node("summary","",t("More practice","Más práctica")),
       connected && row(button(t("Similar exercise","Ejercicio similar"),() => ask("exercise")),button(t("Exam question","Pregunta de examen"),() => ask("quiz"))),extras);
     const panel = node("details","card ai-help",node("summary","",t("Help","Ayuda")),
-      node("div","stack",buttons,out,remote,connected && field,connected && attach,
+      node("div","stack",buttons,out,remote,(connected || !answer) && field,(connected || !answer) && attach,
         connected && note(t("Your AI receives this exercise, your attempt and relevant excerpts. Remove personal data first.","Tu IA recibirá el ejercicio, tu intento y fragmentos del curso. Quita antes los datos personales.")),
         row(connected && button(t("Ask my AI","Preguntar a mi IA"),() => ask(mode)),copy),more,refs));
     panel.ontoggle = () => {
       if (panel.open) {
-        active = {identity,panel,attempt:!!item.attempt,update:(fresh,next,links,save) => {
+        active = {identity,panel,attempt:item.attemptId ?? Boolean(item.attempt),update:(fresh,next,links,save) => {
           item=fresh; result=next; actions=save;
           if (links && extras) extras.replaceWith(links);
           extras=links;

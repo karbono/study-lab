@@ -51,12 +51,20 @@ document.querySelector("button").textContent = es ? "Entrar" : "Sign in";
 if (es) document.querySelector(".where span").textContent = "Es tu STUDY_API_TOKEN o, si no pusiste ninguna, la que se creó en el primer arranque. Para verla, ejecuta esto en el ordenador donde está Study Lab:";
 document.querySelector(".source span").textContent = es ? "código fuente" : "source code";
 document.querySelector("label").textContent = es ? "Clave de acceso" : "Access key";
-document.querySelector("form").onsubmit = async e => {
+const form = document.querySelector("form");
+const submit = form.querySelector("button");
+form.onkeydown = e => {
+  if (e.key === "Enter" && e.repeat) e.preventDefault();
+};
+form.onsubmit = async e => {
   e.preventDefault();
+  if (submit.disabled) return;
+  submit.disabled = true;
   try {
     const r = await fetch("/api/login",{method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({token:document.querySelector("#token").value})});
     if (r.ok) return location.replace(location.search==="?academy" ? "/portable/index.html" : (id => /^[a-z0-9][a-z0-9_-]{0,62}$/.test(id || "") ? "/c/"+id : "/")(new URLSearchParams(location.search).get("course")));
+    submit.disabled = false;
     if (r.status===401) {
       document.querySelector(".bad").textContent = es ? "La clave no es correcta. Compruébala con el comando de abajo." : "Wrong access key. Check it with the command below.";
       return;
@@ -66,6 +74,7 @@ document.querySelector("form").onsubmit = async e => {
       return;
     }
   } catch {
+    submit.disabled = false;
     document.querySelector(".bad").textContent = es ? "No se llega al servidor de Study Lab. Comprueba que está en marcha y vuelve a intentarlo." : "Cannot reach the Study Lab server. Check that it is running and try again.";
     return;
   }

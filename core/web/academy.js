@@ -325,7 +325,7 @@ window.StudyAcademy = (() => {
     return c.total ? t("Nothing pending. Come back whenever you like.", "Nada pendiente. Vuelve cuando quieras.") : t("This course has no chapters yet.", "Este curso no tiene capítulos todavía.");
   }
   let step = null, refit = null, keysBound = false, coverState = { revealed: false, answered: 0, hits: 0, status: "", statusBad: false, busy: false, progressCache: new Map(), openerDone: false };
-  const freshCard = () => Object.assign(coverState, { feedback: null, revealed: false, answered: 0, hits: 0, status: "", statusBad: false, openerDone: false, aside: [] });
+  const freshCard = () => Object.assign(coverState, { feedback: null, revealed: false, answered: 0, hits: 0, status: "", statusBad: false, openerDone: false, aside: [], draft: null });
   const cardInterval = level => [0, 1, 3, 7, 16, 35][level] * 86400000;
   function saveGlanceCache() {
     if (!rows) return;
@@ -440,9 +440,10 @@ window.StudyAcademy = (() => {
     }
     return { level, savedRemote };
   }
+  const promptKey=x=>x.key || JSON.stringify([x.unitId,x.unitTitle,x.question,x.answer]);
   function activePrompt(c) {
     // What could not be judged here steps aside, or the same card would come back for ever.
-    const seen = x => coverState.aside?.includes(x.key || x.question), next = Array.isArray(c.prompts) && c.prompts.find(x => !seen(x));
+    const seen = x => coverState.aside?.includes(promptKey(x)), next = Array.isArray(c.prompts) && c.prompts.find(x => !seen(x));
     if (next) return { item: next, isDue: true };
     if (c.opener && !coverState.openerDone && !seen(c.opener)) return { item: c.opener, isDue: false };
     return null;
@@ -547,15 +548,15 @@ window.StudyAcademy = (() => {
       const make = "/portable/index.html?view=create";
       const steps = [
         ["folder", t("Gather your material", "Reúne tu material"), t("Notes, PDF, EPUB, saved web pages or subtitles. If you have none, the app looks for free material with you.", "Apuntes, PDF, EPUB, webs guardadas o subtítulos. Si no tienes nada, la app busca contigo material libre.")],
-        ["coverage", t("Say what it is for", "Cuenta para qué lo quieres"), t("An exam, work or curiosity, the time you have and what you already know. «I do not know» is a good answer.", "Un examen, el trabajo o curiosidad, el tiempo que tienes y lo que ya sabes. «No lo sé» también vale.")],
+        ["coverage", t("Say what it is for", "Cuenta para qué lo quieres"), t("An exam, work or curiosity, the time you have and what you already know. “I do not know” is a good answer.", "Un examen, el trabajo o curiosidad, el tiempo que tienes y lo que ya sabes. «No lo sé» también vale.")],
         ["reference", t("Read the report", "Lee el informe"), t("What your sources cover, what repeats, what they contradict and what is missing.", "Qué cubren tus fuentes, qué se repite, en qué se contradicen y qué falta.")],
         ["check", t("Review, publish and study", "Revisa, publica y estudia"), t("Nothing enters the course until you approve it. You can add more material later without losing your progress.", "Nada entra en el curso hasta que lo apruebas. Luego puedes añadir más material sin perder el progreso.")]];
       return [el("section", "sec", el("h2", "", t("How a course is made", "Así se crea un curso")),
         el("ol", "pan pas guide guide-grid", steps.map(([ic, title, text], i) => el("li", "", el("span", "n ic-box", icon(ic)), el("span", "", el("b", "", (i + 1) + ". " + title), el("small", "muted", text)))))),
       el("div", "g2-equal",
         el("section", "pan", el("h2", "", t("Would you rather see it first?", "¿Prefieres verlo antes?")),
-          el("p", "", t("The app brings a small Linux course of its own. Leave the folder «Example · linux-en» selected and go through the whole path in a few minutes. Its exercises are prepared and corrected on a practice machine if you connect one.", "La app trae un pequeño curso de Linux propio. Deja elegida la carpeta «Ejemplo · linux-es» y recorre el proceso entero en unos minutos. Sus ejercicios se preparan y corrigen en una máquina de prácticas si conectas una.")),
-          plain("btn quiet", make, t("Try the example", "Probar con el ejemplo"))),
+          el("p", "", t("The app brings a small Linux course of its own. Leave the folder “Example · linux-en” selected and go through the whole path in a few minutes. Its exercises are prepared and corrected on a practice machine if you connect one.", "La app trae un pequeño curso de Linux propio. Deja elegida la carpeta «Ejemplo · linux-es» y recorre el proceso entero en unos minutos. Sus ejercicios se preparan y corrigen en una máquina de prácticas si conectas una.")),
+          plain("btn quiet", make + "&mode=own", t("Try the example", "Probar con el ejemplo"))),
         el("section", "pan", el("h2", "", t("Did you already have a Study Lab?", "¿Ya tenías un Study Lab?")),
           el("p", "", t("Bring your courses, your progress and your notes from your private copy.", "Trae tus cursos, tu progreso y tus notas desde tu copia privada.")),
           plain("btn quiet", "/portable/index.html?view=backup", t("Recover my copy", "Recuperar mi copia")))),
@@ -795,14 +796,18 @@ window.StudyAcademy = (() => {
         : null;
       const feedback=coverState.feedback;
       const ansBlock=feedback ? el("div","ac-ans"+(looksCode(feedback.item.answer)?" is-code":""),
-        said(feedback.verdict,feedback.reason),el("div","ac-ans-text",feedback.item.answer)) : null;
+        said(feedback.verdict,feedback.reason,feedback.item,feedback.response),el("div","ac-ans-text",feedback.item.answer)) : null;
       const controls=el("div","ac-card-actions",feedback
         ? button("btn ac-next",()=>{ coverState.feedback=null; renderStudy(c); },t("Next","Siguiente"))
-        : reviewField({...item,kind:item.answerKind||item.kind},c.prompts||[],r=>{
-          coverState.feedback={...r,item,isDue};
+        : reviewField({...item,kind:item.answerKind||item.kind},c.prompts||[],(r,response)=>{
+          coverState.draft=null;
+          coverState.feedback={...r,item,isDue,response};
           if(item.key && !c.native && r.verdict!=="unsure") handleGrade(c,item,isDue,r.verdict==="right");
-          else { (coverState.aside ||= []).push(item.key || item.question); renderStudy(c); }
-        },"",c.id));
+          else { (coverState.aside ||= []).push(promptKey(item)); renderStudy(c); }
+        },coverState.draft?.key===promptKey(item)?coverState.draft.value:"",c.id));
+      if(!feedback) controls.addEventListener("input",e=>{
+        if(e.target.matches(".grade-input")) coverState.draft={key:promptKey(item),value:e.target.value};
+      });
       if(coverState.busy) controls.inert=true;
 
       const statusNode = coverState.status ? el("p", "ac-card-status" + (coverState.statusBad ? " bad" : ""), coverState.status) : null;
@@ -812,7 +817,7 @@ window.StudyAcademy = (() => {
         el("div", "ac-card-top",
           el("span", "ac-card-kicker" + (isDue ? " is-due" : ""), kickerText),
           chapterLink),
-        el("p", "ac-q", item.question),
+        el("p", "ac-q", ticks(item.question)),
         ansBlock,
         controls,
         statusNode,
@@ -914,10 +919,14 @@ window.StudyAcademy = (() => {
       empty:t("Unanswered","Sin responder"),unsure:t("To check","Por comprobar")})[v];
   }
   // The verdict and its reason. What goes between backticks is code.
-  function said(v, reason="") {
-    const parts=String(reason).split("\x60");
+  // A text with its `code` shown as code. An odd mark leaves it as it came.
+  function ticks(text) {
+    const parts=String(text??"").split("\x60");
+    return parts.length%2 ? parts.map((x,i)=>i%2?el("code","",x):x) : [String(text)];
+  }
+  function said(v, reason="", item, response) {
     return el("p","grade-feedback is-"+v,el("strong","",gradeLabel(v)),
-      el("span","",parts.length%2 ? parts.map((x,i)=>i%2?el("code","",x):x) : reason));
+      el("span","",ticks(reason)), item && window.StudyReports?.unfair(v,item,response));
   }
   // What the exercise takes for granted, so nobody has to guess it.
   function given(c) {
@@ -959,25 +968,25 @@ window.StudyAcademy = (() => {
   }
   function assess(c, form, value) {
     if(form.type==="choice" && value && value!==c.answer) return {verdict:"wrong",reason:t("The selected answer belongs to another question.","La opción elegida responde a otra pregunta.")};
-    // The piece is judged inside its command, so a short name or another spelling of an option counts too.
-    if(form.whole) return StudyGrade.grade(value.trim()?form.gap.replace("____",()=>value.trim()):"",c,ctx.lang());
-    const r=StudyGrade.grade(value,form.type==="gap"?{answer:form.answer,kind:"text"}:c,ctx.lang());
-    // A name has one spelling. An everyday word may have a synonym that is just as good.
-    if(form.type==="gap" && r.verdict==="unsure") return {verdict:/[\d_./:-]|\p{Ll}\p{Lu}|^\p{Lu}{2,}$/u.test(form.answer) && /^\S+$/.test(value.trim())?"wrong":"unsure",
-      reason:t("The missing term was ","Faltaba el término ")+form.answer+"."};
-    return r;
+    if(form.type!=="gap") return StudyGrade.grade(value,c,ctx.lang());
+    const full=StudyGrade.grade(StudyGrade.responseFor(form,value),c,ctx.lang());
+    if(form.whole || full.verdict!=="unsure") return full;
+    // A synonym can fill an ordinary gap. Uppercase or punctuation alone
+    // is not evidence that an unrecognised answer was a mistake.
+    const term=StudyGrade.grade(value,{answer:form.answer,kind:"text"},ctx.lang());
+    return term.verdict==="right" && !StudyGrade.isCommand(c) ? term : full;
   }
   function reviewField(c,pool,submit,value="",course=new URLSearchParams(location.search).get("course")) {
     const touch=matchMedia("(pointer: coarse)").matches, seed=(c.key||c.id)+new Date().toDateString();
     const form=touch && StudyGrade.piece(c,seed) || StudyGrade.form(c,pool,c.key||c.id), node=el("div","grade-review");
     const check=button("btn grade-check",()=>send(value),t("Check","Comprobar"));
-    async function send(x) {
+    async function send(x,shown=false) {
       if(node.inert) return;
       node.inert=true;
       let r=assess(c,form,x);
-      if(r.verdict==="unsure" && course && ctx.catalog()?.ai==="api" && !ctx.catalog().offline) {
+      if(r.verdict==="unsure" && !shown && course && ctx.catalog()?.ai==="api" && !ctx.catalog().offline) {
         check.textContent=t("Checking with AI…","Consultando a la IA…");
-        const [reply]=await askGrade(course,[{...c,question:c.question||c.front,response:x}]);
+        const [reply]=await askGrade(course,[{...c,question:c.question||c.front,response:StudyGrade.responseFor(form,x)}]);
         if(!node.isConnected) return;  // another card is on screen by now
         if(reply && reply.verdict!=="unsure") r=reply;
       }
@@ -989,11 +998,12 @@ window.StudyAcademy = (() => {
     });
     check.disabled=!value.trim();
     field.onkeydown=e=>{
+      if(e.repeat && e.key==="Enter") { e.preventDefault();return; }
       if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing && e.target.matches("input,textarea")) {
         e.preventDefault(); check.click();
       }
     };
-    const reveal=button("btn quiet session-reveal recall-show",()=>send(""),t("Show answer","Ver respuesta"));
+    const reveal=button("btn quiet session-reveal recall-show",()=>send(value,true),t("Show answer","Ver respuesta"));
     node.append(...[form.whole?null:given(c),field].filter(Boolean),el("div","row grade-actions",form.type!=="choice"?check:null,reveal));
     return node;
   }
@@ -1005,7 +1015,7 @@ window.StudyAcademy = (() => {
     try {
       const response=await fetch("/api/study",{method:"POST",headers:{"Content-Type":"application/json"},
         signal:AbortSignal.timeout(90000),body:JSON.stringify({course,lang:ctx.lang(),action:"tutor",mode:"grade",
-          items:fits.map(i=>rows[i])})});
+          items:fits.map(i=>rows[i])},(_,v)=>typeof v==="string"?StudyGrade.redact(v):v)});
       if(response.ok) {
         const r=await response.json();
         if(r.ai && !r.small) StudyGrade.read(r.answer,fits.map(i=>items[i])).forEach((v,k)=>{out[fits[k]]=v;});
@@ -1155,7 +1165,10 @@ window.StudyAcademy = (() => {
     const slot = el("div", "foot-install");
     slot.id = "foot-install";
     const row = (view, name, text) => plain("foot-row", "/portable/index.html?view=" + view, el("span", "nav-ic", icon(name)), el("span", "nav-label", text));
-    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("ai", "spark", t("Your AI", "Tu IA")), row("target", "practice", t("Machines", "Máquinas")), row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("credits", "reference", t("Credits", "Créditos"))], slot, out);
+    const received = row("inbox","archive",t("Received reports","Fallos recibidos"));
+    received.className += " reports-inbox";
+    received.hidden = !window.StudyReports?.inbox();
+    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("ai", "spark", t("Your AI", "Tu IA")), row("target", "practice", t("Machines", "Máquinas")), row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("reports","reference",t("Error reports","Avisos de fallos")), received, row("credits", "reference", t("Credits", "Créditos"))], slot, out);
     node.replaceChildren(...[el("div", "foot-picks", themePick, langPick), extra, more].filter(Boolean));
     news(node, row);
     if (focusId) node.querySelector("#" + (window.CSS && CSS.escape ? CSS.escape(focusId) : focusId))?.focus({ preventScroll: true });
@@ -1425,6 +1438,6 @@ window.StudyAcademy = (() => {
   }
     return {
       theme, setTheme, paintTheme, syncTheme, sidebar, sideNames, openMenu, ask, watch, opened, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence, forgetCourseStorage,
-      gradeLabel, said, given, points, answerField, reviewField, assess, askGrade, ring, foot, iso, spread, icon, style, el, button, t, photo
+      gradeLabel, ticks, said, given, points, answerField, reviewField, assess, askGrade, ring, foot, iso, spread, icon, style, el, button, t, photo
     };
 })();

@@ -55,8 +55,9 @@ Cada subcarpeta de `inbox/` aparece como opción en **Crear curso**. Para usar o
 
 Los subtítulos se usan tal cual. Para transcribir lo que no los tenga, construye con Whisper y marca la opción al crear el curso. Necesita memoria y tiempo, y descarga un modelo.
 
+Pon `WHISPER=1` en `.env` y reconstruye la imagen.
+
 ```sh
-echo WHISPER=1 >> .env
 docker compose up -d --build
 ```
 
@@ -114,26 +115,27 @@ La cola es la carpeta `.queue` del volumen de progreso, que pertenece al usuario
 
 Lo más cómodo es **Más → Copia privada**, en el menú: un repositorio Git privado que se actualiza solo. No incluye la clave de acceso, las máquinas, los borradores ni los ficheros originales.
 
-Los cursos y el progreso están en dos volúmenes de Docker. Para copiarlo todo (llevan la clave de acceso y las claves SSH de laboratorio que tengas, así que guarda la copia en privado):
+Para copiar los cursos y el progreso, cierra las pestañas de estudio y espera a que terminen las tareas. Usa una carpeta nueva fuera de la instalación, distinta en cada copia. La copia contiene la clave de acceso y puede incluir claves SSH. Guárdala en privado.
 
 ```sh
-mkdir -p backup
-docker compose cp study:/app/courses backup/
-docker compose cp study:/app/progress backup/
+mkdir ../study-backup
+docker compose cp study:/app/courses ../study-backup/
+docker compose cp study:/app/progress ../study-backup/
 ```
 
-`docker compose down` los conserva. `docker compose down -v` los borra. Si dos dispositivos cambian lo mismo, **Cuaderno → Copias locales** guarda las diez últimas versiones.
+Comprueba que están las dos carpetas. Guarda aparte `.env`, `inbox`, `models` y cualquier carpeta externa que uses.
+
+Si dos dispositivos cambian lo mismo, **Cuaderno → Copias locales** guarda las diez últimas versiones.
+
+**Desinstalar.** Desde la carpeta original, `docker compose down` quita los contenedores y conserva los volúmenes. Para borrar también los cursos, el progreso y las claves de esos volúmenes, usa `docker compose down -v` solo tras comprobar la copia. Los archivos de tu equipo siguen en su sitio. Revisa la carpeta antes de eliminarla.
 
 ## Actualizar
 
 Cuando hay una versión nueva, el menú lo dice. En **Más → Actualizaciones** lees qué trae y la instalas con un botón. Study Lab comprueba que está firmada, la arranca aparte para ver que funciona, guarda una copia de tu progreso y cambia. Si no arranca, vuelve sola a la que tenías, y desde la misma página puedes volver atrás cuando quieras.
 
-De vez en cuando una versión necesita programas nuevos en la imagen. La página lo avisa y entonces se hace a mano, en la carpeta de Study Lab:
+**Actualizar con un ZIP.** Haz una [copia](#copias). En la carpeta original ejecuta `docker compose down`. Descomprime la nueva versión aparte. Cambia el nombre de la carpeta antigua y coloca la nueva en la misma ruta con el mismo nombre. Recupera `.env`, `inbox`, `models` y `vm/.vagrant` de la anterior si los usabas. Así Compose encuentra los mismos volúmenes. Abre un terminal nuevo junto al nuevo `compose.yml` y ejecuta `docker compose up -d --build`. Comprueba tus cursos antes de retirar la carpeta anterior. Si la academia aparece vacía, revisa la ruta y el nombre del proyecto de Compose.
 
-```sh
-git pull
-docker compose up -d --build
-```
+Si instalaste con Git y tienes acceso al repositorio, puedes usar `git pull --ff-only` y luego `docker compose up -d --build`.
 
 - `STUDY_UPDATES=0` en `.env` apaga la búsqueda diaria y el botón.
 - `STUDY_UPDATE_SOURCE` cambia de dónde salen las versiones: una dirección HTTPS o una carpeta del contenedor con `release.json`, `release.json.sig` y `study-lab.tar.gz`. Tienen que estar firmadas con la misma clave.

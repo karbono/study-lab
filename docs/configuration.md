@@ -55,8 +55,9 @@ Each subfolder of `inbox/` appears as an option in **Create course**. For anothe
 
 Subtitles are used as they are. To transcribe what has none, build with Whisper and tick the option when you create the course. It needs memory and time, and downloads a model.
 
+Set `WHISPER=1` in `.env` and rebuild the image.
+
 ```sh
-echo WHISPER=1 >> .env
 docker compose up -d --build
 ```
 
@@ -114,26 +115,27 @@ The queue is the folder `.queue` of the progress volume, which belongs to user 1
 
 The easy way is **More → Private copy**, in the menu: a private Git repository that updates itself. It leaves out the access key, the machines, the drafts and the original files.
 
-Courses and progress live in two Docker volumes. To copy everything, access key and any lab SSH keys included, so keep the copy private:
+To back up courses and progress, close your study tabs and wait for pending jobs to finish. Use a new folder outside the installation, a different one each time. Keep it private. It contains the access key and may include SSH keys.
 
 ```sh
-mkdir -p backup
-docker compose cp study:/app/courses backup/
-docker compose cp study:/app/progress backup/
+mkdir ../study-backup
+docker compose cp study:/app/courses ../study-backup/
+docker compose cp study:/app/progress ../study-backup/
 ```
 
-`docker compose down` keeps them. `docker compose down -v` deletes them. When two devices change the same thing, **Notebook → Local copies** keeps the last ten versions.
+Check that both folders are present. Back up `.env`, `inbox`, `models` and any external folders separately.
+
+When two devices change the same thing, **Notebook → Local copies** keeps the last ten versions.
+
+**Uninstall.** In the original folder, `docker compose down` removes the containers and keeps the volumes. To delete the courses, progress and keys in those volumes too, use `docker compose down -v` only after verifying your backup. Local files remain on your computer. Check the installation folder before deleting it.
 
 ## Update
 
 When there is a new version, the menu says so. In **More → Updates** you read what it brings and install it with one button. Study Lab checks that it is signed, starts it apart to see that it works, keeps a copy of your progress and changes over. If it does not start, the one you had comes back by itself, and you can return to it from the same page at any time.
 
-Now and then a version needs new programs in the image. The page tells you, and then it is done by hand, in the folder of Study Lab:
+**Update from a ZIP.** Make a [backup](#backup). Run `docker compose down` in the original folder. Extract the new release separately. Rename the old folder and put the new one at the same path with the same name. Bring over `.env`, `inbox`, `models` and `vm/.vagrant` if you used them. This lets Compose find the same volumes. Open a new terminal next to the new `compose.yml` and run `docker compose up -d --build`. Check your courses before removing the old folder. If the academy looks empty, check the path and Compose project name.
 
-```sh
-git pull
-docker compose up -d --build
-```
+If you installed with Git and have repository access, you can run `git pull --ff-only` followed by `docker compose up -d --build`.
 
 - `STUDY_UPDATES=0` in `.env` turns off the daily look and the button.
 - `STUDY_UPDATE_SOURCE` changes where versions come from: an HTTPS address or a folder of the container with `release.json`, `release.json.sig` and `study-lab.tar.gz`. They have to be signed with the same key.

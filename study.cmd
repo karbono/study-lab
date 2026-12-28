@@ -2,6 +2,8 @@
 rem The machines of Study Lab from the terminal: .\study.cmd --help
 setlocal
 cd /d "%~dp0"
+if /I "%~1"=="informe" goto report
+if /I "%~1"=="report" goto report
 set "ask="
 if /I "%~1"=="--help" set "ask=1"
 if /I "%~1"=="-h" set "ask=1"
@@ -29,3 +31,6 @@ echo The machines of Study Lab from the terminal.
 echo Usage: .\study.cmd [--help] [arguments passed to the lab]
 echo The server always runs inside Docker. Start it with docker compose up -d, then run a command.
 exit /b 0
+:report
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0tools\report.ps1"
+exit /b %ERRORLEVEL%
