@@ -398,7 +398,10 @@ def install(folder,ident,what,progress=lambda name:None):
     if "systemd" not in m["caps"] and any(SOFTWARE[x].get("systemd") for x in what["software"]):
         raise machines.MachineError("nosystemd")
     passwords = {x:have.get(x,{}).get("password") or credential(x,_password(folder,m,x)) for x in what["software"] if SOFTWARE[x].get("user")}
-    for name,label,script in steps(what,m["user"],passwords):
+    user = m.get("inside_user","") if m.get("inside") else m["user"]
+    if m.get("inside") and not machines._USER.fullmatch(user):
+        raise machines.MachineError("noroot")
+    for name,label,script in steps(what,user,passwords):
         progress(label or name)
         if name in have and name in SOFTWARE:
             continue

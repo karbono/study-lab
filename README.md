@@ -73,8 +73,30 @@ Open **Practise → Machines** and choose:
 | --- | --- | --- |
 | **The one from Study Lab** | Set `COMPOSE_PROFILES=lab` in `.env` and `docker compose up -d --build` | Files, users, permissions, network, web |
 | **Virtual machines on your computer** | `cd vm` and `vagrant up` ([guide](vm/README.md)) | Everything: services, disks, SELinux, firewall |
-| **Virtual machines on your Proxmox** | Run [one script](vm/README.md#on-your-proxmox) there. Then create, start and clean them from the web, also from your own ISOs | The same, on your server |
-| **One you already have** | Its address in the web, and one command to paste on it | Any Linux with SSH |
+| **Virtual machines on your Proxmox** | Write its address and [enter once](vm/README.md#on-your-proxmox). Then create, start and clean them from the web, also from your own ISOs | The same, on your server |
+| **One you already have** | In VMware, Nutanix, XCP-ng, oVirt, Hyper-V, the cloud or a mini PC: choose it from the list or write its address. [Step by step](providers/README.md#connect-your-machine-from-the-web) | Any Linux with SSH |
+| **A container** | In Docker, Podman, LXC, Incus, Kubernetes or OpenShift. [Step by step](providers/README.md#a-container) | Files, users, packages and programs |
+
+<details>
+<summary>All platforms, step by step</summary>
+
+1. In **Practise → Machines**, choose a route below and find the host.
+2. Verify its fingerprint in a trusted console. Search the list by name and select **Use this one**.
+3. For Linux, choose an IP, verify the SSH fingerprint and use a private key, password or the command shown. [Machine guide](providers/README.md#connect-your-machine-from-the-web).
+
+| Where it runs | Choose in Machines | Next step |
+| --- | --- | --- |
+| Proxmox VE | On my Proxmox | Verify the fingerprint and pick a VM or LXC. Use **Prepare and connect** only to enable creation |
+| vCenter, vSphere, ESXi, Nutanix AHV, XCP-ng, XenServer, oVirt, OLVM, RHV | Virtualisation platform | Select the service and verify its certificate |
+| Hyper-V | Virtualisation platform | Check SSH on Windows and use a local or domain account |
+| OpenStack | Virtualisation platform | Enter the Keystone and Nova URLs and verify both fingerprints |
+| KVM/libvirt, VirtualBox, VMware Workstation or Fusion | Machines on another host | Connect the Linux host over SSH and browse the list |
+| Docker, Podman, Proxmox LXC, LXD, Incus, Kubernetes, OpenShift, k3s | Machines on another host | Connect the host that manages them and select a container |
+| AWS, Azure, Google Cloud, Hetzner, DigitalOcean, Oracle Cloud, OVH | Any other machine | Open the address and user guide, select the provider and use the image key |
+| WSL 2, Multipass, UTM, OrbStack or any Linux with SSH | Any other machine | Open the guide, find the IP and check that Study Lab can reach it |
+| Local computer without guests | The one from Study Lab or A new one on this computer | Follow the Docker or Vagrant command on screen |
+
+</details>
 
 | Machines | Checked by itself |
 | :---: | :---: |

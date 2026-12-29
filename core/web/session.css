@@ -401,6 +401,12 @@ body.recall-on { overflow: hidden; }
 .grade-feedback.is-right strong { background:var(--ok-soft); color:var(--ok); }
 .grade-feedback:is(.is-wrong,.is-empty) strong { background:color-mix(in srgb,var(--bad) 14%,transparent); color:var(--bad); }
 .grade-feedback.is-unsure strong { background:color-mix(in srgb,var(--muted) 18%,transparent); color:var(--text); }
+.grade-solution {
+  color:inherit; background:color-mix(in srgb,var(--view) 24%,transparent);
+  text-decoration:underline .12em var(--view); text-underline-offset:.18em;
+  border-radius:.18em; font-weight:700;
+}
+.grade-solution.is-gap { background:#ffe08a; color:#261b04; text-decoration-color:currentColor; }
 .grade-feedback code { overflow-wrap:anywhere; }
 .grade-gap.is-code { font-family:var(--mono); white-space:pre-wrap; padding:.75rem .95rem; border-radius:12px; background:var(--panel); border:1px solid var(--wire); }
 .grade-given { margin:0; font-size:.95rem; overflow-wrap:anywhere; }

@@ -23,6 +23,12 @@ input[type=file]{padding:.4rem}
 /* ---- practice machines ---- */
 .tiles.ways{grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr))}
 .machine-note{margin:0;color:var(--muted);overflow-wrap:anywhere}
+#update-status:not(:empty){
+  margin-top:1rem;padding:.75rem .9rem;border-radius:.65rem;
+  background:color-mix(in srgb,currentColor 8%,transparent);
+}
+#update-status.working{display:flex;align-items:center;color:var(--text);background:color-mix(in srgb,var(--view) 12%,transparent)}
+#update-status.working::before{flex:none}
 .machine-note:empty{display:none}
 .machine-note.bad{color:var(--bad)}
 .machine-note.working::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.5em;border:2px solid var(--view);border-right-color:transparent;border-radius:50%;vertical-align:-.08em;animation:turn .9s linear infinite}
@@ -731,3 +737,12 @@ details.card[open]>summary::after{transform:rotate(90deg)}
 .file-btn{min-height:41px;border:1.5px solid var(--control);font-weight:620;padding:0 .95rem}
 
 body[data-page="mock"] .answer, .drill-term-pane .answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.roster { max-height: 55vh; overflow-y: auto; overflow-wrap: anywhere; }
+.roster > .row { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.roster .grow { min-width: 7rem; }
+@media (max-width: 600px) { #machine-add .cmd pre { padding: 3.4rem .8rem 1rem; } }
+#machine-add :is(select, input, button), .roster button { max-width: 100%; min-width: 0; min-height: 44px; overflow-wrap: anywhere; }
+#machine-add :is(input, select) { font-size: 1rem; width: 100%; }
+#machine-add .wide-code { overflow-wrap: anywhere; white-space: normal; }
+#machine-add .create-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }

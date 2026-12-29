@@ -855,7 +855,7 @@ test("an ungraded mock keeps the last score, and a rejected check leaves a manua
   const source=read("core/web/portable/app.js").match(/function mock\(\) \{[\s\S]*?\n\}/)[0];
   const ctx={...dom,view,state,id:"demo",page:"mock",cards:[{key:"one",question:"Task",answer:"Answer"}],exercises:[],
     catalog:{ai:"api"},t:en=>en,head:dom.info,p:dom.info,isTemplateQ:()=>false,save:()=>saved.push(state.score),
-    StudyGrade:require("../core/web/grade"),StudyAcademy:{said:dom.info,ticks:x=>[x],points:()=>0,askGrade:async()=>{throw Error("offline");}},
+    StudyGrade:require("../core/web/grade"),StudyAcademy:{said:dom.info,solution:x=>x,ticks:x=>[x],points:()=>0,askGrade:async()=>{throw Error("offline");}},
     show:page=>shown.push(page),grade:()=>assert.fail("unsure was counted")};
   vm.createContext(ctx);
   vm.runInContext(source,ctx);

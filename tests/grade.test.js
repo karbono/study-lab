@@ -349,3 +349,40 @@ test("what is copied for an AI hides keys and keeps ordinary words",()=>{
 test("two options are not the one that was asked for",()=>{
   assert.notEqual(G.grade("option --force --dry-run",{question:"Topic · Fill in: Use ____ to try it first.",answer:"--dry-run"},"en").verdict,"right");
 });
+
+test("an unrelated word is not an OpenShift command",()=>{
+  for(const tool of ["oc","kubectl"]) {
+    check(tool+" get route shop -n study-ocp","patatas","wrong");
+    check(tool+" get pods","kview --all","unsure");
+  }
+  assert.doesNotMatch(G.grade("kview --all",{kind:"cmd",answer:"oc get pods"},"es").reason,/podría valer/);
+});
+
+test("mobile command gaps distinguish invalid switches from equivalent options",()=>{
+  const ctx={window:{},StudyGrade:G};
+  require("node:vm").runInNewContext(fs.readFileSync(path.join(root,"core/web/academy.js"),"utf8"),ctx);
+  const A=ctx.window.StudyAcademy;
+  const project={kind:"cmd",question:"Use project",answer:"oc project -q"};
+  const gap=G.piece(project);
+  assert.equal(gap.answer,"-q");
+  assert.equal(A.assess(project,{...gap,gap:"/usr/bin/oc project ____"},"-2").verdict,"wrong");
+  for(const value of ["-42","-42 demo"]) {
+    assert.equal(A.assess(project,gap,value).verdict,"wrong");
+  }
+  assert.equal(A.assess(project,{type:"text"},"-42 demo test").verdict,"wrong");
+  for(const value of ["-q","--short"]) assert.equal(A.assess(project,gap,value).verdict,"right");
+  const list={kind:"cmd",question:"Use -o yaml",answer:"oc get pods -n demo -o yaml"};
+  for(const seed of [0,1]) {
+    const form=G.piece(list,seed);
+    assert.equal(A.assess(list,form,"sandcastle").verdict,"wrong");
+    const valid=form.answer==="-n"?"--namespace":"get";
+    assert.equal(A.assess(list,form,valid).verdict,"right");
+  }
+  const tar={kind:"cmd",question:"Extract archive",answer:"tar -xf archive.tar"};
+  const tarGap={type:"gap",whole:true,gap:"tar ____ archive.tar",answer:"-xf"};
+  for(const value of ["xvf","xaf"]) assert.equal(A.assess(tar,tarGap,value).verdict,"unsure");
+  assert.equal(A.assess({kind:"cmd",question:"Extract archive",answer:"tar -xvf archive.tar"},{type:"gap",whole:true,gap:"tar ____ archive.tar",answer:"-xvf"},"xvf").verdict,"right");
+  assert.equal(A.assess({kind:"cmd",question:"List processes",answer:"ps -ef"},{type:"gap",whole:true,gap:"ps ____",answer:"-ef"},"aux").verdict,"unsure");
+  assert.equal(A.assess({kind:"cmd",question:"Commit",answer:'git commit -m "msg"'},{type:"gap",whole:true,gap:'git commit ____ "msg"',answer:"-m"},"sandcastle").verdict,"wrong");
+  assert.equal(A.assess({kind:"cmd",question:"Search",answer:"grep -i foo bar"},{type:"gap",whole:true,gap:"grep ____ foo bar",answer:"-i"},"patatas").verdict,"wrong");
+});

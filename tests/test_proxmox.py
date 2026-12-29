@@ -42,7 +42,7 @@ class Fake(ThreadingHTTPServer):
         self.fingerprint = ":".join(digest[i:i+2] for i in range(0,64,2))
         self.vms = {100:{"description":"somebody else's","state":"running"}}
         self.files = {"own:iso/rhel-10.2-x86_64-dvd.iso":b"","own:iso/windows.iso":b""}
-        self.log,self.auth,self.works,self.full,self.busy,self.next = [],[],True,False,0,101
+        self.log,self.auth,self.works,self.full,self.busy,self.next,self.admin = [],[],True,False,0,101,None
 
     def handle_error(self,request,client):
         pass  # the client hangs up when the certificate is another one
@@ -69,7 +69,9 @@ class Handler(BaseHTTPRequestHandler):
         body = {} if upload else {k:v[0] for k,v in parse_qs(raw.decode()).items()}
         path = self.path.removeprefix("/api2/json")
         s.auth.append(self.headers.get("Authorization"))
-        if self.headers.get("Authorization")!=f"PVEAPIToken=study-lab@pve!app={SECRET}":
+        if s.admin and (answer := s.admin(self.command,path,body,self.headers)) is not None:
+            return self.reply(*answer)
+        if not re.fullmatch(r"PVEAPIToken=study-lab@pve!(app|web-[0-9a-f]{16})="+SECRET,self.headers.get("Authorization") or ""):
             return self.reply(status=401)
         if self.command!="GET":
             s.log.append((self.command,path,body))
@@ -78,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(status=596)
         if path=="/cluster/nextid":
             return self.reply(str(s.next))
-        if path=="/nodes/pve/storage/own/status":
+        if path in ("/nodes/pve/storage/own/status","/nodes/pve/storage/study-lab-pve/status"):
             return self.reply({"content":"iso,import"})
         if path.startswith("/nodes/pve/storage?"):
             return self.reply([{"storage":"own"}])
@@ -185,7 +187,7 @@ class Machines(unittest.TestCase):
         self.act(action="create",name="My lab",system="almalinux-9",memory=2048,cores=2,disk=32)
         self.assertEqual(proxmox.job["error"],"")
         vm = self.pve.vms[101]
-        self.assertEqual((vm["memory"],vm["cores"],vm["scsi1"],vm["state"],vm["name"],vm["snapshot"],vm["size"],vm["net0"]),("2048","2","fast:5,backup=0","running","my-lab","clean","32G","virtio,bridge=vmbr0,tag=5"))
+        self.assertEqual((vm["memory"],vm["cores"],vm["scsi1"],vm["state"],vm["name"],vm["snapshot"],vm["size"],vm["net0"]),("2048","2","fast:5,backup=0,serial=RHCSALAB","running","my-lab","clean","32G","virtio,bridge=vmbr0,tag=5"))
         self.assertIn("import-from=own:import/study-lab-almalinux-9.qcow2",vm["scsi0"])
         # The answer disc was there for the first start only, and it holds the key of the app.
         disc, = (v for k,v in self.pve.files.items() if "study-lab-cloud" in k)
@@ -381,6 +383,316 @@ STUBS = {
 case "$*" in *" list "*) echo "[]";; "role add"*GuestAgent*) [ -z "$OLD" ] || exit 1;; *"token add"*) echo '{"value":"%s"}';; esac''' % SECRET,
     "openssl":'echo "sha256 Fingerprint=%s"' % ":".join(["AB"]*32),
 }
+
+
+class Admin:
+    """What Proxmox answers to an administrator. Everything written is noted."""
+    def __init__(self,second=False,version="9.1.2",power=True):
+        self.roles,self.acl,self.users,self.pools = [],[],[dict(userid="root@pam")],[]
+        self.tokens,self.storages,self.fail_delete = [dict(tokenid="app")],None,set()
+        self.second,self.version,self.power,self.wrote,self.logins,self.drives = second,version,power,[],[],[dict(storage="local",content="iso,vztmpl"),dict(storage="fast",content="images",active=1,avail=9e10)]
+
+    def __call__(self,method,path,body,headers):
+        if path=="/access/ticket":
+            self.logins.append(body)
+            if body.get("tfa-challenge"):
+                return (dict(ticket="PVE:root@pam:AA+/=",CSRFPreventionToken="csrf"),) if body["password"]=="totp:123456" else (None,401)
+            if (body["username"],body["password"])!=("root@pam","p4ss word&é"):
+                return None,401
+            return (dict(ticket="PVE:!tfa!%7B%22totp%22%3Atrue%7D:x",NeedTFA=1,CSRFPreventionToken="no") if self.second else dict(ticket="PVE:root@pam:AA+/=",CSRFPreventionToken="csrf"),)
+        cookie,token = headers.get("Cookie"),headers.get("Authorization")
+        if cookie!="PVEAuthCookie=PVE%3Aroot%40pam%3AAA%2B%2F%3D" and token!="PVEAPIToken=root@pam!study=abc":
+            return None  # the limited user, as in the other tests
+        if method!="GET":
+            if cookie and headers.get("CSRFPreventionToken")!="csrf":
+                return None,401
+            if not self.power:
+                return None,403
+            self.wrote.append((method,path,body))
+            if method=="DELETE" and path in self.fail_delete:
+                return None,500
+            return (dict(value=SECRET) if "/token/web-" in path and method=="POST" else None,)
+        return {"/version":(dict(version=self.version),),"/nodes":([dict(node="pve",status="online"),dict(node="gone",status="offline")],),
+                "/nodes/pve/storage?content=images&enabled=1":(self.drives[1:],),"/nodes/pve/storage":(self.drives,),"/storage":(self.drives if self.storages is None else self.storages,),
+                "/nodes/pve/network?type=any_local_bridge":([dict(iface="vmbr1"),dict(iface="vmbr0")],),"/pools":(self.pools,),"/access/roles":(self.roles,),"/access/acl":(self.acl,),"/access/users":(self.users,),
+                "/cluster/resources?type=vm":([dict(vmid=100,name="mine",node="pve",type="qemu",status="running"),dict(vmid=200,name="box",node="pve",type="lxc",status="running"),dict(vmid=300,name="quiet",node="pve",type="qemu",status="stopped"),dict(vmid=9,name="base",node="pve",type="qemu",template=1)],),
+                "/access/users/study-lab@pve/token":(self.tokens,),"/nodes/pve/status":(dict(cpuinfo=dict(flags="sse avx2")),),
+                "/nodes/pve/qemu/100/agent/network-get-interfaces":(dict(result=[{"name":"docker0","ip-addresses":[{"ip-address-type":"ipv4","ip-address":"172.17.0.1"}]},{"name":"eth0","ip-addresses":[{"ip-address-type":"ipv4","ip-address":"192.0.2.8"}]}]),),
+                "/nodes/pve/lxc/200/interfaces":([dict(name="lo",inet="127.0.0.1/8"),dict(name="eth0",inet="192.0.2.9/24",inet6="2001:db8::2/64")],)}.get(path,(None,500))
+
+
+@unittest.skipUnless(shutil.which("openssl"),"needs openssl")
+class FromThePage(Machines):
+    """Connecting without a terminal: the address, the identity and entering once."""
+    for name in [x for x in dir(Machines) if x.startswith("test_")]:
+        locals()[name] = None
+    del name
+
+    def enter(self,**more):
+        where = self.act(action="find",host=f"https://127.0.0.1:{self.pve.server_port}/#v1:0")
+        self.assertEqual(where["fingerprint"],self.pve.fingerprint)
+        return self.act(**{**dict(where,action="enter",user="root",password="p4ss word&é"),**more})
+
+    def setUp(self):
+        super().setUp()
+        self.pve.vms[100]["description"] = "somebody else's"
+        self.admin = self.pve.admin = Admin()
+        self.addCleanup(proxmox.leave)
+
+    def test_from_the_address_to_a_machine(self):
+        got = self.enter()
+        self.assertEqual(got["nodes"],[dict(name="pve",storages=[dict(name="fast",free=90000000000)],bridges=["vmbr0","vmbr1"])])
+        self.assertEqual([x["name"] for x in got["others"]],["box","mine","quiet"])
+        self.assertEqual(self.admin.wrote,[],"looking changes nothing")
+        with patch.object(proxmox.logging,"warning") as said:
+            shown = self.act(action="setup",session=got["session"],node="pve",storage="fast",bridge="vmbr0",vlan=5)
+        said.assert_not_called()
+        self.assertEqual((shown["connected"],shown["error"]),(True,""))
+        kept = (self.folder/"proxmox.json").read_text()
+        for never in ("p4ss","csrf","PVE:root","root@pam"):
+            self.assertNotIn(never,kept+json.dumps(shown)+json.dumps(got))
+        saved = json.loads(kept)
+        self.assertRegex(saved["token"],r"^study-lab@pve!web-[0-9a-f]{16}$")
+        self.assertEqual({k:saved[k] for k in ("secret","storage","files","bridge","vlan","cpu","node")},dict(secret=SECRET,storage="fast",files="study-lab-pve",bridge="vmbr0",vlan=5,cpu=3,node="pve"))
+        # The session is over.
+        with self.assertRaisesRegex(machines.MachineError,"expired"):
+            self.act(action="setup",session=got["session"],node="pve",storage="fast",bridge="vmbr0")
+
+    def test_the_permissions_are_the_ones_of_the_script(self):
+        got = self.enter()
+        self.act(action="setup",session=got["session"],node="pve",storage="fast",bridge="vmbr0")
+        acl = {(b["path"],b["roles"],b["users"]) for m,p,b in self.admin.wrote if p=="/access/acl"}
+        who = "study-lab@pve"
+        self.assertEqual({b["tokens"] for m,p,b in self.admin.wrote if p=="/access/acl"},{proxmox.load(self.folder)["token"]})
+        self.assertEqual([b["privsep"] for m,p,b in self.admin.wrote if "/token/web-" in p and m=="POST"],["1"])
+        self.assertEqual(acl,{("/pool/study-lab","StudyLab",who),("/storage/fast","PVEDatastoreUser",who),("/storage/study-lab-pve","StudyLabFiles",who),("/storage/local","StudyLabRead",who),("/sdn/zones/localnetwork/vmbr0","PVESDNUser",who)})
+        roles = {p.rsplit("/",1)[1] if m=="PUT" else b["roleid"]:b["privs"] for m,p,b in self.admin.wrote if p.startswith("/access/roles")}
+        self.assertTrue(roles["StudyLab"].endswith(" VM.GuestAgent.Audit"))
+        if SCRIPT:
+            script = SCRIPT.read_text()
+            self.assertIn(f'VMS="{proxmox.VMS}"',script)
+            for role in ("StudyLabFiles","StudyLabRead"):
+                self.assertIn(f'role {role} "{roles[role]}"',script)
+        self.assertEqual({p.split("/")[1] for m,p,b in self.admin.wrote},{"access","storage","pools"},"no machine is touched")
+
+    def test_two_steps_and_a_token(self):
+        self.admin.second = True
+        for code,error in (("","code"),("000000","badcode")):
+            with self.subTest(code=code),self.assertRaisesRegex(machines.MachineError,"^"+error+"$"):
+                self.enter(code=code)
+        self.assertTrue(self.enter(code="123 456")["session"])
+        self.admin.logins.clear()
+        self.assertTrue(self.enter(user="root@pam!study",password="abc")["session"])
+        self.assertEqual(self.admin.logins,[])
+
+    def test_what_it_refuses(self):
+        for more,error in ((dict(password="no"),"wrong"),(dict(password=""),"wrong"),(dict(user="root@pam!study",password="bad"),"wrong"),(dict(fingerprint="AB:"*31+"AB"),"changed"),(dict(fingerprint=""),"changed")):
+            with self.subTest(more=more),self.assertRaisesRegex(machines.MachineError,"^"+error+"$"):
+                before = len(self.admin.logins)
+                self.enter(**more)
+            if error=="changed":
+                self.assertEqual(len(self.admin.logins),before,"the password never left")
+        for host in ("","a b","http://[","x:99999",None,"-oProxy=1"):
+            with self.subTest(host=host),self.assertRaisesRegex(machines.MachineError,"^address$"):
+                self.act(action="find",host=host)
+        self.admin.version = "8.3.1"
+        with self.assertRaisesRegex(machines.MachineError,"^old$"):
+            self.enter()
+        self.admin.version = "8.4.1"
+        got = self.enter()
+        for more,error in ((dict(node="gone"),"node"),(dict(storage="local"),"storage"),(dict(bridge="vmbr9"),"storage"),(dict(vlan=5000),"storage"),(dict(session="other"),"expired")):
+            with self.subTest(more=more),self.assertRaisesRegex(machines.MachineError,"^"+error+"$"):
+                self.act(**{**dict(action="setup",session=got["session"],node="pve",storage="fast",bridge="vmbr0"),**more})
+        self.assertEqual(self.admin.wrote,[])
+        self.admin.power = False
+        with self.assertRaisesRegex(machines.MachineError,"^admin$"):
+            self.act(action="setup",session=got["session"],node="pve",storage="fast",bridge="vmbr0")
+        self.assertFalse((self.folder/"proxmox.json").exists())
+        with patch.object(proxmox.time,"monotonic",lambda:1e12),self.assertRaisesRegex(machines.MachineError,"^expired$"):
+            self.act(action="address",session=got["session"],vm=100)
+
+    def test_the_address_of_one_that_exists(self):
+        got = self.enter()
+        ask = lambda vm: self.act(action="address",session=got["session"],vm=vm)
+        self.assertEqual((ask(100),ask(200)),(dict(host="192.0.2.8",name="mine",ips=["192.0.2.8"]),dict(host="192.0.2.9",name="box",ips=["192.0.2.9","2001:db8::2"])))
+        for vm,error in ((300,"noaddress"),(9,"unknown"),("100","unknown"),(True,"unknown")):
+            with self.subTest(vm=vm),self.assertRaisesRegex(machines.MachineError,"^"+error+"$"):
+                ask(vm)
+        self.assertEqual((self.admin.wrote,machines.rows(self.folder)),([],[]))
+
+    def test_checks_off_never_contacts_proxmox(self):
+        with patch.dict(os.environ,STUDY_ENABLE_CHECKS="0"),patch.object(proxmox,"call",side_effect=AssertionError):
+            for action in ("find","enter","address","setup","connect","create","install","isos",*proxmox.WORK):
+                with self.subTest(action=action),self.assertRaisesRegex(machines.MachineError,"^off$"):
+                    self.act(action=action)
+            self.assertEqual(proxmox.status(self.folder)["error"],"off")
+            self.assertFalse(self.admin.wrote)
+
+    def test_setup_protects_existing_roles_and_session(self):
+        body = dict(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        with proxmox.configuration,self.assertRaisesRegex(machines.MachineError,"busy"):
+            self.act(**body)
+        self.assertFalse(self.admin.wrote)
+        self.admin.roles = [dict(roleid="StudyLab",privs="VM.Audit")]
+        with self.assertRaisesRegex(machines.MachineError,"role"):
+            self.act(**body)
+        self.assertFalse(self.admin.wrote)
+        self.admin.roles = []
+        self.admin.users.append(dict(userid=proxmox.WHO,comment="Study Lab"))
+        with self.assertRaisesRegex(machines.MachineError,"account"):
+            self.act(**body)
+        self.assertFalse(self.admin.wrote)
+        self.admin.users.pop()
+        self.admin.roles = [dict(roleid="StudyLab",privs=proxmox.VMS.replace(" ",",")+",VM.GuestAgent.Audit")]
+        self.act(**body)
+        self.assertFalse(any(m=="PUT" and p.startswith("/access/roles") for m,p,_ in self.admin.wrote))
+
+    def test_failed_rotation_keeps_working_token(self):
+        def setup():
+            self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        setup()
+        before = proxmox.load(self.folder)
+        previous = before["token"].split("!")[1]
+        self.admin.drives.append(dict(storage="study-lab-pve",type="dir",path="/var/lib/study-lab-files",content="iso,import",nodes="pve"))
+        self.admin.pools = [dict(poolid=proxmox.POOL,comment="Practice machines of Study Lab")]
+        self.admin.roles = [dict(roleid="StudyLab",privs=proxmox.VMS+" VM.GuestAgent.Audit"),
+                            dict(roleid="StudyLabFiles",privs="Datastore.Audit Datastore.AllocateTemplate"),
+                            dict(roleid="StudyLabRead",privs="Datastore.Audit")]
+        self.admin.users.append(dict(userid=proxmox.WHO,comment="Study Lab"))
+        self.admin.tokens = [dict(tokenid=previous,privsep=1)]
+        self.admin.acl = [dict(type="user",ugid=proxmox.WHO,path="/storage/fast",roleid="PVEDatastoreUser")]
+        self.admin.wrote.clear()
+        with patch.object(proxmox,"_adopt",side_effect=proxmox.ProxmoxError("denied")),self.assertRaisesRegex(machines.MachineError,"denied"):
+            setup()
+        self.assertEqual(proxmox.load(self.folder),before)
+        created = next(p for m,p,b in self.admin.wrote if m=="POST" and "/token/" in p)
+        self.assertEqual([p for m,p,b in self.admin.wrote if m=="DELETE"],[created])
+        self.assertFalse(created.endswith(previous))
+        undone = {b["path"] for m,p,b in self.admin.wrote if p=="/access/acl" and b.get("delete")=="1"}
+        self.assertEqual(undone,{"/pool/study-lab","/storage/study-lab-pve","/storage/local","/sdn/zones/localnetwork/vmbr0"})
+        setup()
+        self.assertNotEqual(proxmox.load(self.folder)["token"],before["token"])
+        self.assertTrue(self.admin.wrote[-1][1].endswith("/"+previous))
+        self.assertEqual(self.admin.wrote[-1][0],"DELETE")
+
+    def test_existing_files_storage_must_match_type_path_and_nodes(self):
+        base = dict(storage="study-lab-pve",type="dir",path="/var/lib/study-lab-files",content="iso,import",nodes="pve")
+        for label,cfg,on_node in (
+            ("type",dict(base,type="nfs"),True),
+            ("path",dict(base,path="/srv/isos"),True),
+            ("no-nodes",{k:v for k,v in base.items() if k!="nodes"},True),
+            ("two-nodes",dict(base,nodes="pve,pve2"),True),
+            ("other-node",dict(base,nodes="other"),True),
+            ("content",dict(base,content="iso"),True),
+            ("missing-on-node",base,False),
+        ):
+            with self.subTest(label=label):
+                self.admin.drives = [dict(storage="local",content="iso,vztmpl"),dict(storage="fast",content="images",active=1,avail=9e10),*([cfg] if on_node else [])]
+                self.admin.storages = [*self.admin.drives[:2],cfg]
+                self.admin.wrote.clear()
+                with self.assertRaisesRegex(machines.MachineError,"^storage$"):
+                    self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+                self.assertEqual(self.admin.wrote,[])
+        self.admin.drives = [dict(storage="local",content="iso,vztmpl"),dict(storage="fast",content="images",active=1,avail=9e10),base]
+        self.admin.storages = list(self.admin.drives)
+        self.admin.wrote.clear()
+        self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        self.assertFalse(any(m=="POST" and p=="/storage" for m,p,_ in self.admin.wrote))
+        self.assertTrue(any(p=="/access/acl" and b.get("path")=="/storage/study-lab-pve" and b.get("roles")=="StudyLabFiles" for m,p,b in self.admin.wrote))
+
+    def test_script_replacement_and_failed_cleanup_remember_tokens(self):
+        def setup():
+            self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        setup()
+        first = proxmox.load(self.folder)["token"].split("!")[1]
+        with patch.object(proxmox,"_save",side_effect=OSError),self.assertRaises(OSError):
+            self.act(action="connect",line=self.pve.line())
+        self.assertEqual(proxmox._pending_revokes(self.folder),[])
+        self.assertTrue(proxmox.load(self.folder)["token"].endswith(first))
+        self.act(action="connect",line=self.pve.line())
+        self.assertEqual([x["id"] for x in proxmox._pending_revokes(self.folder)],[first])
+        failed = "f"*16
+        self.admin.fail_delete = {f"/access/users/{proxmox.WHO}/token/web-{failed}"}
+        with patch.object(proxmox.secrets,"token_hex",return_value=failed),patch.object(proxmox,"_adopt",side_effect=proxmox.ProxmoxError("denied")),self.assertRaisesRegex(machines.MachineError,"denied"):
+            setup()
+        self.assertEqual([x["id"] for x in proxmox._pending_revokes(self.folder)],[first,"web-"+failed])
+
+    def test_disconnect_queues_web_token_for_next_admin_setup(self):
+        self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        first_id = proxmox.load(self.folder)["token"].split("!")[1]
+        self.act(action="disconnect")
+        self.assertFalse((self.folder/"proxmox.json").exists())
+        revoke_path = self.folder/"proxmox-revoke.json"
+        self.assertTrue(revoke_path.exists())
+        self.assertEqual(revoke_path.stat().st_mode&0o777,0o600)
+        raw = revoke_path.read_text()
+        self.assertNotIn(SECRET,raw)
+        pending = json.loads(raw)
+        self.assertEqual(pending,[dict(host="127.0.0.1",port=self.pve.server_port,id=first_id)])
+        other = dict(host="192.0.2.99",port=8006,id="web-"+"0"*16)
+        proxmox._save_revokes(self.folder,[*pending,other])
+        self.admin.users.append(dict(userid=proxmox.WHO,comment="Study Lab"))
+        self.admin.tokens = [dict(tokenid=first_id,privsep=1)]
+        self.admin.fail_delete = {f"/access/users/{proxmox.WHO}/token/{first_id}"}
+        self.admin.wrote.clear()
+        self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        second_id = proxmox.load(self.folder)["token"].split("!")[1]
+        self.assertEqual(json.loads(revoke_path.read_text()),[dict(host="127.0.0.1",port=self.pve.server_port,id=first_id),other])
+        self.admin.fail_delete = set()
+        self.admin.wrote.clear()
+        self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        deleted = [p for m,p,_ in self.admin.wrote if m=="DELETE"]
+        self.assertIn(f"/access/users/{proxmox.WHO}/token/{first_id}",deleted)
+        self.assertIn(f"/access/users/{proxmox.WHO}/token/{second_id}",deleted)
+        self.assertFalse(any(other["id"] in p for p in deleted))
+        self.assertEqual(json.loads(revoke_path.read_text()),[other])
+        proxmox._save_revokes(self.folder,[dict(host="127.0.0.1",port=self.pve.server_port,id=first_id)])
+        self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        self.assertFalse(revoke_path.exists())
+
+    def test_failed_initial_setup_rolls_back_created_resources(self):
+        self.admin.wrote.clear()
+        with patch.object(proxmox,"_adopt",side_effect=proxmox.ProxmoxError("denied")),self.assertRaisesRegex(machines.MachineError,"denied"):
+            self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        created_token = next(p for m,p,_ in self.admin.wrote if m=="POST" and "/token/" in p)
+        deleted = [p for m,p,_ in self.admin.wrote if m=="DELETE"]
+        self.assertEqual(deleted,[
+            created_token,
+            "/access/users/study-lab@pve",
+            "/access/roles/StudyLabRead",
+            "/access/roles/StudyLabFiles",
+            "/access/roles/StudyLab",
+            "/pools/study-lab",
+            "/storage/study-lab-pve",
+        ])
+        self.admin.pools = [dict(poolid=proxmox.POOL,comment="Practice machines of Study Lab")]
+        self.admin.roles = [dict(roleid="StudyLab",privs=proxmox.VMS+" VM.GuestAgent.Audit")]
+        self.admin.wrote.clear()
+        with patch.object(proxmox,"_adopt",side_effect=proxmox.ProxmoxError("denied")),self.assertRaisesRegex(machines.MachineError,"denied"):
+            self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr0")
+        created_token = next(p for m,p,_ in self.admin.wrote if m=="POST" and "/token/" in p)
+        deleted = [p for m,p,_ in self.admin.wrote if m=="DELETE"]
+        self.assertEqual(deleted,[
+            created_token,
+            "/access/users/study-lab@pve",
+            "/access/roles/StudyLabRead",
+            "/access/roles/StudyLabFiles",
+            "/storage/study-lab-pve",
+        ])
+
+    def test_connecting_again_keeps_the_machines(self):
+        self.pve.files["own:import/x.qcow2"] = b""
+        self.act(action="connect",line=self.pve.line())
+        self.act(action="create",name="lab")
+        mark = proxmox.load(self.folder)["mark"]
+        got = self.enter()
+        self.act(action="setup",session=got["session"],node="pve",storage="fast",bridge="vmbr0")
+        self.admin.wrote.clear()
+        with self.assertRaisesRegex(machines.MachineError,"resources"):
+            self.act(action="setup",session=self.enter()["session"],node="pve",storage="fast",bridge="vmbr1")
+        self.assertFalse(self.admin.wrote)
+        now = proxmox.load(self.folder)
+        self.assertEqual((now["mark"],list(now["vms"])),(mark,["101"]))
 
 
 @unittest.skipUnless(SCRIPT,"needs the script")

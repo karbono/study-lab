@@ -796,7 +796,7 @@ window.StudyAcademy = (() => {
         : null;
       const feedback=coverState.feedback;
       const ansBlock=feedback ? el("div","ac-ans"+(looksCode(feedback.item.answer)?" is-code":""),
-        said(feedback.verdict,feedback.reason,feedback.item,feedback.response),el("div","ac-ans-text",feedback.item.answer)) : null;
+        said(feedback.verdict,feedback.reason,feedback.item,feedback.response),el("div","ac-ans-text",solution(feedback.item.answer,feedback.form))) : null;
       const controls=el("div","ac-card-actions",feedback
         ? button("btn ac-next",()=>{ coverState.feedback=null; renderStudy(c); },t("Next","Siguiente"))
         : reviewField({...item,kind:item.answerKind||item.kind},c.prompts||[],(r,response)=>{
@@ -916,7 +916,7 @@ window.StudyAcademy = (() => {
   // ---- the page of a course, the same in all of them ----
   function gradeLabel(v) {
     return ({right:t("Right","Bien"),almost:t("Almost","Casi"),wrong:t("Wrong","Mal"),
-      empty:t("Unanswered","Sin responder"),unsure:t("To check","Por comprobar")})[v];
+      empty:t("Unanswered","Sin responder"),unsure:t("Ungraded","Sin puntuar")})[v];
   }
   // The verdict and its reason. What goes between backticks is code.
   // A text with its `code` shown as code. An odd mark leaves it as it came.
@@ -966,11 +966,32 @@ window.StudyAcademy = (() => {
     }
     return node;
   }
+  // Use the exact gap shown on this attempt, including repeated terms.
+  function solution(answer,form) {
+    if(form?.type!=="gap" || StudyGrade.responseFor(form,form.answer)!==String(answer).trim())
+      return el("mark","grade-solution",answer);
+    return form.gap.split("____").flatMap((part,i)=>i?[el("mark","grade-solution is-gap",form.answer),part]:[part]);
+  }
   function assess(c, form, value) {
     if(form.type==="choice" && value && value!==c.answer) return {verdict:"wrong",reason:t("The selected answer belongs to another question.","La opción elegida responde a otra pregunta.")};
     if(form.type!=="gap") return StudyGrade.grade(value,c,ctx.lang());
     const full=StudyGrade.grade(StudyGrade.responseFor(form,value),c,ctx.lang());
-    if(form.whole || full.verdict!=="unsure") return full;
+    if(full.verdict!=="unsure") return full;
+    if(form.whole) {
+      // Only a flag or a subcommand can fill a generated command gap.
+      const gapLine=form.gap.split("\n").find(line=>line.includes("____"))||"";
+      const lead=/^\s*(?:sudo\s+)?(?:\/(?:usr\/)?s?bin\/)?([\w.-]+)\s/.exec(gapLine)?.[1]||"";
+      const isKube=lead==="oc" || lead==="kubectl";
+      const dashFlags=new Set(["oc","kubectl","docker","podman","git","systemctl","journalctl","curl","wget","ssh","scp","rsync","grep","sed","awk","find","ls","cp","mv","rm","mkdir","chmod","chown","ln","dnf","yum","apt","rpm","useradd","usermod","userdel","groupadd","groupmod","gpasswd","passwd","chage","lvcreate","lvextend","lvresize","vgcreate","mount","umount","swapon","df","du","lsblk","ss","dig","python","python3","pip","pip3","ansible","ansible-playbook","ansible-vault","ansible-galaxy","terraform","tofu","firewall-cmd","semanage","restorecon","setfacl","getfacl","crontab","visudo","sort","cut","head","tail","wc","uniq"]);
+      const bare=/^[\p{L}\d_]+$/u.test(value.trim());
+      // oc and kubectl have no numeric shorthand flags. Restrict this to
+      // the first option so negative arguments to other programs stay open.
+      const numericFlag=form.answer.startsWith("-") && /^-\d+(?:\s|$)/.test(value.trim()) &&
+        isKube && /^\s*(?:sudo\s+)?\S+\s+\S+\s+____(?:\s|$)/.test(gapLine);
+      if(numericFlag || bare && (isKube || form.answer.startsWith("-") && dashFlags.has(lead)))
+        return {verdict:"wrong",reason:t("The missing part was ","Faltaba ")+form.answer+"."};
+      return full;
+    }
     // A synonym can fill an ordinary gap. Uppercase or punctuation alone
     // is not evidence that an unrecognised answer was a mistake.
     const term=StudyGrade.grade(value,{answer:form.answer,kind:"text"},ctx.lang());
@@ -990,7 +1011,7 @@ window.StudyAcademy = (() => {
         if(!node.isConnected) return;  // another card is on screen by now
         if(reply && reply.verdict!=="unsure") r=reply;
       }
-      submit(r,x);
+      submit({...r,form},x);
     }
     const field=answerField(form,value,x=>{
       value=x; check.disabled=!x.trim();
@@ -1438,6 +1459,6 @@ window.StudyAcademy = (() => {
   }
     return {
       theme, setTheme, paintTheme, syncTheme, sidebar, sideNames, openMenu, ask, watch, opened, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence, forgetCourseStorage,
-      gradeLabel, ticks, said, given, points, answerField, reviewField, assess, askGrade, ring, foot, iso, spread, icon, style, el, button, t, photo
+      gradeLabel, ticks, said, solution, given, points, answerField, reviewField, assess, askGrade, ring, foot, iso, spread, icon, style, el, button, t, photo
     };
 })();

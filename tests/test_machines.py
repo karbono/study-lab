@@ -90,6 +90,34 @@ class Connected(unittest.TestCase):
         (self.ssh.home/"study-lab/web/app.conf").write_text("BIND=0.0.0.0\n")
         self.assertEqual(labs.execute(row,config,remote=remote)["result"],"passed")
 
+    def test_one_time_private_keys_and_jump(self):
+        m = self.join()
+        for phrase in ("","phrase-test-only"):
+            with self.subTest(encrypted=bool(phrase)):
+                path = self.ssh.base/("once"+str(len(phrase)))
+                subprocess.run(["ssh-keygen","-q","-t","ed25519","-N",phrase,"-f",str(path)],check=True)
+                self.ssh.keys.write_text(path.with_suffix(".pub").read_text())
+                private = path.read_text()
+                done = machines.once(self.folder,m,"echo reached",None,private=private,phrase=phrase)
+                self.assertEqual(done.stdout.strip(),"reached")
+                self.assertNotIn(private," ".join(done.args))
+                if phrase:
+                    with self.assertRaisesRegex(machines.MachineError,"private"):
+                        machines.once(self.folder,m,"true",None,private=private,phrase="wrong")
+                for f in self.folder.iterdir():
+                    self.assertNotIn(private.encode(),f.read_bytes())
+                    self.assertNotIn(b"phrase-test-only",f.read_bytes())
+        self.ssh.keys.write_text('restrict,port-forwarding,permitopen="127.0.0.1:%s" %s\n'%(self.ssh.port,machines.public_key(self.folder)))
+        seen = machines.scan(m["host"],m["port"],folder=self.folder,jump=m["id"])
+        self.assertEqual(seen["hostkey"],m["hostkey"])
+        behind = machines.add(self.folder,dict(m,jump=m["id"],name="behind"))
+        self.assertEqual(behind["hostname"],m["hostname"])
+        self.assertNotEqual(behind["id"],m["id"])
+        with self.assertRaisesRegex(machines.MachineError,"inuse"):
+            machines.remove(self.folder,m["id"])
+        with self.assertRaisesRegex(machines.MachineError,"jump"):
+            machines.jump_host(self.folder,behind["id"])
+
     def test_another_identity_is_refused(self):
         m = self.join()
         self.ssh.stop()
@@ -320,6 +348,95 @@ class NewChecks(unittest.TestCase):
                         self.assertEqual(self.state(d,**check),want)
                 with patch.dict(os.environ,BOOT="no"):
                     self.assertEqual(self.state(d,type="firewall",value="http"),"fail","open now but lost after a reboot")
+
+
+class Containers(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.folder = self.base/".machines"
+        self.host = dict(id="srv",name="Server",host="192.0.2.10",port=22,user="study",hostkey="ssh-ed25519 "+"A"*68,source="added",caps=["files"],os="",hostname="",reset=False,seen=1,software=[])
+        machines._write(machines._folder(self.folder)/"machines.json",json.dumps([self.host]))
+
+    def _bin(self,scripts):
+        d = self.base/("bin-"+str(len(list(self.base.glob("bin-*")))))
+        d.mkdir()
+        for name,body in scripts.items():
+            p = d/name
+            p.write_text("#!/bin/bash\n"+body+"\n")
+            p.chmod(0o755)
+        for tool in ("timeout","awk","sed","head"):
+            (d/tool).symlink_to(shutil.which(tool))
+        return str(d)
+
+    def test_podman_skips_sudo_when_ssh_user_is_root(self):
+        base_scripts = {
+            "podman":"echo 'box|running|demo'",
+            "sudo":'[ "$1" = -n ] && shift; exec "$@"',
+        }
+        path_root = self._bin(dict(base_scripts,id="echo 0"))
+        done_root = subprocess.run([shutil.which("bash")],input=machines.INSIDE,capture_output=True,text=True,env={"PATH":path_root},timeout=20)
+        self.assertEqual((done_root.stdout,done_root.stderr),("@@I|podman|box|running|user|demo\n@@I end\n",""))
+        def run_ssh(argv,input="",**more):
+            out = done_root.stdout if "@@I end" in input else "@@M bash\n@@M user root\n@@M home /root\n@@M hostname box\n@@M os Linux\n@@M cap files\n@@M end\n"
+            return subprocess.CompletedProcess(argv,0,out,"")
+        added = machines.add_inside(self.folder,"srv","podman","box",run_ssh)
+        self.assertEqual((added["inside"]["kind"],added["inside"]["sudo"]),("podman",False))
+        path_user = self._bin(dict(base_scripts,id="echo 1000"))
+        done_user = subprocess.run([shutil.which("bash")],input=machines.INSIDE,capture_output=True,text=True,env={"PATH":path_user},timeout=20)
+        self.assertEqual(done_user.stdout.splitlines(),["@@I|podman|box|running|user|demo","@@I|podman|box|running|root|demo","@@I end"])
+
+    def test_incus_and_lxc_parse_multiline_csv(self):
+        csv_body = 'printf \'%s\\n\' \'web,RUNNING,CONTAINER,"10.0.0.1 (eth0)\' \'172.17.0.1"\' \'db,STOPPED,CONTAINER,\''
+        csv_body += " 'guest,RUNNING,VIRTUAL-MACHINE,192.0.2.3'"
+        path = self._bin(dict(incus=csv_body,lxc=csv_body,id="echo 0"))
+        done = subprocess.run([shutil.which("bash")],input=machines.INSIDE,capture_output=True,text=True,env={"PATH":path},timeout=20)
+        self.assertEqual(done.stderr,"")
+        rows = machines.look_inside(self.folder,"srv",lambda argv,**k:subprocess.CompletedProcess(argv,0,done.stdout,""))
+        self.assertEqual([x["host"] for x in rows if x["kind"]=="vm"],["192.0.2.3"])
+        for kind in ("incus","lxc"):
+            self.assertEqual([(x["name"],x["on"],x["about"]) for x in rows if x["kind"]==kind],[("web",True,"10.0.0.1"),("db",False,"")])
+
+    def test_container_root_preserves_default_user_home(self):
+        for bad in ("relative","/tmp/a\nb"):
+            with self.subTest(home=bad),self.assertRaisesRegex(machines.MachineError,"^host$"):
+                machines.within(dict(kind="docker",name="web",sudo=False),root=True,home=bad)
+        for kind in ("docker","podman"):
+            with self.subTest(kind=kind):
+                student_home = self.base/f"home-{kind}"
+                student_home.mkdir()
+                orders = []
+                def run_ssh(argv,input="",**more):
+                    cmd = argv[-1]
+                    orders.append(cmd)
+                    if "@@I end" in input:
+                        out = f"@@I|{kind}|web|running|user|demo\n@@I end\n"
+                    elif "@@M end" in input:
+                        out = f"@@M bash\n@@M user student\n@@M home {student_home}\n@@M hostname web\n@@M os Linux\n@@M cap files\n@@M cap root\n@@M end\n"
+                    elif 'echo "@@M bash"' in input:
+                        out = "@@M bash\n"
+                    else:
+                        env = dict(PATH="/usr/bin:/bin",HOME=str(student_home))
+                        if "-u 0" in cmd:
+                            env["HOME"] = "/root"
+                        m_home = cmd.split("-e HOME=",1)[1].split(" ",1)[0] if "-e HOME=" in cmd else ""
+                        if m_home:
+                            env["HOME"] = m_home
+                        return subprocess.run(["bash","-s"],input=input,env=env,**more)
+                    return subprocess.CompletedProcess(argv,0,out,"")
+                m = machines.add_inside(self.folder,"srv",kind,"web",run_ssh)
+                self.assertEqual((m["inside_user"],m["inside_home"]),("student",str(student_home)))
+                self.assertEqual(machines.within(m["inside"],root=True,home=str(student_home)),f"{kind} exec -i -e HOME={student_home} -u 0 web bash -s")
+                row = lab(setup=[dict(type="file",path="sample",text="ok\n",mode="644")],
+                          checks=[dict(id="a",type="contains",path="sample",text="ok",label="sample")])
+                cfg = dict(mode="machine",machine=m["id"],caps=["files","root"],configured=True)
+                remote = lambda text,timeout,root: machines.remote(self.folder,m,text,timeout,root,run=run_ssh)
+                self.assertEqual(labs.prepare(row,cfg,remote),{"ok":True})
+                self.assertEqual(orders[-1],f"{kind} exec -i -e HOME={student_home} -u 0 web bash -s")
+                self.assertEqual(labs.execute(row,dict(cfg,caps=["files"]),remote=remote)["result"],"passed")
+                self.assertEqual(orders[-1],f"{kind} exec -i web bash -s")
+                self.assertEqual((student_home/"study-lab/sample").read_text(),"ok\n")
 
 
 if __name__=="__main__":

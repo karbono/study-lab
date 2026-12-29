@@ -1689,7 +1689,7 @@ function drill(queue, commands = false, seconds = 0) {
         const later=queue.findIndex((_,i)=>i>at && !outcomes[i]), left=later<0?queue.findIndex((_,i)=>!outcomes[i]):later;
         index=left<0?queue.length:left; next();
       },true);
-      result.replaceChildren(StudyAcademy.said(r.verdict,r.reason,c,raw),el("p","answer",c.answer),
+      result.replaceChildren(StudyAcademy.said(r.verdict,r.reason,c,raw),el("p","answer",StudyAcademy.solution(c.answer)),
         row(r.verdict==="almost"?btn(t("Try again","Volver a intentarlo"),()=>next(raw)):null,move));
       actions.remove();
       area.querySelector(".ai-help")?.refreshCheck?.();
@@ -2047,7 +2047,7 @@ function mock() {
       view.append(box(head([(i+1)+". ",...StudyAcademy.ticks(mockQuestion(c))]),
         Object.assign(StudyAcademy.said(r.verdict,r.reason,{...c,question:mockQuestion(c)},exam.answers[i]),{title:r.verdict==="almost"?t("Half a point","Medio punto"):""}),
         info(t("Your answer", "Tu respuesta")),el("p","answer",exam.answers[i]||"—"),
-        info(t("Reference", "Referencia")),el("p","answer",c.answer)));
+        info(t("Reference", "Referencia")),el("p","answer",StudyAcademy.solution(c.answer,forms[i]))));
     });
   } else {
     items.forEach((c,i)=>{

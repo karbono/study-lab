@@ -15,7 +15,7 @@ Settings go in a file called `.env` next to `compose.yml`. After changing it, ru
 | `STUDY_INBOX_PATH` | Folder with your material | `./inbox` |
 | `STUDY_DEFAULT_LAB` | Suggested practice: `theory`, `ssh`, `docker`, `kubernetes`, `openshift` or `proxmox` | `theory` |
 | `COMPOSE_PROFILES` | `lab` adds the practice machine | None |
-| `STUDY_ENABLE_CHECKS` | `0` forbids running anything on machines. `1` also allows it with the profiles of [labs](../providers/README.md) | Only on connected machines |
+| `STUDY_ENABLE_CHECKS` | `0` forbids running anything on machines. `1` also allows it with the profiles of [labs](../providers/README.md#for-administrators-profiles-and-command-line) | Only on connected machines |
 
 ## On your phone
 
@@ -36,7 +36,23 @@ Do not expose it to the internet without HTTPS.
 
 ## Practice machines
 
-They are connected in **Practise → Machines**. What to know:
+1. In **Practise → Machines**, choose a route below and find the host.
+2. Verify its fingerprint in a trusted console. Search the list by name and select **Use this one**.
+3. For Linux, choose an IP, verify the SSH fingerprint and use a private key, password or the command shown. [Machine guide](../providers/README.md#connect-your-machine-from-the-web).
+
+| Where it runs | Choose in Machines | Next step |
+| --- | --- | --- |
+| Proxmox VE | On my Proxmox | Verify the fingerprint and pick a VM or LXC. Use **Prepare and connect** only to enable creation |
+| vCenter, vSphere, ESXi, Nutanix AHV, XCP-ng, XenServer, oVirt, OLVM, RHV | Virtualisation platform | Select the service and verify its certificate |
+| Hyper-V | Virtualisation platform | Check SSH on Windows and use a local or domain account |
+| OpenStack | Virtualisation platform | Enter the Keystone and Nova URLs and verify both fingerprints |
+| KVM/libvirt, VirtualBox, VMware Workstation or Fusion | Machines on another host | Connect the Linux host over SSH and browse the list |
+| Docker, Podman, Proxmox LXC, LXD, Incus, Kubernetes, OpenShift, k3s | Machines on another host | Connect the host that manages them and select a container |
+| AWS, Azure, Google Cloud, Hetzner, DigitalOcean, Oracle Cloud, OVH | Any other machine | Open the address and user guide, select the provider and use the image key |
+| WSL 2, Multipass, UTM, OrbStack or any Linux with SSH | Any other machine | Open the guide, find the IP and check that Study Lab can reach it |
+| Local computer without guests | The one from Study Lab or A new one on this computer | Follow the Docker or Vagrant command on screen |
+
+They are connected in **Practise → Machines**, with no file to edit: [step by step](../providers/README.md#connect-your-machine-from-the-web). What to know:
 
 - **From Docker to a virtual machine.** Study Lab must reach the address you write. `127.0.0.1` is the container itself: use the address of the machine in your network.
 - **Permissions.** The command you paste creates the user `study` with administrator rights and leaves there the public key of the app. The private key never leaves the volume `progress`.
@@ -45,7 +61,7 @@ They are connected in **Practise → Machines**. What to know:
 - **From a terminal.** `./study --help` creates, connects and cleans them. [Guide](../vm/README.md#from-the-terminal).
 - **Equipment.** Firewalls, switches, routers, Windows and databases are connected on the same page, or with `./study device`. The password stays on this server. Use an account that can only read. `STUDY_ENABLE_CHECKS=0` also closes `/api/devices`.
 
-For Kubernetes, OpenShift and other lab profiles, see [labs](../providers/README.md).
+For Kubernetes, OpenShift and other lab profiles, see [the profiles](../providers/README.md#for-administrators-profiles-and-command-line).
 
 ## Large folders and NAS
 

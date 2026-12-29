@@ -1,8 +1,9 @@
 """Practice VMs made from the web or the terminal on the learner's own Proxmox.
 
-vm/proxmox.sh runs once on Proxmox: it leaves a pool and a token that can only make machines
-there, and prints one line to paste here. The app keeps the token in a private file, and only
-ever changes VMs it made itself, which carry a mark of this installation.
+It is connected from the page, entering in Proxmox once, or with vm/proxmox.sh, which prints one
+line to paste here. Both leave a pool and a token that can only make machines there. The app keeps
+the token in a private file, and only ever changes VMs it made itself, which carry a mark of this
+installation.
 
 A system comes from the official image of its distribution, or from an installer ISO that answers
 its own questions. Any other ISO is started for the learner to install by hand.
@@ -22,7 +23,7 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode, urlsplit
 
 import machines
 import seed
@@ -50,11 +51,13 @@ fi
 sync
 '''
 lock = threading.Lock()
+configuration = threading.Lock()
 job = {}  # what is being done now, or how the last one ended
 
 
 class ProxmoxError(machines.MachineError):
-    """Codes for the page: line, unreachable, changed, login, denied, cpu, image, full, unknown, busy, failed, silent, tools, install, reset."""
+    """Codes for the page: line, unreachable, changed, login, denied, cpu, image, full, unknown, busy, failed, silent, tools, install, reset.
+    While connecting: address, wrong, code, badcode, nocode, admin, old, expired, storage, node, noaddress."""
 
 
 def _file(folder):
@@ -113,7 +116,7 @@ def _answer(link,method,path):
         raise ProxmoxError("login" if answer.status==401 else "denied")
     if answer.status!=200:
         if not path.endswith("/agent/network-get-interfaces"):  # it fails until the system has started
-            logging.warning("Proxmox %s %s: %s %s",method,path,answer.status,answer.reason)
+            logging.warning("Proxmox %s %s: %s",method,path,answer.status)
         raise ProxmoxError("failed")
     try:
         return json.loads(raw).get("data")
@@ -125,7 +128,7 @@ def call(c,method,path,body=None,timeout=30,file=None):
     """One API request."""
     link = _open(c,timeout)
     try:
-        head,data = {"Authorization":_token(c)},None
+        head,data = dict(c["head"]) if "head" in c else {"Authorization":_token(c)},None
         if file:
             edge = secrets.token_hex(16)
             part = lambda extra,value: f'--{edge}\r\nContent-Disposition: form-data; {extra}\r\n\r\n'.encode()+value+b"\r\n"
@@ -189,19 +192,380 @@ def connect(folder,line):
             raise ValueError
     except (ValueError,KeyError,TypeError):
         raise ProxmoxError("line") from None
+    with configuration:
+        _adopt(folder,c)
+
+
+def _adopt(folder,c):
+    """Keep a connection that has been seen working."""
     if "import" not in str((call(c,"GET",f'/nodes/{c["node"]}/storage/{c["files"]}/status',timeout=12) or {}).get("content","")):
         raise ProxmoxError("denied")
     with lock:
         old = load(folder) or {}
         if old.get("vms") and (old["host"],old["node"])!=(c["host"],c["node"]):
             raise ProxmoxError("full")  # its VMs would be left without an owner
-        _save(folder,dict(c,mark=old.get("mark") or secrets.token_hex(8),vms=old.get("vms",{})))
+        pending = _pending_revokes(folder)
+        if (old.get("host"),old.get("port"),old.get("token"))!=(c["host"],c["port"],c["token"]):
+            _queue_revoke(folder,old)
+        try:
+            _save(folder,dict(c,mark=old.get("mark") or secrets.token_hex(8),vms=old.get("vms",{})))
+        except OSError:
+            _save_revokes(folder,pending)
+            raise
+
+
+# ---- the connection, from the page ----
+# The administrator enters once. What that leaves is the same limited user as vm/proxmox.sh. The password is
+# never kept, and the session only lives here, in memory, until it is used or its time is over.
+WHO,POOL = "study-lab@pve","study-lab"
+SESSION = 900
+VMS = ("VM.Allocate VM.Audit VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.CDROM "
+       "VM.Config.Cloudinit VM.Config.Network VM.Config.Options VM.Config.HWType")
+_USER = re.compile(r"[^\s:/!@]{1,60}@[A-Za-z][\w.-]{1,31}")
+_TOKEN = re.compile(r"[^\s:/!@]{1,60}@[A-Za-z][\w.-]{1,31}![A-Za-z][\w.-]{1,60}")
+_session = {}
+
+
+def _where(body):
+    """Address and port, also when the address of the Proxmox page is pasted whole."""
+    host,port = body.get("host"),body.get("port") or 8006
+    if not isinstance(host,str) or type(port) is not int:
+        raise ProxmoxError("address")
+    host = host.strip()
+    if "://" in host:
+        try:
+            link = urlsplit(host)
+            host,port = link.hostname or "",link.port or (443 if link.scheme=="https" else port)
+        except ValueError:
+            raise ProxmoxError("address") from None
+    elif (pair := re.fullmatch(r"\[([a-fA-F0-9:]+)\]:(\d{1,5})",host) or re.fullmatch(r"([^:]+):(\d{1,5})",host)):
+        host,port = pair[1],int(pair[2])
+    if not machines._HOST.fullmatch(host) or not 1<=port<=65535:
+        raise ProxmoxError("address")
+    return host,port
+
+
+def find(body):
+    """Who answers there. Nothing is sent: the learner compares the identity first."""
+    host,port = _where(body)
+    plain = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    plain.check_hostname,plain.verify_mode = False,ssl.CERT_NONE
+    link = http.client.HTTPSConnection(host,port,timeout=12,context=plain)
+    try:
+        link.connect()
+        seen = hashlib.sha256(link.sock.getpeercert(True)).hexdigest().upper()
+    except (OSError,http.client.HTTPException):
+        raise ProxmoxError("unreachable") from None
+    finally:
+        link.close()
+    return {"host":host,"port":port,"fingerprint":":".join(seen[i:i+2] for i in range(0,64,2))}
+
+
+def _login(c,user,password,code):
+    """The headers of a session of the administrator."""
+    if _TOKEN.fullmatch(user):
+        c["head"] = {"Authorization":f"PVEAPIToken={user}={password}"}
+        return
+    user = user if "@" in user else user+"@pam"
+    if not _USER.fullmatch(user):
+        raise ProxmoxError("wrong")
+    def ticket(**fields):
+        try:
+            got = call(dict(c,head={}),"POST","/access/ticket",dict(username=user,**fields)) or {}
+            return got if isinstance(got.get("ticket"),str) else {}
+        except ProxmoxError as e:
+            raise ProxmoxError("wrong" if str(e) in ("login","denied","failed") else str(e)) from None
+    got = ticket(password=password)
+    if got.get("NeedTFA"):
+        if '"totp":true' not in unquote(got["ticket"]).replace(" ",""):
+            raise ProxmoxError("nocode")  # a security key only works in the browser that has it: a token is the way
+        if not code:
+            raise ProxmoxError("code")
+        try:
+            got = ticket(**{"password":"totp:"+code,"tfa-challenge":got["ticket"]})
+        except ProxmoxError as e:
+            raise ProxmoxError("badcode" if str(e)=="wrong" else str(e)) from None
+    if not got or got.get("NeedTFA") or not isinstance(got.get("CSRFPreventionToken"),str):
+        raise ProxmoxError("wrong")
+    c["head"] = {"Cookie":"PVEAuthCookie="+quote(got["ticket"],safe=""),"CSRFPreventionToken":got["CSRFPreventionToken"]}
+
+
+def _admin(c,method,path,body=None):
+    """What only an administrator can do."""
+    try:
+        return call(c,method,path,body)
+    except ProxmoxError as e:
+        raise ProxmoxError({"denied":"admin","login":"expired"}.get(str(e),str(e))) from None
+
+
+def enter(body):
+    """Enter once and say what there is: nodes, disks, networks and the machines that already exist."""
+    host,port = _where(body)
+    user,password,code,seen = (body.get(k) if isinstance(body.get(k),str) else "" for k in ("user","password","code","fingerprint"))
+    user,code = user.strip() or "root@pam",re.sub(r"\s","",code)
+    if not KEYS["fingerprint"].fullmatch(seen):
+        raise ProxmoxError("changed")
+    if not password or len(password)>1000 or not password.isprintable() or not re.fullmatch(r"\d{0,10}",code):
+        raise ProxmoxError("wrong")
+    c = dict(host=host,port=port,fingerprint=seen)
+    _login(c,user,password,code)
+    try:
+        version = str((call(c,"GET","/version") or {}).get("version",""))
+    except ProxmoxError as e:
+        raise ProxmoxError("wrong" if str(e)=="login" else str(e)) from None
+    number = tuple(int(x) for x in re.findall(r"\d+",version)[:2])
+    if number<(8,4):
+        raise ProxmoxError("old")
+    nodes = []
+    for x in _admin(c,"GET","/nodes") or []:
+        name = str(x.get("node",""))
+        if x.get("status")!="online" or not KEYS["node"].fullmatch(name):
+            continue
+        try:
+            disks = [d for d in _admin(c,"GET",f"/nodes/{name}/storage?content=images&enabled=1") or [] if d.get("active") and KEYS["storage"].fullmatch(str(d.get("storage")))]
+            nets = [str(n.get("iface")) for n in _admin(c,"GET",f"/nodes/{name}/network?type=any_local_bridge") or []]
+        except ProxmoxError as error:
+            if str(error)=="admin":
+                continue  # a read-only account may still see its own VMs
+            raise
+        nodes.append(dict(name=name,storages=[dict(name=d["storage"],free=int(d.get("avail") or 0)) for d in sorted(disks,key=lambda d:-int(d.get("avail") or 0))],
+                          bridges=sorted((n for n in nets if KEYS["bridge"].fullmatch(n)),key=lambda n:(n!="vmbr0",n))))
+    others = [dict(id=int(x["vmid"]),name=str(x.get("name") or x["vmid"])[:60],node=x["node"],kind=x["type"],on=x.get("status")=="running")
+              for x in _admin(c,"GET","/cluster/resources?type=vm") or [] if x.get("type") in ("qemu","lxc") and not x.get("template") and KEYS["node"].fullmatch(str(x.get("node")))]
+    ident = secrets.token_urlsafe(24)
+    with lock:
+        if _session:
+            _session["timer"].cancel()
+        _session.clear()
+        _session.update(id=ident,until=time.monotonic()+SESSION,c=c,version=number,nodes=nodes,others=others)
+        expires = threading.Timer(SESSION,leave,args=({"session":ident},))
+        expires.daemon = True
+        _session["timer"] = expires
+        expires.start()
+    return {"session":ident,"nodes":nodes,"others":sorted(others,key=lambda x:(not x["on"],x["name"].lower()))}
+
+
+def _inside(body):
+    with lock:
+        if _session and time.monotonic()>=_session["until"]:
+            _session.clear()
+        if not _session or not isinstance(body.get("session"),str) or not hmac.compare_digest(body["session"].encode(),_session["id"].encode()):
+            raise ProxmoxError("expired")
+        return dict(_session)
+
+
+def leave(body=None):
+    """Forget the session. Proxmox ends it by itself after two hours."""
+    with lock:
+        if _session and (body is None or body.get("session")==_session.get("id")):
+            _session["timer"].cancel()
+            _session.clear()
+
+
+def address(body):
+    """The address of a machine that already exists. It is only read."""
+    s = _inside(body)
+    vm = next((x for x in s["others"] if type(body.get("vm")) is int and x["id"]==body["vm"]),None)
+    if not vm:
+        raise ProxmoxError("unknown")
+    found = []
+    try:
+        if vm["kind"]=="lxc":
+            cards = call(s["c"],"GET",f'/nodes/{vm["node"]}/lxc/{vm["id"]}/interfaces') or []
+            found = [x.get(k,"") for x in cards if x.get("name")!="lo" for k in ("inet","inet6")]
+        else:
+            cards = (call(s["c"],"GET",f'/nodes/{vm["node"]}/qemu/{vm["id"]}/agent/network-get-interfaces') or {}).get("result") or []
+            found = [str(a.get("ip-address","")) for x in cards if x.get("name")!="lo" and not str(x.get("name")).startswith(("docker","br-","veth","virbr","cni","podman"))
+                     for a in x.get("ip-addresses") or [] if a.get("ip-address-type") in ("ipv4","ipv6")]
+    except ProxmoxError as e:
+        if str(e) in ("unreachable","changed","login"):
+            raise ProxmoxError("expired" if str(e)=="login" else str(e)) from None
+    except (TypeError,AttributeError):
+        pass
+    ips = machines.reachable(found)
+    if not ips:
+        raise ProxmoxError("noaddress")
+    return {"host":ips[0],"name":vm["name"],"ips":ips}
+
+
+def setup(folder,body):
+    # Check the session inside the lock. A second request cannot reuse it
+    # after the first request has saved the connection and called leave().
+    if not configuration.acquire(blocking=False):
+        raise ProxmoxError("busy")
+    try:
+        _setup(folder,body)
+    finally:
+        configuration.release()
+
+
+_WEB_TOKEN = re.compile(re.escape(WHO)+r"!web-[a-f0-9]{16}")
+
+
+def _revoke_file(folder):
+    return Path(folder)/"proxmox-revoke.json"
+
+
+def _pending_revokes(folder):
+    try:
+        data = json.loads(_revoke_file(folder).read_text())
+    except (OSError,ValueError):
+        return []
+    if not isinstance(data,list):
+        return []
+    return [dict(host=x["host"],port=x["port"],id=x["id"]) for x in data
+            if isinstance(x,dict) and isinstance(x.get("host"),str) and type(x.get("port")) is int
+            and isinstance(x.get("id"),str) and re.fullmatch(r"web-[a-f0-9]{16}",x["id"])][-64:]
+
+
+def _save_revokes(folder,items):
+    path = _revoke_file(folder)
+    if not items:
+        path.unlink(missing_ok=True)
+    else:
+        machines._write(_revoke_file(machines._folder(folder)),json.dumps(items[-64:],indent=1)+"\n")
+
+
+def _queue_revoke(folder,c):
+    token = c.get("token","")
+    if _WEB_TOKEN.fullmatch(token):
+        entry = dict(host=c["host"],port=c["port"],id=token.split("!")[1])
+        items = _pending_revokes(folder)
+        if entry not in items:
+            _save_revokes(folder,items+[entry])
+
+
+def _setup(folder,body):
+    """The same as vm/proxmox.sh, through the API: a pool, a user that can make machines there and nowhere else, and its token."""
+    s = _inside(body)
+    c,vlan = s["c"],body.get("vlan") or 0
+    node = next((x for x in s["nodes"] if x["name"]==body.get("node")),None)
+    if not node:
+        raise ProxmoxError("node")
+    storage,bridge = body.get("storage"),body.get("bridge")
+    if storage not in [x["name"] for x in node["storages"]] or bridge not in node["bridges"] or type(vlan) is not int or not 0<=vlan<=4094:
+        raise ProxmoxError("storage")
+    old = load(folder) or {}
+    if old.get("vms") and any(old.get(k)!=v for k,v in dict(host=c["host"],port=c["port"],node=node["name"],storage=storage,bridge=bridge).items()):
+        raise ProxmoxError("resources")
+    ask = lambda method,where,/,**fields: _admin(c,method,where,fields)
+    at = f'/nodes/{node["name"]}'
+    files = f'study-lab-{node["name"]}'
+    drives = {x.get("storage"):x for x in ask("GET",at+"/storage") or []}
+    configured = {x.get("storage"):x for x in ask("GET","/storage") or []}
+    if files in drives or files in configured:
+        cfg = configured.get(files) or drives.get(files) or {}
+        raw_nodes = cfg.get("nodes")
+        nodes = [str(x).strip() for x in (raw_nodes if isinstance(raw_nodes,list) else str(raw_nodes or "").replace(" ",",").split(",")) if str(x).strip()]
+        if (files not in drives
+            or cfg.get("type")!="dir"
+            or str(cfg.get("path","")).rstrip("/")!="/var/lib/study-lab-files"
+            or nodes!=[node["name"]]
+            or not {"iso","import"}<=set(str(cfg.get("content","")).split(","))):
+            raise ProxmoxError("storage")
+    pools = {x["poolid"]:x for x in ask("GET","/pools") or []}
+    roles = {x.get("roleid"):set(str(x.get("privs","")).replace(","," ").split()) for x in ask("GET","/access/roles") or []}
+    # Asking the guest agent has another name since version 9.
+    needed = {"StudyLab":VMS+(" VM.GuestAgent.Audit" if s["version"]>=(9,0) else " VM.Monitor"),
+              "StudyLabFiles":"Datastore.Audit Datastore.AllocateTemplate","StudyLabRead":"Datastore.Audit"}
+    if any(role in roles and roles[role]!=set(privs.split()) for role,privs in needed.items()):
+        raise ProxmoxError("role")
+    users = {u["userid"]:u for u in ask("GET","/access/users") or []}
+    grants = [("/pool/"+POOL,"StudyLab"),("/storage/"+storage,"PVEDatastoreUser"),
+              ("/storage/"+files,"StudyLabFiles"),("/sdn/zones/localnetwork/"+bridge,"PVESDNUser")]
+    for name,x in drives.items():
+        if name!=files and "iso" in str(x.get("content","")).split(",") and KEYS["files"].fullmatch(str(name)):
+            grants.append(("/storage/"+name,"StudyLabRead"))
+    flags = str(((ask("GET",at+"/status") or {}).get("cpuinfo") or {}).get("flags","")).split()
+    prefix = f"/access/users/{quote(WHO,safe='@')}/token/"
+    ident = "web-"+secrets.token_hex(8)
+    token = WHO+"!"+ident
+
+    def revoke(name):
+        try:
+            ask("DELETE",prefix+name)
+            return True
+        except ProxmoxError:
+            logging.warning("Proxmox: could not revoke the unused Study Lab token %s",name)
+            return False
+
+    # A separated token receives only this selection, even if the user already
+    # had access to other stores. Keep the previous credential until adoption.
+    existing = {(a["path"],a["roleid"]) for a in ask("GET","/access/acl") or []
+                if a.get("type")=="user" and a.get("ugid")==WHO}
+    user_tokens = None
+    if WHO in users:
+        if users[WHO].get("comment")!="Study Lab":
+            raise ProxmoxError("account")
+        user_tokens = ask("GET",prefix.rstrip("/")) or []
+        if set(grants)-existing and any(t.get("privsep") not in (1,"1") for t in user_tokens):
+            raise ProxmoxError("account")
+    if POOL in pools and pools[POOL].get("comment")!="Practice machines of Study Lab":
+        raise ProxmoxError("account")
+    created,added,token_made = [],[],False
+    try:
+        if files not in drives:
+            ask("POST","/storage",storage=files,type="dir",path="/var/lib/study-lab-files",content="iso,import",nodes=node["name"])
+            created.append("/storage/"+files)
+        if POOL not in pools:
+            ask("POST","/pools",poolid=POOL,comment="Practice machines of Study Lab")
+            created.append("/pools/"+POOL)
+        for role,privs in needed.items():
+            if role not in roles:
+                ask("POST","/access/roles",roleid=role,privs=privs)
+                created.append("/access/roles/"+role)
+        if WHO not in users:
+            ask("POST","/access/users",userid=WHO,comment="Study Lab")
+            created.append(f"/access/users/{quote(WHO,safe='@')}")
+        result = ask("POST",prefix+ident,privsep=1) or {}
+        token_made = True
+        secret = str(result.get("value",""))
+        if not KEYS["secret"].fullmatch(secret):
+            raise ProxmoxError("failed")
+        for path,role in grants:
+            user = {} if (path,role) in existing else {"users":WHO}
+            ask("PUT","/access/acl",path=path,tokens=token,roles=role,**user)
+            if user:
+                added.append((path,role))
+        _adopt(folder,dict(host=c["host"],port=c["port"],node=node["name"],pool=POOL,token=token,secret=secret,fingerprint=c["fingerprint"],
+                           storage=storage,files=files,bridge=bridge,vlan=vlan,cpu=3 if "avx2" in flags else 2))
+    except Exception:
+        if token_made and not revoke(ident):
+            try:
+                _queue_revoke(folder,dict(c,token=token))
+            except OSError:
+                logging.warning("Proxmox: could not record pending revocation of %s",ident)
+        for path,role in reversed(added):
+            try:
+                ask("PUT","/access/acl",path=path,users=WHO,roles=role,delete=1)
+            except ProxmoxError:
+                logging.warning("Proxmox: could not undo the Study Lab grant on %s",path)
+        for path in reversed(created):
+            try:
+                ask("DELETE",path)
+            except ProxmoxError:
+                logging.warning("Proxmox: could not undo the Study Lab resource %s",path)
+        raise
+    with lock:
+        pending = _pending_revokes(folder)
+    known_ids = {t.get("tokenid") for t in user_tokens} if user_tokens is not None else None
+    keep = []
+    for item in pending:
+        if (item["host"],item["port"])==(c["host"],c["port"]) and item["id"]!=ident:
+            if revoke(item["id"]) or (known_ids is not None and item["id"] not in known_ids):
+                continue
+        keep.append(item)
+    with lock:
+        _save_revokes(folder,keep)
+    leave(body)
 
 
 def disconnect(folder):
-    with lock:
-        if (load(folder) or {}).get("vms"):
+    with configuration,lock:
+        old = load(folder) or {}
+        if old.get("vms"):
             raise ProxmoxError("full")
+        _queue_revoke(folder,old)
         _file(folder).unlink(missing_ok=True)
 
 
@@ -375,7 +739,7 @@ def _create(folder,spec):
     net = f'virtio,bridge={c["bridge"]}'+(f',tag={c["vlan"]}' if c["vlan"] else "")
     values = dict(vmid=vmid,name=host,pool=c["pool"],description=f'study-lab {c["mark"]}',ostype="l26",cpu="host",cores=spec["cores"],memory=room,agent=1,onboot=0,
                   scsihw="virtio-scsi-single",net0=net,vga="std",scsi0=disk+",backup=0,discard=on",boot="order=scsi0"+(";ide0" if iso else ""),**discs)
-    spare = dict(scsi1=c["storage"]+":5,backup=0")  # a second disk to practise partitions and LVM
+    spare = dict(scsi1=c["storage"]+":5,backup=0,serial=RHCSALAB")  # a second disk to practise partitions and LVM
     if alone:
         values |= dict(serial0="socket",**({} if iso else spare))  # an installer only sees the disk it has to use
     try:
@@ -525,6 +889,7 @@ def _run(work,args,held):
 
 def begin(folder,kind,work,*args,**about):
     """One thing at a time, in the background: making a machine takes minutes. The terminal waits for the same turn."""
+    global job
     held = open(machines._folder(folder)/".job","a")
     with lock:
         try:
@@ -541,10 +906,11 @@ def begin(folder,kind,work,*args,**about):
         except BlockingIOError:
             held.close()
             raise ProxmoxError("busy") from None
-        job.clear()
-        job.update(dict(state="running",kind=kind,step="",item="",error="",detail="",vm=None,machine=None),**about)
+        job = started = dict(state="running",kind=kind,step="",item="",error="",detail="",vm=None,machine=None)
+        started.update(about)
     threading.Thread(target=_run,args=(work,args,held),daemon=True).start()
     threading.Thread(target=_tell,args=(folder,),daemon=True).start()
+    return started  # each caller can wait on its own result, even after another job starts
 
 
 def _tell(folder):
@@ -578,6 +944,8 @@ def current(folder):
 
 
 def status(folder):
+    if os.getenv("STUDY_ENABLE_CHECKS")=="0":
+        return {"connected":False,"error":"off","job":{}}
     c = load(folder)
     if not c:
         return {"connected":False,"job":current(folder)}
@@ -588,9 +956,10 @@ def status(folder):
         error = str(e) if isinstance(e,ProxmoxError) else "failed"
     if "files" not in c:
         error = "line"  # connected with the first version of the script
-    return {"connected":True,"host":c["host"],"node":c["node"],"error":error,"job":current(folder),"max":MAX,"cpu":c.get("cpu",3),
+    webhost = "["+c["host"]+"]" if ":" in c["host"] else c["host"]
+    return {"connected":True,"host":c["host"],"port":c["port"],"node":c["node"],"error":error,"job":current(folder),"max":MAX,"cpu":c.get("cpu",3),
             "vms":[dict(id=int(k),name=v["name"],ready=bool(v.get("ready")),machine=rows.get(int(k)),manual=bool(v.get("manual")),
-                        console=f'https://{c["host"]}:{c["port"]}/?console=kvm&novnc=1&node={c["node"]}&vmid={k}',
+                        console=f'https://{webhost}:{c["port"]}/?console=kvm&novnc=1&node={c["node"]}&vmid={k}',
                         state=live.get(int(k),"" if error else "gone")) for k,v in c["vms"].items()]}
 
 
@@ -612,12 +981,18 @@ def wanted(c,body):
     return spec
 
 
-def act(folder,body):
+def act(folder,body,*,track=False):
     action,vm = body.get("action"),body.get("vm")
-    if action in ("create","install") and os.getenv("STUDY_ENABLE_CHECKS")=="0":
+    if action not in ("leave","disconnect") and os.getenv("STUDY_ENABLE_CHECKS")=="0":
         raise ProxmoxError("off")  # this server runs nothing on other machines
+    if action in ("find","enter","address"):
+        return {"find":find,"enter":enter,"address":address}[action](body)
     if action=="connect":
         connect(folder,body.get("line"))
+    elif action=="setup":
+        setup(folder,body)
+    elif action=="leave":
+        leave(body)
     elif action=="disconnect":
         disconnect(folder)
     elif action=="install":
@@ -636,7 +1011,9 @@ def act(folder,body):
         # What cannot be undone names its VM twice.
         if action in ("reset","delete","keep") and body.get("confirm")!=vm:
             raise ProxmoxError("unknown")
-        begin(folder,action,WORK[action],folder,vm,vm=vm)
+        started = begin(folder,action,WORK[action],folder,vm,vm=vm)
+        if track:
+            return started
     else:
         raise ProxmoxError("unknown")
     return status(folder)

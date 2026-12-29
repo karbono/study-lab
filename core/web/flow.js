@@ -309,7 +309,7 @@ window.StudyFlow = (() => {
       panel.replaceChildren(...nodes(kickerRow,el("h2","session-q"+(question.length>90?" is-long":""),...StudyAcademy.ticks(question)),
         result ? el("div","grade-review",
           StudyAcademy.said(result.verdict,result.reason,item,result.response),
-          el("div","session-a"+(looksCommand(item.answer)?" is-code":""),item.answer),
+          el("div","session-a"+(looksCommand(item.answer)?" is-code":""),StudyAcademy.solution(item.answer,result.form)),
           ["wrong","empty","almost"].includes(result.verdict)?el("p","session-later",t("It will come back in a bit.","Volverá en un rato.")):null,next)
           : StudyAcademy.reviewField(item,opts.pool||items,(r,value)=>mark(item,{...r,response:value})),
         app?.tutor?.({...item,attemptId,attempt:()=>result ? result.response||"" : panel.querySelector(".grade-input")?.value||""})));

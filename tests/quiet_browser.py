@@ -182,10 +182,10 @@ async function runViewport(vp) {
     const want = th === "dark" ? "rgb(8, 12, 15)" : "rgb(238, 240, 243)";
     const ep = await ctx.newPage();
     await ep.addInitScript(t => localStorage.setItem("study-theme", t), th);
-    await ep.route("**/*.css*", r => r.abort());
-    let pages = 0;  // without its styles the page may try to leave before the colour is read
-    await ep.route("**/*", r => r.request().isNavigationRequest() && pages++ ? r.fulfill({ status: 204 }) : r.fallback());
-    await ep.route("**/app.js*", r => r.abort());
+    // Fulfill CSS and JS with empty 200s so only the inline theme script and <style> run,
+    // without triggering index.html's missing-file reload (which raced with deferred scripts).
+    await ep.route("**/*.css*", r => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
+    await ep.route("**/*.js*", r => r.fulfill({ status: 200, contentType: "application/javascript", body: "" }));
     await ep.goto(base + "/portable/index.html?view=updates", { waitUntil: "domcontentloaded" });
     const bg = await ep.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
     record(`${tag} html-bg-${th}-before-css`, bg === want, `bg=${bg} want=${want}`);

@@ -700,7 +700,8 @@
     const own=new Set(fold(reference).match(/[a-z0-9]{2,}/g)||[]), mine=fold(raw).match(/[a-z0-9]{2,}/g)||[], cmds=splitCommands(raw).map(ws=>pathTool(ws.filter(w=>w.t!=="sudo")[0]?.t));
     if(/[\n(){}=<>$]|^[.~/]/.test(raw)) return false;
     const known=cmds.filter(isTool);
-    if(!known.length) return !mine.some(w=>own.has(w)) && !/\.(?:sh|py|pl)\b/.test(raw) && (SQL.test(reference) || mine.length>1 && !/ -/.test(raw)) && !maybeTool.test(raw);
+    const bareWord=/^(?:sudo\s+)?(?:oc|kubectl)\s/.test(reference) && /^[\p{L}\d_]+$/u.test(raw);
+    if(!known.length) return !mine.some(w=>own.has(w)) && !/\.(?:sh|py|pl)\b/.test(raw) && (SQL.test(reference) || bareWord || mine.length>1 && !/ -/.test(raw)) && !maybeTool.test(raw);
     return cmds.length===1 && LOOKS.has(cmds[0]) && !words(reference).some(w=>LOOKS.has(w)||["cat","echo","find","stat","tree","du","file","test"].includes(w));
   }
   const maybeTool=/^(?:sudo\s+)?(?:perl|ruby|node|bash|sh|zsh|jq|yq|make|busybox|vi|vim|nano|emacs|less|more|nl|tac|rg|fd|bat|exa|htop|nft|iptables|lua|php|go|cargo|helm|k9s|tofu|pwsh|powershell|get-|set-|new-|invoke-)/i;
@@ -731,7 +732,7 @@
     const t=tr(lang), raw=String(answer??"").trim(), all=refs(item), reference=all[0]||"";
     const result=(verdict,reason,ref=reference)=>({verdict,reason,reference:ref});
     const ok=t("Your answer matches the reference.","Tu respuesta coincide con la solución.");
-    const unsure=result("unsure",t("Not the reference, though it may also work. It does not count as a miss.","No es la solución de referencia, pero podría valer. No cuenta como fallo."));
+    const unsure=result("unsure",t("Compare your answer with the solution.","Compara tu respuesta con la solución."));
     if(!raw) return result("empty",t("You left this blank.","No has contestado."));
     if(all.includes(raw)) return result("right",ok,raw);
     if(!reference || raw===item.question) return unsure;

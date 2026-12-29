@@ -15,7 +15,7 @@ Los ajustes van en un fichero `.env` junto a `compose.yml`. Después de cambiarl
 | `STUDY_INBOX_PATH` | Carpeta con tu material | `./inbox` |
 | `STUDY_DEFAULT_LAB` | Práctica sugerida: `theory`, `ssh`, `docker`, `kubernetes`, `openshift` o `proxmox` | `theory` |
 | `COMPOSE_PROFILES` | `lab` añade la máquina de prácticas | Ninguno |
-| `STUDY_ENABLE_CHECKS` | `0` prohíbe ejecutar nada en las máquinas. `1` lo permite también con los perfiles de [laboratorios](../providers/README.md) | Solo en máquinas conectadas |
+| `STUDY_ENABLE_CHECKS` | `0` prohíbe ejecutar nada en las máquinas. `1` lo permite también con los perfiles de [laboratorios](../providers/README.md#para-administradores-perfiles-y-línea-de-órdenes) | Solo en máquinas conectadas |
 
 ## En el móvil
 
@@ -36,7 +36,23 @@ No la abras a internet sin HTTPS.
 
 ## Máquinas de prácticas
 
-Se conectan en **Practicar → Máquinas**. Lo que conviene saber:
+1. En **Practicar → Máquinas**, elige una fila de la tabla y pulsa **Buscar**.
+2. Compara la huella con la consola de confianza. En la lista, busca por nombre y pulsa **Usar esta**.
+3. Para Linux, elige una IP, verifica la huella SSH y conecta con una clave privada, contraseña o la orden de la web. [Guía de máquinas](../providers/README.md#conecta-tu-máquina-desde-la-web).
+
+| Dónde está | Qué eliges en Máquinas | Siguiente paso |
+| --- | --- | --- |
+| Proxmox VE | En mi Proxmox | Comprueba la huella y elige una VM o LXC. Solo usa **Preparar y conectar** si quieres crear máquinas |
+| vCenter, vSphere, ESXi, Nutanix AHV, XCP-ng, XenServer, oVirt, OLVM, RHV | Plataforma de virtualización | Elige el servicio y confirma el certificado |
+| Hyper-V | Plataforma de virtualización | Comprueba SSH en Windows y entra con tu cuenta de dominio o local |
+| OpenStack | Plataforma de virtualización | Copia las direcciones de Keystone y Nova y confirma ambas huellas |
+| KVM/libvirt, VirtualBox, VMware Workstation o Fusion | Máquinas en otro equipo | Conecta el anfitrión Linux con SSH y consulta la lista |
+| Docker, Podman, LXC de Proxmox, LXD, Incus, Kubernetes, OpenShift, k3s | Máquinas en otro equipo | Conecta el equipo que los gestiona y elige el contenedor |
+| AWS, Azure, Google Cloud, Hetzner, DigitalOcean, Oracle Cloud, OVH | Cualquier otra máquina | Despliega la ayuda de dirección y usuario, elige proveedor y usa la clave de la imagen |
+| WSL 2, Multipass, UTM, OrbStack o cualquier Linux con SSH | Cualquier otra máquina | Abre la ayuda, localiza la IP y comprueba que se llega desde Study Lab |
+| Equipo local sin máquinas | La de Study Lab o Una nueva en este ordenador | Sigue la orden para Docker o Vagrant que aparece en pantalla |
+
+Se conectan en **Practicar → Máquinas**, sin tocar ficheros: [paso a paso](../providers/README.md#conecta-tu-máquina-desde-la-web). Lo que conviene saber:
 
 - **De Docker a una máquina virtual.** Study Lab tiene que llegar a la dirección que escribas. `127.0.0.1` es el propio contenedor: usa la dirección de la máquina en tu red.
 - **Permisos.** La orden que pegas crea el usuario `study` con permisos de administrador y deja ahí la clave pública de la app. La clave privada no sale del volumen `progress`.
@@ -45,7 +61,7 @@ Se conectan en **Practicar → Máquinas**. Lo que conviene saber:
 - **Desde un terminal.** `./study --help` las crea, las conecta y las limpia. [Guía](../vm/README.md#desde-la-terminal).
 - **Equipos.** Firewalls, switches, routers, Windows y bases de datos se conectan en la misma página, o con `./study device`. La contraseña se queda en este servidor. Usa una cuenta que solo pueda leer. `STUDY_ENABLE_CHECKS=0` también cierra `/api/devices`.
 
-Para Kubernetes, OpenShift y otros perfiles, mira [laboratorios](../providers/README.md).
+Para Kubernetes, OpenShift y otros perfiles, mira [los perfiles](../providers/README.md#para-administradores-perfiles-y-línea-de-órdenes).
 
 ## Carpetas grandes y NAS
 

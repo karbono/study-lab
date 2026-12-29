@@ -11,6 +11,7 @@ import base64
 from contextlib import contextmanager
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -33,6 +34,8 @@ SOURCES = ("added","lab","vagrant","proxmox")
 MAX = 20
 # What the machine offers. It prints names only and changes nothing.
 DETECT = r'''echo "@@M hostname $(hostname)"
+echo "@@M user $(id -un 2>/dev/null)"
+echo "@@M home $HOME"
 ( . /etc/os-release 2>/dev/null; echo "@@M os $PRETTY_NAME" )
 echo "@@M cap files"
 command -v ss >/dev/null && echo "@@M cap network"
@@ -45,6 +48,98 @@ timeout 5 kubectl version >/dev/null 2>&1 && echo "@@M cap kubernetes"
 '''+platforms.SHELL+"\n"+platforms.DETECT+r'''echo "@@M end"
 '''
 INSTALL = 'umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && {{ [ -z "$(tail -c1 ~/.ssh/authorized_keys)" ] || echo >> ~/.ssh/authorized_keys; }} && {{ grep -qF {key} ~/.ssh/authorized_keys || echo {line} >> ~/.ssh/authorized_keys; }} && echo "@@M ok"'
+
+
+# What runs inside a machine. Containers have no SSH: the app enters through the machine that holds them.
+# It only looks: engine, name, state and addresses, one per line.
+INSIDE = r'''export LC_ALL=C
+say() { printf '@@I|%s|%s|%s|%s|%s\n' "$@"; }
+for e in docker podman; do
+  command -v $e >/dev/null 2>&1 || continue
+  for s in "" "sudo -n"; do
+    [ $e = docker ] && [ -n "$s" ] && [ -n "$seen" ] && break
+    [ -n "$s" ] && [ "$(id -u 2>/dev/null)" = 0 ] && break
+    l=$(timeout 8 $s $e ps -a --format '{{.Names}}|{{.State}}|{{.Image}}' 2>/dev/null) || continue
+    seen=$e; w=user; [ -z "$s" ] || w=root
+    printf '%s\n' "$l" | while IFS='|' read -r n t i; do [ -z "$n" ] || say $e "$n" "$t" "$w" "$i"; done
+  done
+  seen=
+done
+for e in incus lxc; do
+  command -v $e >/dev/null 2>&1 || continue
+  for s in "" "sudo -n"; do
+    l=$(timeout 8 $s $e list -f csv -c nst4 2>/dev/null </dev/null) || continue
+    w=user; [ -z "$s" ] || w=root
+    printf '%s\n' "$l" | awk -v e="$e" -v w="$w" '
+      function out(r,   i,c,q,f,n) {
+        if (!r) return
+        n=1; q=0; f[1]=f[2]=f[3]=f[4]=""
+        for (i=1; i<=length(r); i++) {
+          c=substr(r,i,1)
+          if (c=="\"") { if (q && substr(r,i+1,1)=="\"") { f[n]=f[n] c; i++ } else q=!q }
+          else if (c=="," && !q) f[++n]=""
+          else f[n]=f[n] c
+        }
+        if (f[1]!="") { gsub(/[|\r\n]+/, " ", f[4]); sub(/^ +/, "", f[4]); printf "@@I|%s|%s|%s|%s|%s\n", (toupper(f[3])=="VIRTUAL-MACHINE" ? "vm" : e), f[1], f[2], w, f[4] }
+      }
+      { sub(/\r$/, ""); rec = (rec=="" ? $0 : rec " " $0); t=rec; if (gsub(/"/, "", t) % 2 == 0) { out(rec); rec="" } }
+      END { out(rec) }
+    '
+    break
+  done
+done
+if command -v pct >/dev/null 2>&1; then
+  w=user; s=
+  if [ "$(id -u)" != 0 ]; then w=root; s="sudo -n"; fi
+  timeout 8 $s pct list 2>/dev/null | awk 'NR>1 {print $1, $2, $NF}' | while read -r n t i; do say pct "$n" "$t" "$w" "$i"; done
+fi
+for e in kubectl oc k3s; do
+  command -v $e >/dev/null 2>&1 || continue
+  cli=$e; [ "$e" != k3s ] || cli="k3s kubectl"
+  scopeid=$(timeout 8 $cli config view --minify -o 'jsonpath={.current-context}/{.clusters[0].name}/{.clusters[0].cluster.server}' </dev/null 2>/dev/null) || continue
+  [ -n "$scopeid" ] || continue
+  cluster=$(printf %s "$scopeid" | sha256sum) || continue
+  fields='custom-columns=N:.metadata.namespace,P:.metadata.name,C:.spec.containers[*].name,S:.status.phase'
+  for scope in "-A" ""; do
+    l=$(timeout 12 $cli get pods $scope --no-headers -o "$fields" 2>/dev/null </dev/null) || continue
+    printf '%s\n' "$l" | while read -r n p cs t; do
+      IFS=, read -ra boxes <<< "$cs"
+      for c in "${boxes[@]}"; do say "$e" "$n/$p/$c" "$t" user "${cluster%% *}"; done
+    done
+    break
+  done
+done
+vm_until=$((SECONDS+35))
+for s in "" "sudo -n"; do
+  command -v virsh >/dev/null 2>&1 || break
+  l=$(timeout 8 $s virsh -c qemu:///system list --all --name 2>/dev/null) || continue
+  printf '%s\n' "$l" | while read -r n; do
+    [ -n "$n" ] || continue
+    (( SECONDS < vm_until )) || break
+    t=$(timeout 3 $s virsh -c qemu:///system domstate -- "$n" 2>/dev/null </dev/null | head -1); a=
+    for f in agent lease arp; do (( SECONDS < vm_until )) || break; [ -n "$a" ] || a=$(timeout 3 $s virsh -c qemu:///system domifaddr --source $f -- "$n" 2>/dev/null </dev/null | awk '/ipv[46]/ && $1 != "lo" {sub("/.*","",$4); printf "%s ",$4}' ); done
+    say vm "$n" "$t" "" "$a"
+  done; break
+done
+command -v VBoxManage >/dev/null 2>&1 && VBoxManage list vms 2>/dev/null | sed -n 's/^"\(.*\)" {.*/\1/p' | while read -r n; do
+  [[ "$n" == -* ]] && continue
+  t=off; VBoxManage list runningvms </dev/null | grep -qF "\"$n\"" && t=running
+  say vm "$n" "$t" "" "$(VBoxManage guestproperty get "$n" /VirtualBox/GuestInfo/Net/0/V4/IP </dev/null 2>/dev/null | sed -n 's/^Value: //p')"
+done
+if command -v vmrun >/dev/null 2>&1; then
+  timeout 10 vmrun list 2>/dev/null | while IFS= read -r file; do
+    [[ "$file" == /*.vmx ]] || continue
+    n=${file##*/}
+    a=$(timeout 5 vmrun getGuestIPAddress "$file" </dev/null 2>/dev/null) || a=
+    say vm "${n%.vmx}" running "" "$a"
+  done
+fi
+echo "@@I end"
+'''
+ENGINES = {"docker":("docker","exec"),"podman":("podman","exec"),"incus":("incus","exec"),"lxc":("lxc","exec"),"pct":("pct","exec"),"kubectl":("kubectl","exec"),"oc":("oc","exec"),"k3s":("k3s","kubectl","exec")}
+PODS = ("kubectl","oc","k3s")
+_INNER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,120}")
+_POD = re.compile(r"[a-z0-9][a-z0-9.-]{0,62}/[a-z0-9][a-z0-9.-]{0,252}/[a-z0-9][a-z0-9-]{0,62}")
 
 
 class MachineError(ValueError):
@@ -133,11 +228,22 @@ def fingerprint(hostkey):
     return "SHA256:"+base64.b64encode(hashlib.sha256(base64.b64decode(hostkey.split()[1])).digest()).decode().rstrip("=")
 
 
-def scan(host,port,run=subprocess.run):
+def jump_host(folder,ident):
+    via = find(folder,ident) if isinstance(ident,str) else None
+    if not via or via.get("inside") or via.get("jump") or not via.get("seen"):
+        raise MachineError("jump")
+    address(via["host"],via["port"],via["user"])
+    return via
+
+
+def scan(host,port,run=subprocess.run,*,folder=None,jump=None):
     """The identity the machine shows right now. The learner confirms it."""
     address(host,port)
     try:
-        out = run(["ssh-keyscan","-T","6","-p",str(port),"-t","ed25519,ecdsa,rsa","--",host],capture_output=True,text=True,timeout=25).stdout
+        args = ["ssh-keyscan","-T","6","-p",str(port),"-t","ed25519,ecdsa,rsa","--",host]
+        if jump:
+            args = argv(folder,jump_host(folder,jump),shlex.join(args))
+        out = run(args,capture_output=True,text=True,errors="replace",timeout=25).stdout
     except (OSError,subprocess.TimeoutExpired):
         out = ""
     found = {}
@@ -146,14 +252,26 @@ def scan(host,port,run=subprocess.run):
             found[m[1]] = f"{m[1]} {m[2]}"
     best = next((found[k] for k in KEY_ORDER if k in found),None)
     if not best:
-        raise MachineError("unreachable")
-    return {"hostkey":best,"fingerprint":fingerprint(best)}
+        raise MachineError("jump" if jump else "unreachable")
+    try:
+        return {"hostkey":best,"fingerprint":fingerprint(best)}
+    except ValueError:
+        raise MachineError("changed") from None
 
 
-def argv(folder,m,command,password=False):
+def argv(folder,m,command,password=False,agent=False):
     folder = Path(folder)
     auth = (["-oPreferredAuthentications=password,keyboard-interactive","-oPubkeyAuthentication=no","-oNumberOfPasswordPrompts=1"] if password
             else ["-oBatchMode=yes","-oIdentitiesOnly=yes",f"-oIdentityFile={_option(folder/'id_ed25519')}"])
+    if agent:
+        auth = ["-oBatchMode=yes","-oIdentityFile=none","-oPreferredAuthentications=publickey"]
+    if m.get("jump"):
+        via = jump_host(folder,m["jump"])
+        address(m["host"],m["port"])
+        # The jump must explicitly allow forwarding. Keep both host keys pinned.
+        route = argv(folder,via,"")[:-1]
+        route[1:1] = ["-W",f'[{m["host"]}]:{m["port"]}']
+        auth.append("-oProxyCommand="+shlex.join(route).replace("%","%%"))
     return ["ssh","-F","none","-T",*auth,"-oStrictHostKeyChecking=yes",f"-oUserKnownHostsFile={_option(folder/'known_hosts')}","-oGlobalKnownHostsFile=none",
             f'-oHostKeyAlias=study-{m["id"]}',f'-oHostKeyAlgorithms={algorithms(m["hostkey"])}',"-oCheckHostIP=no","-oUpdateHostKeys=no","-oForwardAgent=no",
             "-oClearAllForwardings=yes","-oConnectTimeout=8","-oServerAliveInterval=15","-p",str(m["port"]),"-l",m["user"],"--",m["host"],command]
@@ -172,15 +290,133 @@ def algorithms(hostkey):
 def _reason(stderr):
     if "REMOTE HOST IDENTIFICATION" in stderr or "Host key verification failed" in stderr or "no matching host key" in stderr:
         return "changed"
+    if "administratively prohibited" in stderr or "stdio forwarding failed" in stderr:
+        return "jump"
     if "Permission denied" in stderr or "Too many authentication failures" in stderr:
         return "login"
     return "unreachable"
+
+
+def _valid_inner(kind,name):
+    if not isinstance(kind,str) or kind not in ENGINES or not isinstance(name,str):
+        return False
+    if kind=="pct":
+        return bool(re.fullmatch(r"[1-9][0-9]{2,8}",name))
+    return bool((_POD if kind in PODS else _INNER).fullmatch(name))
+
+
+def _valid_home(home):
+    return isinstance(home,str) and 1<=len(home)<=256 and home.startswith("/") and not re.search(r"[\x00-\x1f\x7f]",home)
+
+
+def reachable(ips):
+    good = []
+    for value in ips:
+        try:
+            ip = ipaddress.ip_address(str(value).split("%")[0].split("/")[0])
+        except ValueError:
+            continue
+        if not (ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or str(ip) in good):
+            good.append(str(ip))
+    return sorted(good,key=lambda x:":" in x)[:8]
+
+
+def within(inside,root=False,home=""):
+    """The order that enters in a container. Every piece was checked when it was saved, and is checked again."""
+    kind,name = inside.get("kind"),inside.get("name")
+    if not _valid_inner(kind,name):
+        raise MachineError("host")
+    if home and not _valid_home(home):
+        raise MachineError("host")
+    order = [*(["sudo","-n"] if inside.get("sudo") else []),*ENGINES[kind]]
+    if kind in ("docker","podman"):
+        order += ["-i",*(["-e",f"HOME={home}"] if root and home else []),*(["-u","0"] if root else []),name]
+    elif kind in PODS:
+        space,pod,box = name.split("/")
+        order += ["-i","-n",space,pod,"-c",box,"--"]
+    else:
+        order += [name,"--"]
+    if root and kind in PODS:
+        order += ["sh","-c",'if [ "$(id -u)" = 0 ]; then exec bash -s; else exec sudo -n env "HOME=$HOME" bash -s; fi']
+    else:
+        order += ["bash","-s"]
+    if kind in PODS:
+        cluster = inside.get("cluster")
+        if not isinstance(cluster,str) or not re.fullmatch("[a-f0-9]{64}",cluster) or inside.get("sudo"):
+            raise MachineError("host")
+        cli = shlex.join(ENGINES[kind][:-1])
+        view = " config view --minify -o 'jsonpath={.current-context}/{.clusters[0].name}/{.clusters[0].cluster.server}'"
+        check = 'scopeid=$('+cli+view+' </dev/null) && stamp=$(printf %s "$scopeid" | sha256sum) && [ "$' + '{stamp%% *}" = '+cluster+' ] || exit 78; '
+        return check+shlex.join(order)
+    return shlex.join(order)
+
+
+def look_inside(folder,ident,run=subprocess.run):
+    """Containers and virtual machines of a connected machine. It changes nothing."""
+    m = find(folder,ident)
+    if not m or m.get("inside"):
+        raise MachineError("unknown")
+    out = remote(folder,m,INSIDE,90,run=run)
+    if "@@I end" not in out:
+        raise MachineError("login")
+    rows,seen = [],set()
+    for line in out.splitlines():
+        part = line.split("|",5)
+        if len(part)!=6 or part[0]!="@@I" or (part[1],part[2],part[4]) in seen:
+            continue
+        _,kind,name,state,who,more = part
+        if kind!="vm" and not _valid_inner(kind,name):
+            continue
+        if kind in PODS and (who!="user" or not re.fullmatch("[a-f0-9]{64}",more)):
+            continue
+        seen.add((kind,name,who))
+        ips = reachable(more.split()) if kind=="vm" else []
+        rows.append(dict(kind=kind,cluster=more if kind in PODS else "",name=name[:60] if kind=="vm" else name,on=state.strip().lower() in ("running","up"),sudo=who=="root",host=ips[0] if ips else "",ips=ips,about="" if kind in ("vm",*PODS,"pct") else more.split(" ")[0][:80]))
+    return sorted(rows,key=lambda x:(not x["on"],x["kind"],x["name"].lower()))[:600]
+
+
+def add_inside(folder,ident,kind,name,run=subprocess.run,*,sudo=None,cluster=None):
+    """Connect a container of a connected machine. It must be in its list right now."""
+    if not _valid_inner(kind,name):
+        raise MachineError("unknown")
+    holder = find(folder,ident)
+    matches = [x for x in look_inside(folder,ident,run) if (x["kind"],x["name"])==(kind,name) and kind in ENGINES
+               and (sudo is None or x["sudo"] is sudo) and (cluster is None or x["cluster"]==cluster)]
+    row = matches[0] if len(matches)==1 else None
+    if not row:
+        raise MachineError("unknown")
+    if not row["on"]:
+        raise MachineError("stopped")
+    m = find(folder,ident)
+    if not m or m!=holder or m.get("inside"):
+        raise MachineError("unknown")
+    inside = dict(kind=kind,name=name,sudo=row["sudo"])
+    if kind in PODS:
+        inside["cluster"] = row["cluster"]
+    trial = dict(m,inside=inside)
+    if "@@M bash" not in remote(folder,trial,'echo "@@M bash"\n',20,run=run):
+        raise MachineError("nobash")
+    found = detect(folder,trial,run)
+    def edit(data):
+        if holder not in data:
+            raise MachineError("changed")
+        old = next((x for x in data if x.get("inside")==inside and (x["host"],x["port"],x.get("jump"),x["user"])==(m["host"],m["port"],m.get("jump"),m["user"])),None)
+        if not old and len(data)>=MAX:
+            raise MachineError("full")
+        new = old or {"id":_ident(name.split("/")[-2] if kind in PODS else name,{x["id"] for x in data})}
+        new.update({k:m[k] for k in ("host","port","user","hostkey","jump") if k in m},name=(name.split("/")[1] if kind in PODS else name)[:60],source="added",software=new.get("software",[]) if new.get("hostkey")==m["hostkey"] else [],inside=inside,**dict(found,reset=False))
+        if not old:
+            data.append(new)
+        return dict(new)
+    return _change(folder,edit)
 
 
 def remote(folder,m,script,timeout=60,root=False,run=subprocess.run):
     """Run one of our scripts. Returns its output, also when it stops halfway."""
     # HOME stays that of the learner, so the exercise folder is the same with and without root.
     command = """sh -c 'exec sudo -n env "HOME=$HOME" bash -s'""" if root and m["user"]!="root" else "bash -s"
+    if m.get("inside"):
+        command = within(m["inside"],root,home=m.get("inside_home",""))
     try:
         done = run(argv(folder,m,command),input=script,capture_output=True,text=True,errors="replace",timeout=timeout)
     except subprocess.TimeoutExpired as e:
@@ -188,29 +424,78 @@ def remote(folder,m,script,timeout=60,root=False,run=subprocess.run):
         return out if isinstance(out,str) else out.decode(errors="replace")
     except OSError:
         raise MachineError("unreachable") from None
+    if m.get("inside") and done.returncode and not done.stdout:
+        if done.returncode==78 and m["inside"]["kind"] in PODS:
+            raise MachineError("cluster")
+        if "not running" in done.stderr.lower():
+            raise MachineError("stopped")
+        if "forbidden" in done.stderr.lower() or "permission denied" in done.stderr.lower() and done.returncode!=255:
+            raise MachineError("exec")
     if done.returncode==255 and not done.stdout:
         raise MachineError(_reason(done.stderr))
     return done.stdout
 
 
-def install_key(folder,m,password,run=subprocess.run):
-    """Use a password once to leave our key there. It travels in the environment of ssh and is never written."""
-    if not isinstance(password,str) or not 1<=len(password)<=256 or re.search(r"[\x00\r\n]",password):
+@contextmanager
+def _identity(private,env):
+    """Feed one key over stdin to a short-lived, isolated OpenSSH agent."""
+    if not isinstance(private,str) or not 1<=len(private)<=32768 or "\0" in private:
+        raise MachineError("private")
+    with tempfile.TemporaryDirectory() as d:
+        sock = str(Path(d)/"agent")
+        with subprocess.Popen(["ssh-agent","-D","-a",sock],stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as agent:
+            try:
+                for _ in range(100):
+                    if Path(sock).exists() or agent.poll() is not None:
+                        break
+                    time.sleep(.02)
+                # On a wrong passphrase ssh-add can ask indefinitely. Answer once.
+                ask = Path(d)/"ask"
+                ask.write_text('#!/bin/sh\nmkdir "$0.used" 2>/dev/null || exit 1\nprintf "%s\\n" "$STUDY_ONCE"\n')
+                ask.chmod(0o700)
+                env = dict(env,SSH_AUTH_SOCK=sock,SSH_ASKPASS=str(ask))
+                added = subprocess.run(["ssh-add","-t","60","-"],input=private.strip().replace("\r","")+"\n",
+                                       text=True,env=env,capture_output=True,timeout=12,errors="replace")
+                if added.returncode:
+                    raise MachineError("private")
+                yield dict(os.environ,SSH_AUTH_SOCK=sock)
+            finally:
+                agent.terminate()
+
+
+def once(folder,m,command,password,run=subprocess.run,private=None,phrase=""):
+    """Password or private key for one SSH command. Only the public host key is written."""
+    secret = phrase if private is not None else password
+    if not isinstance(secret,str) or len(secret)>256 or re.search(r"[\x00\r\n]",secret) or (not secret and private is None):
         raise MachineError("password")
-    folder = _folder(folder)
-    helper = folder/"askpass"
+    helper = _folder(folder)/"askpass"
     _write(helper,'#!/bin/sh\nprintf "%s\\n" "$STUDY_ONCE"\n')
     helper.chmod(0o700)
+    env = dict(os.environ,SSH_ASKPASS=str(helper),SSH_ASKPASS_REQUIRE="force",STUDY_ONCE=secret)
+    def enter(auth):
+        return run(argv(folder,m,command,private is None,private is not None),capture_output=True,text=True,
+                   errors="replace",timeout=40,env=auth,stdin=subprocess.DEVNULL)
+    try:
+        if private is not None:
+            with _identity(private,env) as auth:
+                done = enter(auth)
+        else:
+            done = enter(env)
+    except (OSError,subprocess.TimeoutExpired):
+        raise MachineError("private" if private is not None else "unreachable") from None
+    if done.returncode==255:
+        reason = _reason(done.stderr)
+        raise MachineError(("private" if private is not None else "password") if reason=="login" else reason)
+    return done
+
+
+def install_key(folder,m,password,run=subprocess.run,private=None,phrase=""):
     line = authorized_line(folder)
     command = "sh -c "+shlex.quote(INSTALL.format(key=shlex.quote(public_key(folder).split()[1]),line=shlex.quote(line)))
-    env = dict(os.environ,SSH_ASKPASS=str(helper),SSH_ASKPASS_REQUIRE="force",STUDY_ONCE=password)
-    try:
-        done = run(argv(folder,m,command,True),capture_output=True,text=True,errors="replace",timeout=30,env=env,stdin=subprocess.DEVNULL)
-    except (OSError,subprocess.TimeoutExpired):
-        raise MachineError("unreachable") from None
+    done = once(folder,m,command,password,run,private,phrase)
     if "@@M ok" not in done.stdout:
-        reason = _reason(done.stderr)
-        raise MachineError("password" if reason=="login" else reason)
+        raise MachineError("login")
 
 
 def detect(folder,m,run=subprocess.run):
@@ -219,8 +504,12 @@ def detect(folder,m,run=subprocess.run):
         raise MachineError("login")
     get = lambda key: [x[len("@@M "+key)+1:].strip()[:80] for x in out.splitlines() if x.startswith(f"@@M {key} ")]
     known = ("files","network","http","systemd","docker","kubernetes","root","reboot",*platforms.CAPS,*platforms.LANGS)
-    return dict(hostname=(get("hostname") or [""])[0],os=(get("os") or [""])[0],caps=[c for c in known if c in get("cap")],
-                reset=m.get("source")=="proxmox" or bool(get("reset")),seen=int(time.time()))
+    if m.get("inside"):
+        known = [k for k in known if k not in ("systemd","reboot")]
+    homes = [x[len("@@M home "):].strip() for x in out.splitlines() if x.startswith("@@M home ")]
+    home = homes[0] if homes and _valid_home(homes[0]) else ""
+    return dict(inside_user=(get("user") or [""])[0] if m.get("inside") else "",inside_home=home if m.get("inside") else "",hostname=(get("hostname") or [""])[0],os=(get("os") or [""])[0],caps=[c for c in known if c in get("cap")],
+                reset=not m.get("inside") and (m.get("source")=="proxmox" or bool(get("reset"))),seen=int(time.time()))
 
 
 # ---- what the page does ----
@@ -238,10 +527,17 @@ def add(folder,body,source="added",run=subprocess.run,vm=None):
     hostkey = body.get("hostkey")
     if not isinstance(hostkey,str) or not _KEY.fullmatch(hostkey):
         raise MachineError("changed")
+    try:
+        fingerprint(hostkey)
+    except ValueError:
+        raise MachineError("changed") from None
+    jump = body.get("jump") or None
+    if jump:
+        jump_host(folder,jump)
     public_key(folder)
     before = {}
     def edit(data):
-        old = next((m for m in data if m.get("vm")==vm),None) if vm else next((m for m in data if (m["host"],m["port"])==(host,port) or m["name"]==name and m.get("source")==source!="added"),None)
+        old = next((m for m in data if m.get("vm")==vm),None) if vm else next((m for m in data if not m.get("inside") and not m.get("vm") and m.get("jump")==jump and ((m["host"],m["port"])==(host,port) or m["name"]==name and m.get("source")==source!="added")),None)
         if not old and len(data)>=MAX:
             raise MachineError("full")
         before.update(old or {})
@@ -249,14 +545,16 @@ def add(folder,body,source="added",run=subprocess.run,vm=None):
         if m.get("hostkey")!=hostkey:
             m["software"] = []  # another system, or the same one made again
         m.update(name=name,host=host,port=port,user=user,hostkey=hostkey,source=source,**({"vm":vm} if vm else {}))
+        if jump:
+            m["jump"] = jump
         if not old:
             m.update(caps=[],os="",hostname="",reset=False,seen=0)
             data.append(m)
         return dict(m)
     m = _change(folder,edit)
     try:
-        if body.get("password"):
-            install_key(folder,m,body["password"],run)
+        if body.get("password") or "private" in body:
+            install_key(folder,m,body.get("password"),run,body.get("private"),body.get("phrase",""))
         return test(folder,m["id"],run)
     except MachineError:
         # A machine that worked stays as it was. A new one is kept unconnected, to try again.
@@ -287,6 +585,8 @@ def remove(folder,ident):
     def edit(data):
         if not any(m["id"]==ident for m in data):
             raise MachineError("unknown")
+        if any(m.get("jump")==ident for m in data):
+            raise MachineError("inuse")
         data[:] = [m for m in data if m["id"]!=ident]
     _change(folder,edit)
 
@@ -328,7 +628,7 @@ def discover(folder,link):
 
 
 def public(m):
-    return {k:m.get(k) for k in ("id","name","host","port","user","source","os","hostname","caps","reset","seen","vm","software")}|{"fingerprint":fingerprint(m["hostkey"])}
+    return {k:m.get(k) for k in ("id","name","host","port","user","source","os","hostname","caps","reset","seen","vm","software","inside","jump")}|{"fingerprint":fingerprint(m["hostkey"])}
 
 
 def main():

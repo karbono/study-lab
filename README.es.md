@@ -73,8 +73,30 @@ Abre **Practicar → Máquinas** y elige:
 | --- | --- | --- |
 | **La de Study Lab** | Pon `COMPOSE_PROFILES=lab` en `.env` y `docker compose up -d --build` | Ficheros, usuarios, permisos, red, web |
 | **Máquinas virtuales en tu ordenador** | `cd vm` y `vagrant up` ([guía](vm/README.md)) | Todo: servicios, discos, SELinux, cortafuegos |
-| **Máquinas virtuales en tu Proxmox** | Ejecuta allí [un script](vm/README.md#en-tu-proxmox). Después las creas, enciendes y limpias desde la web, también desde tus propias ISOs | Lo mismo, en tu servidor |
-| **Una que ya tienes** | Su dirección en la web y una orden para pegar en ella | Cualquier Linux con SSH |
+| **Máquinas virtuales en tu Proxmox** | Escribe su dirección y [entra una vez](vm/README.md#en-tu-proxmox). Después las creas, enciendes y limpias desde la web, también desde tus propias ISOs | Lo mismo, en tu servidor |
+| **Una que ya tienes** | En VMware, Nutanix, XCP-ng, oVirt, Hyper-V, la nube o un mini PC: la eliges de la lista o escribes su dirección. [Paso a paso](providers/README.md#conecta-tu-máquina-desde-la-web) | Cualquier Linux con SSH |
+| **Un contenedor** | En Docker, Podman, LXC, Incus, Kubernetes u OpenShift. [Paso a paso](providers/README.md#un-contenedor) | Ficheros, usuarios, paquetes y programas |
+
+<details>
+<summary>Todas las plataformas, paso a paso</summary>
+
+1. En **Practicar → Máquinas**, elige una fila de la tabla y pulsa **Buscar**.
+2. Compara la huella con la consola de confianza. En la lista, busca por nombre y pulsa **Usar esta**.
+3. Para Linux, elige una IP, verifica la huella SSH y conecta con una clave privada, contraseña o la orden de la web. [Guía de máquinas](providers/README.md#conecta-tu-máquina-desde-la-web).
+
+| Dónde está | Qué eliges en Máquinas | Siguiente paso |
+| --- | --- | --- |
+| Proxmox VE | En mi Proxmox | Comprueba la huella y elige una VM o LXC. Solo usa **Preparar y conectar** si quieres crear máquinas |
+| vCenter, vSphere, ESXi, Nutanix AHV, XCP-ng, XenServer, oVirt, OLVM, RHV | Plataforma de virtualización | Elige el servicio y confirma el certificado |
+| Hyper-V | Plataforma de virtualización | Comprueba SSH en Windows y entra con tu cuenta de dominio o local |
+| OpenStack | Plataforma de virtualización | Copia las direcciones de Keystone y Nova y confirma ambas huellas |
+| KVM/libvirt, VirtualBox, VMware Workstation o Fusion | Máquinas en otro equipo | Conecta el anfitrión Linux con SSH y consulta la lista |
+| Docker, Podman, LXC de Proxmox, LXD, Incus, Kubernetes, OpenShift, k3s | Máquinas en otro equipo | Conecta el equipo que los gestiona y elige el contenedor |
+| AWS, Azure, Google Cloud, Hetzner, DigitalOcean, Oracle Cloud, OVH | Cualquier otra máquina | Despliega la ayuda de dirección y usuario, elige proveedor y usa la clave de la imagen |
+| WSL 2, Multipass, UTM, OrbStack o cualquier Linux con SSH | Cualquier otra máquina | Abre la ayuda, localiza la IP y comprueba que se llega desde Study Lab |
+| Equipo local sin máquinas | La de Study Lab o Una nueva en este ordenador | Sigue la orden para Docker o Vagrant que aparece en pantalla |
+
+</details>
 
 | Máquinas | Se corrige solo |
 | :---: | :---: |

@@ -1244,7 +1244,7 @@ select { min-width: 0; }
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   padding: .3rem .4rem .3rem .7rem; gap: .25rem;
 }
-.ssh-line code { user-select: all; overflow-wrap: anywhere; font-size: .82rem; padding: .35rem 0; }
+.ssh-line code { background: transparent; color: inherit; user-select: all; overflow-wrap: anywhere; font-size: .82rem; padding: .35rem 0; }
 .ssh-line button { color: #91d6ff; border: none; background: #203348; font-size: .86rem; }
 .ssh-line button:hover { color: white; background: #2f4964; }
 .connection-row { padding-block: .5rem; }

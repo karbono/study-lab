@@ -9,6 +9,11 @@ window.StudyMachines = (ctx, hub) => {
   const named = m => m.source === "lab" && m.name === "Practice machine" ? t("Practice machine", "Máquina de prácticas") : m.name;
 
   const WHY = {
+    private: () => t("Check the private key, its passphrase and the user. Choose an OpenSSH or PEM file.", "Revisa la clave privada, su frase y el usuario. Elige un fichero OpenSSH o PEM."),
+    jump: () => t("Check that the jump host can reach the destination, has ssh-keyscan and allows forwarding to this port.", "Comprueba que el equipo de salto llega al destino, tiene ssh-keyscan y permite el reenvío a ese puerto."),
+    inuse: () => t("Other machines use this connection. Remove them from the list first.", "Otras máquinas usan esta conexión. Quítalas de la lista primero."),
+    exec: () => t("Ask for permission to enter the container, then try again.", "Pide permiso para entrar en el contenedor y vuelve a probar."),
+    project: () => t("Enter the project and domain shown in Horizon.", "Escribe el proyecto y el dominio que aparecen en Horizon."),
     host: () => t("Check the address, the port and the user.", "Revisa la dirección, el puerto y el usuario."),
     unreachable: () => t("It does not answer. Is it on, with SSH open, and reachable from the computer where Study Lab runs?", "No responde. ¿Está encendida, con SSH abierto, y se llega a ella desde el ordenador donde está Study Lab?"),
     changed: () => t("This machine is not the one you confirmed. If you made it again, connect it once more. If not, do not go on.", "Esta máquina no es la que confirmaste. Si la has vuelto a crear, conéctala otra vez. Si no, no sigas."),
@@ -17,8 +22,27 @@ window.StudyMachines = (ctx, hub) => {
     unknown: () => t("That machine is no longer in the list.", "Esa máquina ya no está en la lista."),
     full: () => t("There are too many machines. Remove one first.", "Hay demasiadas máquinas. Quita una antes."),
     reset: () => t("It could not go back to the clean state.", "No se pudo volver al estado limpio."),
-    line: () => t("A line of the current script is needed. Run vm/proxmox.sh again and paste all of it.", "Hace falta una línea del script actual. Vuelve a ejecutar vm/proxmox.sh y pégala entera."),
-    denied: () => t("Proxmox does not give Study Lab permission. Run the script again and paste the new line.", "Proxmox no da permiso a Study Lab. Vuelve a ejecutar el script y pega la línea nueva."),
+    line: () => t("That line is not valid, or it is from an old version. Run vm/proxmox.sh again and paste all of it.", "Esa línea no vale o es de una versión antigua. Vuelve a ejecutar vm/proxmox.sh y pégala entera."),
+    denied: () => t("Proxmox does not give Study Lab permission. Connect it again.", "Proxmox no da permiso a Study Lab. Conéctalo otra vez."),
+    address: () => t("That address is not valid. Copy the one you use to open Proxmox.", "Esa dirección no vale. Copia la que usas para abrir Proxmox."),
+    wrong: () => t("Proxmox does not accept that user or that password.", "Proxmox no acepta ese usuario o esa contraseña."),
+    code: () => t("This user has two-step verification. Write the code of your app.", "Este usuario tiene verificación en dos pasos. Escribe el código de tu aplicación."),
+    badcode: () => t("That code is not valid, or its time is over. Write the new one.", "Ese código no vale o ha caducado. Escribe el nuevo."),
+    nocode: () => t("This user enters with a security key, which cannot be used here. Create an API token in Proxmox and write it as the user.", "Este usuario entra con una llave de seguridad, que aquí no se puede usar. Crea un token de API en Proxmox y escríbelo como usuario."),
+    cluster: () => t("The cluster changed. Select the original context on the host or connect the container again.", "Ha cambiado el clúster. Vuelve al contexto anterior en el equipo o conecta de nuevo el contenedor."),
+    resources: () => t("Choose the same server, disk and network as your existing machines.", "Elige el mismo servidor, disco y red que usan tus máquinas."),
+    account: () => t("Ask the administrator to check the Study Lab pool, user and token permissions before connecting.", "Antes de conectar, pide al administrador que revise el grupo de máquinas, el usuario y los permisos de los tokens de Study Lab."),
+    role: () => t("An existing Study Lab role has different permissions. Ask the administrator to check the roles in Proxmox.", "Hay un rol de Study Lab con permisos distintos. Pide al administrador que revise los roles en Proxmox."),
+    admin: () => t("That user cannot prepare Proxmox. Enter with an administrator, like root@pam.", "Ese usuario no puede preparar Proxmox. Entra con un administrador, como root@pam."),
+    old: () => t("Proxmox 8.4 or newer is needed.", "Hace falta Proxmox 8.4 o posterior."),
+    expired: () => t("Time is over. Enter again.", "Se ha acabado el tiempo. Entra otra vez."),
+    storage: () => t("Choose a disk and a network from the list.", "Elige un disco y una red de la lista."),
+    node: () => t("Choose a server from the list.", "Elige un servidor de la lista."),
+    version: () => t("What answers is not that platform, or its version is too old. Check the address and the port.", "Lo que responde no es esa plataforma o es una versión muy antigua. Revisa la dirección y el puerto."),
+    slave: () => t("That server is a member of a pool. Write the address of the main one.", "Ese servidor forma parte de un grupo. Escribe la dirección del principal."),
+    stopped: () => t("It is switched off. Start it and try again.", "Está apagada. Enciéndela y vuelve a probar."),
+    nobash: () => t("That container has no bash, so Study Lab cannot work in it. Use one with a complete system, like Debian or AlmaLinux.", "Ese contenedor no tiene bash y Study Lab no puede trabajar en él. Usa uno con un sistema completo, como Debian o AlmaLinux."),
+    noaddress: () => t("Proxmox does not know its address. Is it on? Write it by hand below.", "Proxmox no sabe su dirección. ¿Está encendida? Escríbela tú aquí abajo."),
     cpu: () => t("That system needs a newer processor. Choose version 9, Debian or Ubuntu.", "Ese sistema necesita un procesador más nuevo. Elige la versión 9, Debian o Ubuntu."),
     image: () => t("That system could not be downloaded. Check the address and that Study Lab reaches the internet.", "No se ha podido descargar ese sistema. Revisa la dirección y que Study Lab salga a internet."),
     software: () => t("Something in the software is not valid. Check the names of the packages.", "Hay algo en el software que no vale. Revisa los nombres de los paquetes."),
@@ -38,7 +62,7 @@ window.StudyMachines = (ctx, hub) => {
     platform: () => t("That platform is not in the list.", "Esa plataforma no está en la lista."),
     query: () => t("That order is not allowed.", "Esa orden no está permitida."),
   };
-  const why = e => (WHY[e.message.replace(/^machine-/, "")] || (() => t("It did not work: ", "No ha funcionado: ") + e.message))();
+  const why = e => WHY[e.message.replace(/^machine-/, "")]?.() || t("Check the connection and try again.", "Revisa la conexión y vuelve a intentarlo.");
   async function api(body, path = "/api/machines") {
     const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(240000) } : { cache: "no-store" });
     const j = await r.json().catch(() => ({}));
@@ -49,7 +73,7 @@ window.StudyMachines = (ctx, hub) => {
     const gear = api(null, "/api/devices").then(g => g, e => ({ error: e.message }));
     const j = await api();
     const g = await gear;
-    Object.assign(ui, { list: j.machines, key: j.key, command: j.command, bundled: j.bundled, plan: j.plan || [], cat: j.catalogue, pve: j.proxmox ? { ...j.proxmox, isos: ui.pve?.isos } : null,
+    Object.assign(ui, { list: j.machines, key: j.key, command: j.command, bundled: j.bundled, plan: j.plan || [], cat: j.catalogue, platforms: j.platforms || [], guides: j.guides || {}, pve: j.proxmox ? { ...j.proxmox, isos: ["host", "port", "node"].every(k => j.proxmox[k] === ui.pve?.[k]) ? ui.pve?.isos : undefined } : null,
       devices: g.devices || [], gearCat: g.catalogue || null, gearOff: /^(?:machine-)?off$/.test(g.error || "") });
   }
   const statusNodes = new Map();
@@ -65,10 +89,10 @@ window.StudyMachines = (ctx, hub) => {
   }
   function slotKeyFor(what) {
     if (!what) return "";
-    if (/^(?:use|test|reset|remove):/.test(what)) return "m:" + what.split(":")[1];
+    if (/^(?:use|test|reset|remove|inside|into):/.test(what)) return "m:" + what.split(":")[1];
     if (/^gear-(?:use|test|remove):/.test(what)) return "gear:" + what.split(":")[1];
     if (/^gear-(?:add|scan|recipe)$/.test(what)) return "gear-form";
-    if (["look", "plan", "unplan", "scan", "add"].includes(what)) return "add:" + ui.add;
+    if (["look", "plan", "unplan", "scan", "add"].includes(what) || /^px-/.test(what)) return "add:" + ui.add;
     return "";
   }
   const provider = ctx.params?.get("provider");
@@ -77,7 +101,7 @@ window.StudyMachines = (ctx, hub) => {
   const here = () => ctx.page() === "target";
   const paint = () => { if (here()) ctx.refresh(); };
   // One thing at a time, with its message next to what was pressed.
-  async function act(what, text, job) {
+  async function act(what, text, job, explain = why) {
     if (ui.busy) return;
     Object.assign(ui, { busy: what, note: text, bad: false });
     const sKey = slotKeyFor(what);
@@ -92,13 +116,13 @@ window.StudyMachines = (ctx, hub) => {
       }
       live.className = "machine-note working";
       live.textContent = text;
-      for (const b of ctx.view.querySelectorAll(".machine-board button, .gear-desk button, #look-again, #plan-add, #machine-scan, #machine-connect, #machine-password-connect, #gear-scan, #gear-recipe, #gear-connect")) {
+      for (const b of ctx.view.querySelectorAll(".machine-board button, .gear-desk button, #machine-add button, #look-again, #plan-add, #machine-scan, #machine-connect, #machine-password-connect, #gear-scan, #gear-recipe, #gear-connect")) {
         b.disabled = true;
       }
     } else {
       paint();
     }
-    try { ui.note = await job() || ""; } catch (e) { ui.note = why(e); ui.bad = true; }
+    try { ui.note = await job() || ""; } catch (e) { ui.note = explain(e); ui.bad = true; }
     ui.busy = "";
     await Promise.all([load(), ctx.id?.() && hub.load()]).catch(() => {});
     paint();
@@ -112,7 +136,11 @@ window.StudyMachines = (ctx, hub) => {
     if (!key) x.setAttribute("role", "status");
     return x;
   };
-  const enter = m => ({ lab: "docker compose exec -it -u study lab bash -l", vagrant: "cd vm\nvagrant ssh " + m.name })[m.source] || `ssh ${m.port === 22 ? "" : "-p " + m.port + " "}${m.user}@${m.host}`;
+  const inner = m => {
+    const { kind, name, sudo } = m.inside, [space, pod, c] = name.split("/");
+    return `ssh -t ${m.port === 22 ? "" : "-p " + m.port + " "}${m.user}@${m.host} ` + (sudo ? "sudo " : "") + (["kubectl", "oc", "k3s"].includes(kind) ? `${kind === "k3s" ? "k3s kubectl" : kind} exec -it -n ${space} ${pod} -c ${c} -- bash` : /docker|podman/.test(kind) ? `${kind} exec -it ${name} bash` : `${kind} exec ${name} -- bash`);
+  };
+  const enter = m => ({ lab: "docker compose exec -it -u study lab bash -l", vagrant: "cd vm\nvagrant ssh " + m.name })[m.source] || (m.inside ? inner(m) : "") || `ssh ${m.port === 22 ? "" : "-p " + m.port + " "}${m.user}@${m.host}`;
 
   // ---- machines on the learner's Proxmox ----
   const STEPS = {
@@ -121,7 +149,7 @@ window.StudyMachines = (ctx, hub) => {
     connect: () => t("Waiting for it to answer…", "Esperando a que responda…"), tools: () => t("Installing the tools…", "Instalando las herramientas…"), snapshot: () => t("Saving its clean state…", "Guardando su estado limpio…"),
     stop: () => t("Switching it off…", "Apagándola…"), clean: () => t("Going back to the clean state…", "Volviendo al estado limpio…"), delete: () => t("Deleting it…", "Borrándola…"),
   };
-  const pveError = e => ({ changed: () => t("What answers is not what Study Lab made. Nothing was touched.", "Lo que responde no es lo que creó Study Lab. No se ha tocado nada."), login: () => WHY.denied(), full: () => t("Delete the machines made here first.", "Borra antes las máquinas creadas desde aquí."),
+  const pveError = e => ({ changed: () => t("What answers is not what you connected. Its certificate may have been renewed. Nothing was touched.", "Lo que responde no es lo que conectaste. Puede que se haya renovado su certificado. No se ha tocado nada."), login: () => WHY.denied(), full: () => t("Delete the machines made here first.", "Borra antes las máquinas creadas desde aquí."),
     unreachable: () => t("Proxmox does not answer from the computer where Study Lab runs.", "Proxmox no responde desde el ordenador donde está Study Lab."), host: () => t("Write a name for the machine.", "Escribe un nombre para la máquina.") }[e] || (() => why(Error(e))))();
   let poll = 0;
   // Making a machine takes minutes: the server goes on by itself and this page only looks.
@@ -330,21 +358,241 @@ window.StudyMachines = (ctx, hub) => {
       return el("div", "small", a, x.password ? el("span", "muted", " · " + x.user + " / ") : null, x.password ? el("code", "", x.password) : null, NOTE[x.note] ? el("span", "muted", " · " + NOTE[x.note]) : null);
     }));
   }
+  // Entering in Proxmox: where it is, whether it is the right one, and what to use of it. The password is sent once.
+  function platformError(e) {
+    const code = e.message;
+    if (code === "expired" || code === "changed") ui.px = null;
+    if (ui.add === "proxmox") return pveError(code);
+    const messages = {
+      address: t("Check the server address and port.", "Revisa la dirección del servidor y el puerto."),
+      wrong: t("Check the account and domain. For two-step sign-in, ask for a read-only API account or enter the VM address directly.", "Revisa el usuario y el dominio. Si usas doble factor, pide una cuenta de consulta o escribe directamente la dirección de la máquina."),
+      denied: t("Ask for permission to list machines, or use the machine address directly.", "Pide permiso para ver la lista o usa directamente la dirección de la máquina."),
+      failed: t("Check the platform and address. You can also enter the machine address directly.", "Revisa la plataforma y la dirección. También puedes escribir la dirección de la máquina."),
+      changed: t("The identity changed. Check with the administrator before searching again.", "La identidad ha cambiado. Consúltalo con el administrador antes de volver a buscar."),
+      unreachable: t("Check the address, port and access from Study Lab.", "Revisa la dirección, el puerto y el acceso desde Study Lab."),
+    };
+    return messages[code] || WHY[code]?.() || messages.failed;
+  }
+  const px = (what, text, job) => act("px-" + what, text, job, platformError);
+  const pxSay = () => status(slotKeyFor(ui.busy) === "add:" + ui.add || ui.lastSlot === "add:" + ui.add, "add:" + ui.add);
+  function leaveSession(f) {
+    if (f?.in?.session) {
+      api({ action: "leave", session: f.in.session }, "/api/proxmox").catch(() => {});
+      f.in = null;
+    }
+  }
+  function pxField(k, label, holder, more = {}) {
+    const x = input(holder, ui.px[k] || "", false, { id: "px-" + k, type: more.type || "text" });
+    Object.assign(x, { autocomplete: "off", spellcheck: false, autocapitalize: "off" });
+    x.setAttribute("aria-label", label);
+    x.oninput = () => { ui.px[k] = x.value; if (["host", "nova"].includes(k) && ui.px.found) { leaveSession(ui.px); Object.assign(ui.px, { found: null, in: null, password: "", ask: false, code: "" }); paint(); document.getElementById(x.id)?.focus(); } };
+    if (more.enter) x.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); more.enter(); } };
+    const l = el("label", "", label);
+    l.htmlFor = x.id;
+    return el("div", "create-field", l, x);
+  }
+  // What there is in another place, with a search box when the list is long.
+  function roster(rows, what, use) {
+    if (!rows.length) return [info(t("There is none.", "No hay ninguna."))];
+    const list = el("div", "stack tight roster");
+    const find = input(t("Search by name or address", "Busca por nombre o dirección"), "", false, { id: "roster-" + what, type: "search" });
+    const matches = el("small", "muted");
+    matches.setAttribute("role", "status");
+    const more = btn(t("Show more", "Ver más"), () => render(limit + 40));
+    let limit;
+    function render(n) {
+      limit = n;
+      const q = find.value.trim().toLowerCase();
+      const visible = rows.filter(v => [v.name, v.about, v.id, ...v.ips || []].join(" ").toLowerCase().includes(q));
+      matches.textContent = visible.length ? Math.min(n, visible.length) + t(" of ", " de ") + visible.length : t("No matches. Try another name.", "Sin resultados. Prueba otro nombre.");
+      more.hidden = visible.length <= n;
+      list.replaceChildren(...visible.slice(0, n).map((v, i) => {
+        const b = btn(t("Use this one", "Usar esta"), () => use(v), false, { disabled: !!ui.busy || !v.on });
+        b.dataset.other = v.id ?? i;
+        b.setAttribute("aria-label", t("Use ", "Usar ") + v.name);
+        return el("div", "row", el("span", "grow", el("strong", "", v.name), v.about ? " · " + v.about : "",
+          v.on ? "" : t(" · Off. Start it there first.", " · Apagada. Enciéndela allí primero.")), b);
+      }));
+    }
+    find.oninput = () => render(40);
+    render(40);
+    return rows.length < 9 ? [list] : [find, matches, list, more];
+  }
+  const toOwn = (host, name, sorry, ips = []) => {
+    Object.assign(ui, { add: "own", found: null, lastSlot: "add:own", form: { host, ips, port: "22", name } });
+    return sorry || t("Check the address and press «Find it».", "Revisa la dirección y pulsa «Buscarla».");
+  };
+  function keyBox(prefix, submit) {
+    const file = input(t("Private key", "Clave privada"), "", false, { id: prefix + "-key", type: "file" });
+    const phrase = input(t("Passphrase (optional)", "Frase de la clave (opcional)"), "", false, { id: prefix + "-phrase", type: "password", autocomplete: "off" });
+    file.hidden = true;
+    const chooseFile = btn(t("Choose key file", "Elegir fichero de clave"), () => file.click());
+    file.onchange = () => { chooseFile.textContent = file.files[0]?.name || t("Choose key file", "Elegir fichero de clave"); };
+    return detail(t("With my private key", "Con mi clave privada"),
+      info(t("Use a trusted installation over HTTPS or localhost. The server uses this file in memory once.", "Usa una instalación de confianza por HTTPS o en localhost. El servidor usa el fichero una vez en memoria.")),
+      file, row(chooseFile, info("OpenSSH / PEM")), labelled(phrase.placeholder, phrase),
+      row(btn(t("Confirm identity and use key", "Confirmar identidad y usar clave"), () => {
+        const key = file.files[0], pass = phrase.value;
+        if (!key) return file.click();
+        file.value = phrase.value = "";
+        submit(async () => {
+          if (key.size > 32768 || !key.size) throw Error("private");
+          return { private: await key.text(), phrase: pass };
+        });
+      }, false, { id: prefix + "-key-connect", disabled: !!ui.busy })));
+  }
+  function platformForm() {
+    const rows = ui.platforms, f = ui.px?.platform ? ui.px : (ui.px = { platform: rows[0].id }), one = rows.find(x => x.id === f.platform), off = !!ui.busy;
+    const hyper = f.platform === "hyperv", stack = f.platform === "openstack";
+    const ask = (action, more) => api({ action, platform: f.platform, ...more }, "/api/hosts");
+    const find = () => px("find", t("Looking…", "Buscando…"), async () => {
+      const host = f.host, nova = f.nova;
+      const found = await ask("find", { host: (host || "").trim(), nova: nova?.trim() });
+      if (host === f.host && nova === f.nova) Object.assign(f, { found, in: null, password: "" });
+    });
+    const enterIn = read => px("enter", t("Reading the list…", "Leyendo la lista…"), async () => {
+      const where = f.found, user = (f.user || one.user).trim(), password = f.password;
+      f.password = "";
+      const result = await ask("enter", { ...where, user, project: f.project?.trim(), domain: f.domain?.trim(), ...read ? await read() : { password } });
+      if (where === f.found) f.in = result;
+    });
+    const pick = select(t("Platform", "Plataforma"), rows.map(x => [x.id, x.name]), f.platform, v => { ui.px = { platform: v }; ui.note = ""; paint(); }, { id: "px-platform", disabled: off });
+    return box(el("h3", "", t("1. Where is it?", "1. ¿Dónde está?")),
+      el("div", "create-grid", labelled(t("Platform", "Plataforma"), pick),
+        pxField("host", stack ? "Keystone" : t("Address", "Dirección"), hyper ? "192.0.2.5:22" : stack ? "https://cloud.example:5000/v3" : "https://192.0.2.5:" + one.port, { enter: find }),
+        stack ? pxField("nova", "Nova", "https://cloud.example:8774/v2.1", { enter: find }) : null),
+      stack ? info(t("Copy both HTTPS endpoints from Horizon → API Access. Include the port and path. Use a project in your domain.", "Copia las dos direcciones HTTPS en Horizon → Acceso a la API. Incluye puerto y ruta. Usa un proyecto de tu dominio.")) : null,
+      hyper ? detail(t("Enable SSH in Windows", "Activar SSH en Windows"),
+        info(t("In PowerShell as administrator, run the missing steps. Check that the OpenSSH-Server-In-TCP rule allows Study Lab. Use a member of Hyper-V Administrators.", "En PowerShell como administrador, ejecuta los pasos que falten. Comprueba que la regla OpenSSH-Server-In-TCP permite el acceso desde Study Lab. Usa una cuenta del grupo Administradores de Hyper-V.")),
+        copyBox("Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0\nStart-Service sshd\nSet-Service sshd -StartupType Automatic\nGet-NetFirewallRule -Name OpenSSH-Server-In-TCP")) : null,
+      row(btn(t("Find it", "Buscarlo"), find, !f.found, { id: "px-find", disabled: off })),
+      f.found && !f.in ? [el("h3", "", t("2. Check the identity", "2. Comprueba la identidad")),
+        hyper ? [info(t("Compare with the SSH host key in PowerShell.", "Compara la huella de SSH en PowerShell.")), copyBox("ssh-keygen -lf C:\\ProgramData\\ssh\\ssh_host_" + (f.found.hostkey.startsWith("ecdsa") ? "ecdsa" : f.found.hostkey.split(" ")[0].slice(4)) + "_key.pub")] :
+          info(t("Compare SHA-256 with the certificate shown by your browser or administrator.", "Compara la huella SHA-256 con la del certificado que te muestra el navegador o tu administrador.")),
+        stack ? el("strong", "", "Keystone") : null, el("code", "wide-code", f.found.fingerprint),
+        stack ? [el("strong", "", "Nova"), el("code", "wide-code", f.found.compute.fingerprint)] : null,
+        el("h3", "", t("3. Enter once", "3. Entra una vez")), info(t("Study Lab only reads the list and forgets the password.", "Study Lab solo consulta la lista y olvida la contraseña.")),
+        el("div", "create-grid", pxField("user", t("User", "Usuario"), hyper ? "DOMAIN\\user" : one.user), pxField("password", t("Password", "Contraseña"), "", { type: "password", enter: () => enterIn() }),
+          stack ? [pxField("project", t("Project", "Proyecto"), ""), pxField("domain", t("Domain", "Dominio"), "Default")] : null),
+        row(btn(t("Confirm and sign in", "Confirmar y entrar"), () => enterIn(), true, { id: "px-enter", disabled: off })),
+        hyper ? keyBox("px", enterIn) : null] : null,
+      f.in ? [el("h3", "", t("Which machine?", "¿Qué máquina quieres usar?")), ...roster(f.in.others, "platform", v => px("address", "", async () => toOwn(v.ips[0] || "", v.name, v.ips.length ? "" : t("No address reported. Run hostname -I inside the VM and enter its address.", "Sin dirección. Ejecuta hostname -I en la máquina y escribe su dirección."), v.ips))),
+        info(t("Choose a Linux machine with SSH.", "Elige un Linux con SSH."))] : null, pxSay());
+  }
+  // Where each place shows the address, and with which user its systems come.
+  const places = () => {
+    const tips = {
+      virtualbox: [t("Choose Bridged Adapter, then run in the guest", "Elige Adaptador puente y ejecuta dentro del invitado"), "hostname -I"],
+      workstation: [t("Connect the Linux host and list running machines with VMware Tools, or run this in the guest.", "Conecta el equipo Linux para listar las máquinas encendidas con VMware Tools o ejecuta esto dentro del invitado."), "hostname -I"],
+      kvm: [t("Connect the server, then choose «See what is inside», or run this on the server.", "Conecta el servidor y pulsa «Ver lo que tiene dentro» o ejecuta esto en el servidor."), "virsh domifaddr NAME"],
+      wsl: [t("On Ubuntu in WSL, enable SSH. Use the address reachable from Study Lab and your Linux user.", "En Ubuntu dentro de WSL, activa SSH. Usa la dirección accesible desde Study Lab y tu usuario Linux."), "sudo apt install openssh-server\nsudo service ssh start\nhostname -I"],
+      multipass: [t("Copy the IPv4 address. Use multipass shell NAME to paste the command from step 3.", "Copia la IPv4. Entra con multipass shell NOMBRE y pega la orden del paso 3."), "multipass list"],
+      utm: [t("In Network, select Bridged. Start Linux and run", "En Red elige Puente. Arranca Linux y ejecuta"), "hostname -I"],
+      orb: [t("Open the Linux machine in OrbStack, enable OpenSSH inside it and use its own address.", "Abre la máquina Linux en OrbStack, activa OpenSSH dentro y usa su dirección."), "hostname -I"],
+      docker: [t("Connect the host. Choose «See what is inside» and select the container.", "Conecta el equipo que los aloja. Pulsa «Ver lo que tiene dentro» y elige el contenedor.")],
+      kubernetes: [t("Connect a host where kubectl, oc or k3s kubectl works. Choose «See what is inside».", "Conecta un equipo con kubectl, oc o k3s kubectl configurado. Pulsa «Ver lo que tiene dentro».")],
+      aws: [t("EC2 → Instances → Public IPv4. Use ec2-user on Amazon Linux, ubuntu on Ubuntu or admin on Debian.", "EC2 → Instancias → IPv4 pública. Usa ec2-user en Amazon Linux, ubuntu en Ubuntu o admin en Debian.")],
+      azure: [t("Virtual machines → Overview → Public IP. Use the administrator name you chose at creation.", "Máquinas virtuales → Información general → IP pública. Usa el nombre de administrador que elegiste al crearla.")],
+      google: [t("Compute Engine → VM instances → External IP. Open SSH in the console and run whoami to see your user.", "Compute Engine → Instancias de VM → IP externa. Abre SSH en la consola y ejecuta whoami para ver tu usuario.")],
+      hetzner: [t("Servers → Networking → Public IP. Usually root.", "Servidores → Redes → IP pública. Suele ser root.")],
+      digital: [t("Droplets → Public IPv4. Use root or the account created for that image.", "Droplets → IPv4 pública. Usa root o la cuenta creada para esa imagen.")],
+      oracle: [t("Compute → Instances → Public IP. Use opc for Oracle Linux, ubuntu for Ubuntu.", "Compute → Instancias → IP pública. Usa opc en Oracle Linux y ubuntu en Ubuntu.")],
+      ovh: [t("VPS → IP. Use the image account, often debian or ubuntu.", "VPS → IP. Usa la cuenta de la imagen, normalmente debian o ubuntu.")],
+      other: [t("Any Linux with SSH. Run this in the machine to see the addresses.", "Sirve cualquier Linux con SSH. Para ver las direcciones, ejecuta esto en la máquina."), "hostname -I"],
+    };
+    return Object.entries(ui.guides).map(([id, name]) => [id, name || t("Other Linux", "Otro Linux"), () => tips[id]?.[0], tips[id]?.[1]]);
+  };
+  function placeHelp() {
+    const f = ui.form, one = places().find(x => x[0] === f.place);
+    return fold("own:place", t("How do I find its address and its user?", "¿Cómo sé su dirección y su usuario?"),
+      select(t("Where it is", "Dónde está"), [["", t("Choose where it is", "Elige dónde está")], ...places().map(x => [x[0], x[1]])], f.place || "", v => { f.place = v; paint(); }, { id: "own-place" }),
+      one ? [p(one[2]()), ["aws", "azure", "google", "hetzner", "digital", "oracle", "ovh"].includes(one[0]) ? info(t("Allow TCP 22 only from Study Lab in the cloud firewall. Use your private key in step 3.", "Permite el puerto TCP 22 solo desde Study Lab en el cortafuegos de la nube. Usa tu clave privada en el paso 3.")) : null, one[3] ? copyBox(one[3]) : null] : null);
+  }
+  const kindName = k => ({ oc: "OpenShift", k3s: "k3s", docker: "Docker", podman: "Podman", incus: "Incus", lxc: "LXD", pct: "LXC", kubectl: "Kubernetes", vm: t("Virtual machine", "Máquina virtual") })[k];
+  function insidePanel(m) {
+    const got = ui.inside?.[m.id];
+    if (!got) return null;
+    return el("div", "stack", el("h4", "", t("What is inside", "Lo que tiene dentro")),
+      ...(got.length ? roster(got.map((x, i) => ({ ...x, id: i, about: [kindName(x.kind), x.sudo ? "sudo" : "", x.about].filter(Boolean).join(" · ") })), "in-" + m.id, v => act("into:" + m.id, t("Connecting…", "Conectando…"), async () => {
+        if (v.kind === "vm") { delete ui.inside[m.id]; setTimeout(() => document.getElementById("machine-add")?.scrollIntoView({ block: "start" }), 300); return toOwn(v.host, v.name, v.host ? "" : t("Run hostname -I on the guest.", "Ejecuta hostname -I en la máquina."), v.ips); }
+        await api({ action: "enter", id: m.id, kind: v.kind, name: v.name, sudo: !!v.sudo, cluster: v.cluster || "" });
+        delete ui.inside[m.id];
+        return t("Connected. It is in the list.", "Conectado. Ya está en la lista.");
+      })) : [info(t("No containers or virtual machines were found, or this user cannot see them.", "No se han encontrado contenedores ni máquinas virtuales, o este usuario no puede verlos."))]));
+  }
+  function proxmoxEntry(looking) {
+    if (ui.px?.platform) ui.px = null;
+    const f = ui.px ||= { host: ui.pve?.host ? ui.pve.host + ":" + ui.pve.port : "" }, off = !!ui.busy;
+    const find = () => px("find", t("Looking…", "Buscando…"), async () => {
+      leaveSession(f);
+      const host = f.host, found = await api({ action: "find", host: (host || "").trim() }, "/api/proxmox");
+      if (host === f.host) Object.assign(f, { found, in: null, password: "", code: "" });
+    });
+    const enterIn = () => px("enter", t("Entering…", "Entrando…"), async () => {
+      try {
+        const where = f.found, result = await api({ action: "enter", ...where, user: (f.user || "").trim(), password: f.password || "", code: f.code || "" }, "/api/proxmox");
+        if (where !== f.found || f !== ui.px) {
+          await api({ action: "leave", session: result.session }, "/api/proxmox");
+          return;
+        }
+        f.in = result;
+      } catch (e) {
+        f.code = "";
+        if (/^(bad)?code$/.test(e.message)) f.ask = true; else f.password = "";
+        throw e;
+      }
+      Object.assign(f, { password: "", code: "", ask: false, node: f.in.nodes[0]?.name });
+    });
+    const out = [el("h3", "", t("1. Where is it?", "1. ¿Dónde está?")), pxField("host", t("Address of your Proxmox", "Dirección de tu Proxmox"), "https://192.0.2.5:8006", { enter: find }),
+      f.found ? null : info(t("The one you write in the browser to open it.", "La que escribes en el navegador para abrirlo.")),
+      row(btn(t("Find it", "Buscarlo"), find, !f.found, { id: "px-find", disabled: off }))];
+    if (f.found && !f.in) out.push(el("h3", "", t("2. Is it this one?", "2. ¿Es este?")), info(t("Compare it in Proxmox: your server → System → Certificates → Fingerprint.", "Compáralo en Proxmox: tu servidor → Sistema → Certificados → Huella.")), el("code", "wide-code", f.found.fingerprint),
+      el("h3", "", t("3. Enter once", "3. Entra una vez")), info(t("You only need administrator rights to prepare Proxmox. To choose a machine, sign in with read access.", "Solo necesitas ser administrador para preparar Proxmox. Para elegir una máquina, entra con permiso de lectura.")),
+      el("div", "create-grid", pxField("user", t("User", "Usuario"), "root@pam"), pxField("password", t("Password", "Contraseña"), "", { type: "password", enter: enterIn }), f.ask ? pxField("code", t("Code of your app", "Código de tu aplicación"), "123456", { enter: enterIn }) : null),
+      detail(t("I use an API token", "Uso un token de API"), info(t("Write its identifier as the user, like root@pam!study, and its secret as the password. It needs the permissions of an administrator.", "Escribe su identificador como usuario, por ejemplo root@pam!study, y su secreto como contraseña. Necesita permisos de administrador."))),
+      row(btn(t("It is this one. Enter", "Es este. Entrar"), enterIn, true, { id: "px-enter", disabled: off })));
+    if (f.in) {
+      const node = f.in.nodes.find(n => n.name === f.node) || f.in.nodes[0];
+      const pick = (k, label, options) => { if (!options.some(o => o[0] === f[k])) f[k] = options[0]?.[0]; const l = el("label", "", label); l.htmlFor = "px-" + k; return el("div", "create-field", l, select(label, options, f[k], v => { f[k] = v; if (k === "node") paint(); }, { id: "px-" + k })); };
+      const others = f.in.others, use = v => px("address", t("Asking for its address…", "Preguntando su dirección…"), async () => {
+        let got = { host: "", name: v.name }, sorry = "";
+        try { got = await api({ action: "address", session: f.in.session, vm: v.id }, "/api/proxmox"); } catch (e) { if (e.message !== "noaddress") throw e; sorry = pveError("noaddress"); }
+        return toOwn(got.host, got.name, sorry, got.ips);
+      });
+      if (!looking) out.push(node ? el("h3", "", t("4. Let Study Lab make machines there", "4. Deja que Study Lab cree máquinas ahí")) : p(t("No server is on.", "Ningún servidor está encendido.")),
+        ...(node ? [el("div", "create-grid", f.in.nodes.length > 1 ? pick("node", t("Server", "Servidor"), f.in.nodes.map(n => [n.name, n.name])) : null,
+          pick("storage", t("Disk for the machines", "Disco para las máquinas"), node.storages.map(x => [x.name, x.name + " · " + Math.round(x.free / 1e9) + t(" GB free", " GB libres")])),
+          pick("bridge", t("Network", "Red"), node.bridges.map(x => [x, x])), pxField("vlan", t("VLAN (optional)", "VLAN (opcional)"), "")),
+        info(t("It creates a user that can only touch the machines of Study Lab, and a folder for the images. Yours stay as they are.", "Crea un usuario que solo puede tocar las máquinas de Study Lab y una carpeta para las imágenes. Las tuyas se quedan como están.")),
+        row(btn(t("Prepare and connect", "Preparar y conectar"), () => px("setup", t("Preparing Proxmox…", "Preparando Proxmox…"), async () => {
+          await api({ action: "setup", session: f.in.session, node: node.name, storage: f.storage, bridge: f.bridge, vlan: +(f.vlan || 0) }, "/api/proxmox");
+          ui.px = null; ui.pveAgain = ""; ui.pve = null;
+          return t("Connected. Now create your first machine.", "Conectado. Ahora crea tu primera máquina.");
+        }), true, { id: "px-setup", disabled: off || !node.storages.length || !node.bridges.length }))] : []));
+      out.push(el("h3", "", looking ? t("4. Which one?", "4. ¿Cuál?") : t("Or use one you already have there", "O usa una que ya tienes ahí")),
+        ...roster(others.map(v => ({ ...v, about: String(v.id) })), "proxmox", use), others.length ? info(t("Study Lab only reads its address. It must be a Linux with SSH.", "Study Lab solo lee su dirección. Tiene que ser un Linux con SSH.")) : null);
+    }
+    return out;
+  }
   function proxmoxForm() {
     const f = ui.form, x = ui.pve;
-    if (!x?.connected) {
+    if (!x?.connected || ui.pveAgain) {
+      const looking = ui.pveAgain === "look";
       const line = input(t("Paste the line here", "Pega aquí la línea"), f.line || "", true, { id: "pve-line" });
       line.autocomplete = "off"; line.spellcheck = false;
       line.oninput = () => { f.line = line.value; };
-      return box(el("h3", "", WAYS[2][1]()), p(t("Copy the file vm/proxmox.sh to your Proxmox and run it there as root, once:", "Copia el fichero vm/proxmox.sh a tu Proxmox y ejecútalo allí como root, una sola vez:")), copyBox("bash proxmox.sh"),
-        info(t("It makes no machine: it creates a user that can only touch the ones of Study Lab. At the end it prints one line.", "No crea ninguna máquina: prepara un usuario que solo puede tocar las de Study Lab. Al final escribe una línea.")),
-        line, row(btn(t("Connect Proxmox", "Conectar Proxmox"), () => pve({ action: "connect", line: f.line || "" }), true, { id: "pve-connect", disabled: !!ui.busy })), jobNote(0));
+      return box(...proxmoxEntry(looking), pxSay(),
+        looking ? null : fold("proxmox:line", t("I prefer not to write the password here", "Prefiero no escribir aquí la contraseña"), p(t("Copy the file vm/proxmox.sh to your Proxmox and run it there as root, once:", "Copia el fichero vm/proxmox.sh a tu Proxmox y ejecútalo allí como root, una sola vez:")), copyBox("bash proxmox.sh"),
+          info(t("It does the same: it makes no machine and prepares a limited user. At the end it prints one line.", "Hace lo mismo: no crea ninguna máquina y prepara un usuario limitado. Al final escribe una línea.")),
+          line, row(btn(t("Connect Proxmox", "Conectar Proxmox"), () => pve({ action: "connect", line: f.line || "" }).then(() => { if (!ui.pveNote) { ui.pveAgain = ""; ui.px = null; paint(); } }), false, { id: "pve-connect", disabled: !!ui.busy })), jobNote(0)),
+        x?.connected ? row(btn(t("Cancel", "Cancelar"), () => { leaveSession(ui.px); Object.assign(ui, { pveAgain: "", px: null, note: "", lastSlot: "" }); paint(); }, false, { disabled: !!ui.busy })) : null);
     }
-    if (x.isos === undefined && !x.error) { x.isos = []; api({ action: "isos" }, "/api/proxmox").then(j => { ui.pve.isos = j.isos; if (j.isos.length) paint(); }, () => { x.isos = undefined; }); }
-    if (x.error === "line") return box(el("h3", "", WAYS[2][1]()), p(pveError("line")), row(btn(t("Paste a new line", "Pegar una línea nueva"), () => { ui.pve.connected = false; paint(); }, true)));
-    return box(el("h3", "", t("New virtual machine", "Máquina virtual nueva")), x.error ? el("p", "machine-note bad", pveError(x.error)) : null,
+    const again = why => btn(why === "look" ? t("Use one I already have there", "Usar una que ya tengo ahí") : t("Connect again", "Conectar otra vez"), () => { Object.assign(ui, { pveAgain: why, px: null, note: "", lastSlot: "" }); paint(); }, why !== "look", { id: "px-" + why, disabled: pveBusy() });
+    if (x.isos === undefined && !x.error) { x.isos = []; api({ action: "isos" }, "/api/proxmox").then(j => { if (x !== ui.pve && ["host", "port", "node"].some(k => x[k] !== ui.pve?.[k])) return; ui.pve.isos = j.isos; if (j.isos.length) paint(); }, () => { x.isos = undefined; }); }
+    if (/^(line|changed|login|denied)$/.test(x.error)) return box(el("h3", "", WAYS[2][1]()), p(x.error === "line" ? t("This connection is from an old version.", "Esta conexión es de una versión antigua.") : pveError(x.error)), row(again("again")));
+    return box(el("h3", "", t("New virtual machine", "Máquina virtual nueva")), pxSay(), x.error ? el("p", "machine-note bad", pveError(x.error)) : null,
       ...composer("proxmox", (f, body) => [info(t("With a second empty disk of 5 GB. It takes from one to several minutes and you can close this page.", "Con un segundo disco vacío de 5 GB. Tarda entre uno y varios minutos y puedes cerrar esta página.")),
-        row(btn(t("Create it", "Crearla"), () => { pve({ ...body(), action: "create" }).then(() => { if (!ui.pveNote) { delete f.name; paint(); } }); }, true, { id: "pve-create", disabled: pveBusy() || x.vms.length >= x.max }),
+        row(btn(t("Create it", "Crearla"), () => { pve({ ...body(), action: "create" }).then(() => { if (!ui.pveNote) { delete f.name; paint(); } }); }, true, { id: "pve-create", disabled: pveBusy() || x.vms.length >= x.max }), again("look"),
           x.vms.length ? null : btn(t("Disconnect Proxmox", "Desconectar Proxmox"), () => pve({ action: "disconnect" }), false, { disabled: pveBusy() })), jobNote(0)]));
   }
 
@@ -354,19 +602,22 @@ window.StudyMachines = (ctx, hub) => {
     const env = hub.env(), used = env?.machine?.id === m.id, mine = ui.busy.endsWith(":" + m.id), off = !!ui.busy;
     const use = () => act("use:" + m.id, t("Saving…", "Guardando…"), async () => { await hub.api({ action: "configure", config: { mode: "machine", machine: m.id, caps: [] } }); });
     const card = box(el("div", "row", el("h3", "grow", named(m)), pill(vm?.state === "stopped" ? t("Switched off", "Apagada") : m.seen ? used ? t("In use", "En uso") : t("Connected", "Conectada") : t("Not connected", "Sin conectar"), m.seen && vm?.state !== "stopped" ? "ok" : "warn")),
-      info([m.os, m.user + "@" + m.host + (m.port === 22 ? "" : ":" + m.port)].filter(Boolean).join(" · ")),
+      info([m.inside ? kindName(m.inside.kind) : "", m.os, m.user + "@" + m.host + (m.port === 22 ? "" : ":" + m.port)].filter(Boolean).join(" · ")),
       shownCaps(m.caps),
       installed(m),
       m.seen && !m.caps.includes("root") ? info(t("Without administrator rights: exercises about users, services or disks stay on paper.", "Sin permisos de administrador: los ejercicios de usuarios, servicios o discos se quedan en papel.")) : null,
       row(fromAI && m.seen && on ? btn(t("Use it in Your AI", "Usarlo en Tu IA"), () => back(m.id), true, { disabled: off }) : null,
         env && m.seen && !used && on ? btn(t("Use it in this course", "Usarla en este curso"), use, true, { disabled: off }) : null,
         on ? btn(t("Test", "Probar"), () => act("test:" + m.id, t("Connecting…", "Conectando…"), async () => { await api({ action: "test", id: m.id }); return t("It works.", "Funciona."); }), !m.seen, { disabled: off }) : null,
+        !m.inside && m.seen && on ? btn(t("See what is inside", "Ver lo que tiene dentro"), () => act("inside:" + m.id, t("Looking…", "Mirando…"), async () => { const j = await api({ action: "inside", id: m.id }); (ui.inside ||= {})[m.id] = j.inside; return ""; }), false, { disabled: off }) : null,
         ...(vm ? vmButtons(vm) : []),
         m.reset && !m.vm ? btn(t("Back to clean", "Dejar limpia"), () => {
           if (confirm(t("Everything you did on this machine will be deleted. Continue?", "Se borrará todo lo que has hecho en esta máquina. ¿Seguir?")))
             act("reset:" + m.id, t("Cleaning…", "Limpiando…"), async () => { await api({ action: "reset", id: m.id, confirm: m.id }); return t("Clean and ready.", "Limpia y lista."); });
         }, false, { disabled: off }) : null),
       status(mine || ui.last === m.id, "m:" + m.id), vm ? jobNote(vm.id) : null,
+      insidePanel(m),
+      m.inside && !m.caps.includes("systemd") ? info(t("It is a container: good for files, users, packages and programs. For services, disks or SELinux you need a virtual machine.", "Es un contenedor: sirve para ficheros, usuarios, paquetes y programas. Para servicios, discos o SELinux hace falta una máquina virtual.")) : null,
       installPanel(m, vm),
       detail(t("How to enter", "Cómo entrar"), info(t("Run this in a terminal of your computer, in the folder of Study Lab.", "Ejecútalo en un terminal de tu ordenador, en la carpeta de Study Lab.")), copyBox(enter(m)),
         info(t("Identity: ", "Identidad: ") + m.fingerprint),
@@ -382,9 +633,11 @@ window.StudyMachines = (ctx, hub) => {
 
   const WAYS = [
     ["lab", () => t("The one from Study Lab", "La de Study Lab"), () => t("A disposable Linux next to the app. One command and it connects by itself.", "Un Linux desechable junto a la app. Una orden y se conecta sola.")],
-    ["vm", () => t("Virtual machines", "Máquinas virtuales"), () => t("On this computer, with VirtualBox, VMware, Parallels or libvirt.", "En este ordenador, con VirtualBox, VMware, Parallels o libvirt.")],
-    ["proxmox", () => t("On my Proxmox", "En mi Proxmox"), () => t("From an official image or from your own ISO, without opening Proxmox.", "Desde una imagen oficial o desde tu propia ISO, sin abrir Proxmox.")],
-    ["own", () => t("One I already have", "Una que ya tengo"), () => t("Any Linux with SSH: a VM, a mini PC, a cloud server.", "Cualquier Linux con SSH: una VM, un mini PC, un servidor en la nube.")],
+    ["vm", () => t("A new one on this computer", "Una nueva en este ordenador"), () => t("With VirtualBox, VMware, Parallels or libvirt.", "Con VirtualBox, VMware, Parallels o libvirt.")],
+    ["proxmox", () => t("On my Proxmox", "En mi Proxmox"), () => t("Create a new one, or use one you already have there.", "Crea una nueva o usa una que ya tengas ahí.")],
+    ["platform", () => t("Virtualisation platform", "Plataforma de virtualización"), () => t("VMware, Nutanix, XenServer, oVirt, Hyper-V, OpenStack.", "VMware, Nutanix, XenServer, oVirt, Hyper-V, OpenStack.")],
+    ["own", () => t("Any other machine", "Cualquier otra máquina"), () => t("Cloud, a mini PC, WSL… Any Linux with SSH.", "Nube, un mini PC, WSL… Cualquier Linux con SSH.")],
+    ["inside", () => t("Machines on another host", "Máquinas en otro equipo"), () => t("Docker, Podman, LXC, Incus, Kubernetes, OpenShift, KVM, VirtualBox, VMware.", "Docker, Podman, LXC, Incus, Kubernetes, OpenShift, KVM, VirtualBox, VMware.")],
   ];
   let again = null;
   function addPanel() {
@@ -394,7 +647,7 @@ window.StudyMachines = (ctx, hub) => {
       b.dataset.way = k;
       b.dataset.keep = "way:" + k;
       b.setAttribute("aria-expanded", String(ui.add === k));
-      b.onclick = () => { Object.assign(ui, { add: ui.add === k ? "" : k, found: null, note: "", bad: false, lastSlot: "" }); paint(); };
+      b.onclick = () => { ui.form.password = ""; if (ui.px) Object.assign(ui.px, { password: "", code: "" }); Object.assign(ui, { add: ui.add === k ? "" : k, found: null, note: "", bad: false, lastSlot: "" }); paint(); };
       return b;
     }));
     again = () => btn(t("I have run it. Look for it", "Ya la he ejecutado. Buscarla"), () => act("look", t("Looking…", "Buscando…"), async () => {
@@ -408,8 +661,8 @@ window.StudyMachines = (ctx, hub) => {
       lab: () => box(el("h3", "", WAYS[0][1]()), p(t("In the folder of Study Lab:", "En la carpeta de Study Lab:")), copyBox("echo COMPOSE_PROFILES=lab >> .env\ndocker compose up -d --build"),
         info(t("It has files, users, permissions, network and web. For services, disks or SELinux you need a virtual machine.", "Tiene ficheros, usuarios, permisos, red y web. Para servicios, discos o SELinux hace falta una máquina virtual.")), row(again()), status(slotKeyFor(ui.busy) === "add:lab" || ui.lastSlot === "add:lab", "add:lab")),
       vm: vagrantForm,
-      proxmox: proxmoxForm, own: ownForm }[ui.add]();
-    const panel = el("div", "stack", el("h2", "", ui.list.length ? t("Another machine", "Otra máquina") : t("Your first machine", "Tu primera máquina")), tiles, body);
+      proxmox: proxmoxForm, platform: platformForm, own: ownForm, inside: insideWay }[ui.add]();
+    const panel = el("div", "stack", el("h2", "", t("Where are your machines?", "¿Dónde están tus máquinas?")), tiles, body);
     panel.id = "machine-add";
     return panel;
   }
@@ -423,35 +676,51 @@ window.StudyMachines = (ctx, hub) => {
     info(ui.plan.length ? t("It creates the ones above, connects them here and installs their software. ", "Crea las de arriba, las conecta aquí e instala su software. ") : t("Without choosing anything it creates one with AlmaLinux 10. ", "Si no eliges nada, crea una con AlmaLinux 10. "), ), p(t("To go back to the clean state:", "Para volver al estado limpio:")), copyBox("vagrant snapshot restore clean --no-provision"),
     row(again()), status(slotKeyFor(ui.busy) === "add:vm" || ui.lastSlot === "add:vm", "add:vm"));
   }
+  function insideWay() {
+    const ready = ui.list.filter(m => m.seen && !m.inside);
+    return box(el("h3", "", WAYS[5][1]()), p(t("A container has no SSH: Study Lab enters through the computer that runs it.", "Un contenedor no tiene SSH: Study Lab entra a través del equipo donde corre.")),
+      ready.length ? [info(t("Choose that computer:", "Elige ese equipo:")), row(...ready.map(m => { const b = btn(named(m), () => { Object.assign(ui, { add: "", last: m.id }); act("inside:" + m.id, t("Looking…", "Mirando…"), async () => { const j = await api({ action: "inside", id: m.id }); (ui.inside ||= {})[m.id] = j.inside; setTimeout(() => document.querySelector(`[data-machine="${m.id}"]`)?.scrollIntoView({ block: "start" }), 300); return ""; }); }, false, { disabled: !!ui.busy }); b.dataset.holder = m.id; return b; }))] : null,
+      info(ready.length ? t("If it is not here, connect it first.", "Si no está aquí, conéctalo antes.") : t("Connect that computer first. For Kubernetes or OpenShift, one where kubectl or oc already works.", "Conecta antes ese equipo. Para Kubernetes u OpenShift, uno donde ya funcione kubectl u oc.")),
+      row(btn(t("Connect that computer", "Conectar ese equipo"), () => { ui.add = "own"; paint(); }, !ready.length, { id: "inside-own" })));
+  }
   function ownForm() {
     const f = ui.form, field = (k, label, holder, type = "text") => {
       const x = input(holder, f[k] || "", false, { id: "machine-" + k, type });
       x.autocomplete = "off";
       x.setAttribute("aria-label", label);
-      x.oninput = () => { f[k] = x.value; if (["host", "port"].includes(k)) ui.found = null; };
+      x.oninput = () => { f[k] = x.value; if (ui.found && ["host", "port"].includes(k)) { ui.found = null; f.password = ""; paint(); document.getElementById(x.id)?.focus(); } };
       const l = el("label", "", label);
       l.htmlFor = x.id;
       return el("div", "create-field", l, x);
     };
-    const where = () => ({ host: (f.host || "").trim(), port: +(f.port || 22) });
+    const where = () => ({ host: (f.host || "").trim(), port: +(f.port || 22), jump: f.jump || undefined });
     const user = () => (f.user || "study").trim();
-    const connect = password => act("add", t("Connecting…", "Conectando…"), async () => {
+    const connect = (password, read) => act("add", t("Connecting…", "Conectando…"), async () => {
       f.password = "";
-      const { machine } = await api({ action: "add", name: (f.name || "").trim() || where().host, ...where(), user: user(), hostkey: ui.found.hostkey, ...(password ? { password } : {}) });
+      if (!ui.found) throw Error("changed");
+      const { machine } = await api({ action: "add", name: (f.name || "").trim() || where().host, ...where(), user: user(), hostkey: ui.found.hostkey, ...(read ? await read() : password ? { password } : {}) });
       Object.assign(ui, { add: "", form: {}, found: null, last: machine.id });
       return t("Connected.", "Conectada.");
     });
     const first = [el("h3", "", t("1. Where is it?", "1. ¿Dónde está?")), el("div", "create-grid", field("host", t("Address", "Dirección"), "192.0.2.10"), field("port", t("SSH port", "Puerto SSH"), "22"),
       field("user", t("User", "Usuario"), "study"), field("name", t("Name for you", "Nombre para ti"), "lab1")),
-    row(btn(t("Find it", "Buscarla"), () => act("scan", t("Looking…", "Buscando…"), async () => { ui.found = await api({ action: "scan", ...where() }); }), !ui.found, { id: "machine-scan", disabled: !!ui.busy }))];
+    row(btn(t("Find it", "Buscarla"), () => act("scan", t("Looking…", "Buscando…"), async () => { const data = where(), found = await api({ action: "scan", ...data }); if (JSON.stringify(data) === JSON.stringify(where())) { f.password = ""; ui.found = found; } }), !ui.found, { id: "machine-scan", disabled: !!ui.busy }))];
+    const via = ui.list.filter(m => m.seen && !m.inside && !m.jump);
+    if (f.jump && !via.some(m => m.id === f.jump)) { f.jump = ""; f.password = ""; ui.found = null; }
+    const jump = select(t("SSH jump", "Salto SSH"), [["", t("Direct connection", "Conexión directa")], ...via.map(m => [m.id, named(m)])], f.jump || "", v => { f.jump = v; f.password = ""; ui.found = null; paint(); }, { id: "machine-jump" });
+    first.splice(2, 0, via.length ? labelled(t("Connect through", "Conectar a través de"), jump) : null,
+      f.jump ? info(t("The jump host needs ssh-keyscan and permission to forward to this destination. Ask its administrator to allow this address and port for the Study Lab key.", "El equipo de salto necesita ssh-keyscan y permiso para reenviar la conexión. Pide al administrador que autorice esta dirección y puerto para la clave de Study Lab.")) : null);
+    first.splice(1, 0, placeHelp(), f.ips?.length > 1 ? row(...f.ips.map(ip => btn(ip, () => { f.host = ip; f.password = ""; ui.found = null; paint(); }, ip === f.host))) : null);
     if (!ui.found) return box(...first, status(slotKeyFor(ui.busy) === "add:own" || ui.lastSlot === "add:own", "add:own"));
     const secret = field("password", t("Password of ", "Contraseña de ") + user(), "", "password");
     return box(...first, el("h3", "", t("2. Is it this one?", "2. ¿Es esta?")), info(t("Its identity is: ", "Su identidad es: ")), el("code", "wide-code", ui.found.fingerprint),
-      info(t("The command below prints the same text. If it differs, do not go on.", "La orden de abajo escribe ese mismo texto. Si es distinto, no sigas.")),
+      info(t("Compare this fingerprint in the machine console. Stop if it differs.", "Comprueba esta huella en la consola de la máquina. Si es distinta, no sigas.")),
+      copyBox("ssh-keygen -lf /etc/ssh/ssh_host_" + (ui.found.hostkey.startsWith("ecdsa") ? "ecdsa" : ui.found.hostkey.startsWith("ssh-rsa") ? "rsa" : "ed25519") + "_key.pub"),
       el("h3", "", t("3. Let Study Lab in", "3. Deja entrar a Study Lab")),
-      box(el("strong", "", t("With a command (best)", "Con una orden (lo mejor)")), info(t("Paste it on the machine. It creates the user «study» with administrator rights and leaves the key of this app. Use machines for practice only.", "Pégala en la máquina. Crea el usuario «study» con permisos de administrador y deja la clave de esta app. Usa solo máquinas para practicar.")),
-        copyBox(ui.command), row(btn(t("Done, connect", "Hecho, conectar"), () => { f.user = "study"; connect(); }, true, { id: "machine-connect", disabled: !!ui.busy }))),
-      box(el("strong", "", t("Or with the password, once", "O con la contraseña, una sola vez")), info(t("It is used now to leave the key and is not stored.", "Se usa ahora para dejar la clave y no se guarda.")), secret,
+      keyBox("machine", read => connect(null, read)),
+      box(el("strong", "", t("With a command", "Con una orden")), info(t("Paste it on the machine. It creates the user «study» with administrator rights and leaves the key of this app. Use machines for practice only.", "Pégala en la máquina. Crea el usuario «study» con permisos de administrador y deja la clave de esta app. Usa solo máquinas para practicar.")),
+        detail(t("Show command", "Ver la orden"), copyBox(ui.command)), row(btn(t("Done, connect", "Hecho, conectar"), () => { f.user = "study"; connect(); }, true, { id: "machine-connect", disabled: !!ui.busy }))),
+      box(el("strong", "", t("Or with the password, once", "O con la contraseña, una sola vez")), info(t("Used once to add the public key. If root cannot sign in, use another account.", "Se usa una vez para añadir la clave pública. Si root no puede entrar, usa otra cuenta.")), secret,
         row(btn(t("Connect as ", "Conectar como ") + user(), () => f.password ? connect(f.password) : document.getElementById("machine-password").focus(), false, { id: "machine-password-connect", disabled: !!ui.busy }))),
       status(slotKeyFor(ui.busy) === "add:own" || ui.lastSlot === "add:own", "add:own"));
   }

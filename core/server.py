@@ -1,6 +1,7 @@
 """Study Lab HTTP entry point. Native SSH and VM controls are opt-in."""
 import base64
 import contextlib
+from contextvars import ContextVar
 import errno
 import hashlib
 import hmac
@@ -46,6 +47,7 @@ import labs
 import backup
 import provider
 import devices
+import hosts
 import machines
 import paths
 import platforms
@@ -242,6 +244,8 @@ def write_progress(path,state, base, there=None):
 
 
 def target():
+    if rhcsa_machines():
+        return vm_label(vm_dest(EXAM_VM))
     c = read_conf()
     return f"{c.get('SSH_USER') or 'root'}@{c.get('SERVER1_HOST') or 'server1.example.com'}"
 
@@ -270,7 +274,10 @@ def find_command(kind, item_id, field="verify"):
 
 def run_remote(script, dest=None, timeout=RUN_TIMEOUT):
     """Run a bash script on the target over SSH. Returns a result dict."""
-    dest = dest or target()
+    if dest is None:
+        dest = vm_dest(EXAM_VM) if rhcsa_machines() else target()
+    if not isinstance(dest,str):
+        return run_on_machine(script,dest,timeout)
     try:
         p = subprocess.run(["ssh", *SSH_OPTS, dest, "bash -s"], input=script,
                            capture_output=True, text=True, timeout=timeout)
@@ -280,6 +287,115 @@ def run_remote(script, dest=None, timeout=RUN_TIMEOUT):
     last = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ""
     return {"ok": last == "OK", "exit": p.returncode, "output": out[-4000:], "target": dest,
             "raw": p.stdout}
+
+
+# ---- the machines of RHCSA, chosen in the page among the connected ones ----
+# lab.conf goes first. Without it, the learner says which machine is which, and the checks enter with the key of the app.
+def rhcsa_can_choose():
+    return API_MODE=="auth" and not LAB_ENABLED and os.getenv("STUDY_ENABLE_CHECKS")!="0" and not read_conf().get("VM_HOSTS")
+
+
+_request_machines = ContextVar("request_machines",default=None)
+
+
+def rhcsa_machines():
+    """{VM of the course: connected machine}. Empty when none was chosen, or the work machine is gone."""
+    pinned = _request_machines.get()
+    if pinned is not None:
+        return pinned
+    if not rhcsa_can_choose():
+        return {}
+    try:
+        picked = json.loads((machine_folder()/"rhcsa.json").read_text())
+        found = {vm:machines.find(machine_folder(),picked[vm]) for vm in (EXAM_VM,HELPER_VM) if isinstance(picked.get(vm),str)}
+    except (OSError,ValueError,AttributeError):
+        return {}
+    found = {vm:m for vm,m in found.items() if m and rhcsa_fits(m)}
+    return found if EXAM_VM in found else {}
+
+
+def rhcsa_fits(m):
+    return not m.get("inside") and bool(m.get("seen")) and {"root","systemd"}<=set(m.get("caps") or [])
+
+
+def rhcsa_choose(body):
+    rows = {m["id"]:m for m in machines.rows(machine_folder())}
+    picked = {vm:body.get(key) for vm,key in ((EXAM_VM,"exam"),(HELPER_VM,"helper")) if body.get(key)}
+    if not rhcsa_can_choose() or any(not isinstance(x,str) or x not in rows or not rhcsa_fits(rows[x]) for x in picked.values()) or len(set(picked.values()))<len(picked) or picked and EXAM_VM not in picked:
+        return 409,{"error":"Choose a connected machine with administrator rights"}
+    machines._write(machines._folder(machine_folder())/"rhcsa.json",json.dumps(picked)+"\n")
+    return 200,{"ok":True}
+
+
+def rhcsa_choices(chosen=None):
+    """What the page offers when this server has no lab of its own."""
+    if not rhcsa_can_choose():
+        return {}
+    now = {vm:m["id"] for vm,m in (rhcsa_machines() if chosen is None else chosen).items()}
+    return {"machines":[dict(id=m["id"],name=m["name"],os=m.get("os") or "",fits=rhcsa_fits(m)) for m in machine_list()],
+            "exam":now.get(EXAM_VM,""),"helper":now.get(HELPER_VM,"")}
+
+
+def vm_label(dest):
+    return dest if isinstance(dest,str) else f'{dest["user"]}@{dest["host"]}' if dest else ""
+
+
+def run_on_machine(script,m,timeout):
+    if not m:
+        return {"ok":False,"exit":255,"output":"Choose the helper machine in Lab VMs.","target":"","raw":""}
+    try:
+        raw = machines.remote(machine_folder(),m,f"export HOME=/root\ncd /root || exit 1\n{script}",timeout,root=True)
+    except machines.MachineError as error:
+        return {"ok":False,"exit":255,"output":f"The machine does not answer ({error}). Test it in Machines.","target":vm_label(m),"raw":""}
+    last = raw.strip().splitlines()[-1] if raw.strip() else ""
+    return {"ok":last=="OK","exit":0 if last in ("OK","@@END") else 1,"output":raw.strip()[-4000:],"target":vm_label(m),"raw":raw}
+
+
+def rhcsa_power():
+    """{number: state} of the machines Study Lab made in its Proxmox."""
+    return {x["id"]:x for x in proxmox.status(machine_folder()).get("vms",[])}
+
+
+def rhcsa_status():
+    chosen = rhcsa_machines()
+    power = rhcsa_power() if any(m.get("vm") for m in chosen.values()) else {}
+    def one(item):
+        name,m = item
+        v = power.get(m.get("vm"))
+        state = ("unknown" if v["state"] in ("","gone") else v["state"]) if v else ""
+        row = dict(name=name,machine=m["id"],vmid=m.get("vm") or "",label=m["name"],host=m["host"],port=m["port"],user=m["user"],console=v["console"] if v else "",snapshots=[{"name":"clean"}] if v and v["ready"] else [],clean=bool(v and v["ready"]),
+                   actions=["start","shutdown","rollback"] if v else [])
+        if m.get("jump"):
+            try:
+                via = machines.jump_host(machine_folder(),m["jump"])
+                row["jump"] = {k:via[k] for k in ("user","host","port")}
+            except machines.MachineError:
+                row["jump"] = {}
+        row["ssh"] = state in ("running","") and run_on_machine("echo OK\n",m,12)["ok"]
+        return dict(row,status=state or ("running" if row["ssh"] else "unknown"))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        rows = list(pool.map(one,chosen.items()))
+    return {"configured":True,"chosen":True,"snapshot":"clean","vms":rows,"roles":{EXAM_VM:"exam",HELPER_VM:"helper"},"choices":rhcsa_choices(chosen)}
+
+
+def rhcsa_action(name,action,machine=None):
+    """Switch on, off and back to clean: only what Study Lab made. It waits, like the lab of the server."""
+    m = rhcsa_machines().get(name) if isinstance(name,str) else None
+    kind = {"start":"start","shutdown":"stop","rollback":"reset"}.get(action) if isinstance(action,str) else None
+    if not m or not kind or not m.get("vm"):
+        return 400,{"error":"unknown action"}
+    if machine!=m["id"]:
+        return 409,{"error":"The selected machine changed. Refresh Lab VMs."}
+    try:
+        job = proxmox.act(machine_folder(),{"action":kind,"vm":m["vm"],"confirm":m["vm"]},track=True)
+    except machines.MachineError as error:
+        return 200,{"ok":False,"detail":str(error)}
+    end = time.monotonic()+240
+    while job.get("state")=="running" and time.monotonic()<end:
+        time.sleep(0.5)
+    done = dict(job)
+    ok = done.get("state")=="done"
+    return 200,{"ok":ok,"detail":"" if ok else done.get("error") or "still running"}
 
 
 # ---- scenarios (data/scenarios.json, built by tools/build_scenarios.py) ----
@@ -297,6 +413,8 @@ def find_scenario(item_id):
 def scenario_target(sc):
     """user@host for the VM a scenario runs on. VM_HOSTS in lab.conf maps the
     VM names to addresses ("vm1:192.0.2.10 vm2:192.0.2.11")."""
+    if rhcsa_machines():
+        return vm_dest(sc.get("vm") or EXAM_VM)
     c = read_conf()
     hosts = dict(pair.split(":", 1) for pair in (c.get("VM_HOSTS") or "").split() if ":" in pair)
     vm = sc.get("vm") or "rhel2"
@@ -360,10 +478,10 @@ def run_scenario(sc, action):
     dest = scenario_target(sc)
     if action == "setup":
         r = run_remote(setup_script(sc), dest, SETUP_TIMEOUT)
-        return {"ok": r["ok"], "output": r["output"], "target": dest}
+        return {"ok": r["ok"], "output": r["output"], "target": vm_label(dest)}
     r = run_remote(check_script(sc), dest, RUN_TIMEOUT + STEP_TIMEOUT * len(sc["checks"]))
     steps = parse_steps(sc, r.pop("raw", ""))
-    res = {"ok": all(s["ok"] for s in steps), "steps": steps, "target": dest}
+    res = {"ok": all(s["ok"] for s in steps), "steps": steps, "target": vm_label(dest)}
     if r["exit"] != 0:
         res["error"] = r["output"][-300:]
     return res
@@ -383,6 +501,9 @@ def lab():
 
 
 def vm_dest(name):
+    """Where a VM of the course is: user@host of lab.conf, or the connected machine that was chosen for it."""
+    if (chosen := rhcsa_machines()):
+        return chosen.get(name) or {}
     c = read_conf()
     hosts = labctl.parse_pairs(c.get("VM_HOSTS"))
     return f"{c.get('SSH_USER') or 'root'}@{hosts.get(name, name)}"
@@ -411,6 +532,8 @@ HELPER_VM = "rhel1"  # NFS and time server for some tasks
 
 
 def exam_consts():
+    if (chosen := rhcsa_machines()):
+        return {"helper_ip":chosen.get(HELPER_VM,{}).get("host",HELPER_VM),"server_ip":chosen[EXAM_VM]["host"]}
     hosts = labctl.parse_pairs(read_conf().get("VM_HOSTS"))
     return {"helper_ip": hosts.get(HELPER_VM, HELPER_VM), "server_ip": hosts.get(EXAM_VM, EXAM_VM)}
 
@@ -454,11 +577,11 @@ def run_exam(body):
                 return 200, {"ok": False, "output": r["output"], "target": r["target"],
                              "where": "helper"}
         r = run_remote(exam.setup_script(bank, tasks, seed), dest, SETUP_TIMEOUT)
-        return 200, {"ok": r["ok"], "output": r["output"], "target": dest, "where": "exam"}
+        return 200, {"ok": r["ok"], "output": r["output"], "target": vm_label(dest), "where": "exam"}
     steps = exam.grade_steps(tasks, seed)
     r = run_remote(steps_script(steps), dest, RUN_TIMEOUT + STEP_TIMEOUT * len(steps))
     res = exam.score(tasks, steps, parse_step_results(steps, r.pop("raw", "")))
-    res["target"] = dest
+    res["target"] = vm_label(dest)
     if r["exit"] != 0:
         res["error"] = r["output"][-300:]
     return 200, res
@@ -540,11 +663,13 @@ def machine_api(body=None):
     if body is None:
         return 200,{"machines":[machines.public(m) for m in machine_list()],"key":machines.authorized_line(folder),
                     "command":machines.enroll_command(folder),"bundled":bool(os.getenv("STUDY_LINK_DIR")),
-                    "plan":[dict(x,what=x["what"]["software"]) for x in software.plan(folder)],"catalogue":software.catalogue()}
+                    "plan":[dict(x,what=x["what"]["software"]) for x in software.plan(folder)],"catalogue":software.catalogue(),"platforms":hosts.catalogue(),"guides":hosts.GUIDES}
     action,ident = body.get("action"),body.get("id")
+    if os.getenv("STUDY_ENABLE_CHECKS")=="0" and (action in ("add","test","inside","enter","reset") or (action=="scan" and body.get("jump"))):
+        return 403,{"error":"off"}
     try:
         if action=="scan":
-            return 200,machines.scan(body.get("host"),body.get("port",22))
+            return 200,machines.scan(body.get("host"),body.get("port",22),folder=folder,jump=body.get("jump"))
         if action=="plan":
             software.want(folder,body)
             return 200,{"ok":True}
@@ -557,6 +682,12 @@ def machine_api(body=None):
             raise machines.MachineError("unknown")
         if action=="test":
             return 200,{"machine":machines.public(machines.test(folder,ident))}
+        if action in ("inside","enter"):
+            if action=="inside":
+                return 200,{"inside":machines.look_inside(folder,ident)}
+            if type(body.get("sudo")) is not bool or not isinstance(body.get("cluster"),str):
+                raise machines.MachineError("unknown")
+            return 200,{"machine":machines.public(machines.add_inside(folder,ident,body.get("kind"),body.get("name"),sudo=body["sudo"],cluster=body["cluster"]))}
         if action=="remove":
             machines.remove(folder,ident)
             return 200,{"ok":True}
@@ -1148,8 +1279,13 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(paths.catalogue(catalog.EXAMPLES,catalog.metadata))
         if self.path == "/api/study":
             return catalog.api(self,catalog.courses.copy(),lang=catalog.LANGUAGE)
+        if self.path in ("/api/status","/api/lab") and self.native and (chosen := rhcsa_machines()):
+            if self.path=="/api/lab":
+                return self.send_json(rhcsa_status())
+            seen = run_remote("echo OK\n",chosen[EXAM_VM],timeout=15)
+            return self.send_json({"target":seen["target"],"ssh":seen["ok"],"error":"" if seen["ok"] else seen["output"][-300:],"proxmoxSet":False})
         if self.path in ("/api/status","/api/lab") and (not LAB_ENABLED or not self.native):
-            return self.send_json({"configured":False,"ssh":False,"target":"","vms":[],
+            return self.send_json({"configured":False,"choices":rhcsa_choices() if self.native and self.path=="/api/lab" else {},"ssh":False,"target":"","vms":[],
                                    "provider":catalog.metadata.get(self.course,{}).get("labProvider","theory")})
         if self.path == "/api/status":
             c = read_conf()
@@ -1277,6 +1413,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(change_version(body.get("action")))
             except update.UpdateError as error:
                 return self.send_json({"error":str(error)},409)
+        if self.path == "/api/hosts":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            try:
+                if body.get("platform")=="hyperv" and os.getenv("STUDY_ENABLE_CHECKS")=="0":
+                    return self.send_json({"error":"off"},403)
+                return self.send_json(hosts.act(body))
+            except machines.MachineError as error:
+                return self.send_json({"error":str(error)},409)
         if self.path == "/api/proxmox":
             if API_MODE != "auth":
                 return self.send_json({"error":"Login required"},403)
@@ -1341,7 +1486,26 @@ class Handler(SimpleHTTPRequestHandler):
             except CourseGone:
                 return self.send_json({"error":"This course no longer exists"},410)
             return self.send_json({"state": state, "hash": h}, 200 if saved else 409)
-        if not self.native or not LAB_ENABLED:
+        if self.native and self.path=="/api/lab" and body.get("action")=="choose":
+            status,res = rhcsa_choose(body)
+            return self.send_json(res,status)
+        # A concurrent change of selection cannot redirect a preparation,
+        # its helper script or a check to another machine (or to manual SSH).
+        chosen = rhcsa_machines() if self.native else {}
+        token = _request_machines.set(chosen)
+        try:
+            return self._lab_post(body,chosen)
+        finally:
+            _request_machines.reset(token)
+
+    def _lab_post(self,body,chosen):
+        if self.native and self.path=="/api/lab" and chosen:
+            status,res = rhcsa_action(body.get("vm"),body.get("action"),body.get("machine"))
+            return self.send_json(res,status)
+        remote = self.path in ("/api/verify","/api/break","/api/scenario") or self.path=="/api/exam" and body.get("action") in ("setup","grade")
+        if remote and (chosen or body.get("targets")) and body.get("targets")!={k:v["id"] for k,v in chosen.items()}:
+            return self.send_json({"error":"The selected machine changed. Refresh Lab VMs."},409)
+        if not self.native or not (LAB_ENABLED or chosen):
             if self.native and self.path=="/api/exam" and body.get("action") in ("new","review"):
                 status,res=run_exam(body)
                 return self.send_json(res,status)
