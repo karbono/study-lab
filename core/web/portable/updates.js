@@ -126,8 +126,16 @@ window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page, cat
         copyBox("git pull\ndocker compose up -d --build"),
         row(btn(t("Try again", "Reintentar"), () => { state = null; note = ""; bad = false; paint(); }, true, { id: "update-retry" }), home))];
     }
-    const x = state.latest, off = { disabled: waiting };
-    const now = box(el("h3", "", t("Your version: ", "Tu versión: ") + state.version),
+    const x = state.latest, off = { disabled: waiting }, privNews = state.privateVersion ? (state.privateNotes?.[lang()] || []) : [];
+    const privList = privNews.length
+      ? (typeof privNews[0] === "string"
+        ? el("div", "stack", el("h4", "", t("What is included in this build", "Novedades de esta revisión")), el("ul", "", privNews.map(n => el("li", "", n))))
+        : el("div", "stack", el("h4", "", t("What is included in this build", "Novedades de esta revisión")),
+          ...privNews.map(sec => el("div", "stack", el("strong", "", sec.title), el("ul", "", (sec.items || []).map(n => el("li", "", n)))))))
+      : null;
+    const now = box(el("h3", "", t("Your version: ", "Tu versión: ") + (state.privateVersion || state.version)),
+      state.privateVersion ? info(t("Private build based on ", "Revisión privada basada en ") + state.version) : null,
+      privList,
       p(x ? t("There is a newer one.", "Hay una más nueva.") : state.enabled ? t("It is the latest one that is known.", "Es la última que se conoce.") : t("The daily look is off on this server.", "La búsqueda diaria está apagada en este servidor.")),
       info(state.official ? t("Study Lab looks once a day on GitHub, without sending anything about you or your courses.", "Study Lab mira una vez al día en GitHub, sin enviar nada tuyo ni de tus cursos.") : t("Study Lab looks once a day in the place set by whoever installed it.", "Study Lab mira una vez al día en el sitio que puso quien lo instaló.")),
       row(btn(t("Look now", "Buscar ahora"), () => go("check"), !x, off),

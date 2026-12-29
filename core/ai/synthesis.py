@@ -48,6 +48,7 @@ _ROLES = (
 )
 _ROLE = [(role,re.compile(r"(?i)^\W*(?:\d+[.)]?\s*)?(?:"+pattern+r")\b")) for role,pattern in _ROLES]
 _BEST_PRACTICE = re.compile(r"(?i)^\W*(?:\d+[.)]?\s*)?(?:(?:buenas|mejores)\s+pr[aá]cticas|pr[aá]cticas\s+recomendadas|(?:best|good)\s+practices)\b")
+_NOT_QUIZ = re.compile(r"(?i)^\W*(?:\d+[.)]?\s*)?(?:(?:questions?\s+(?:to\s+(?:ask|consider)|for\s+(?:your|the|teams?|managers?|leaders?|cto|cio|ceo)))|(?:(?:frequently\s+asked|common|open|key)\s+questions?)|(?:preguntas?\s+(?:frecuentes|para\s+|a\s+considerar|clave|abiertas|que\s+)))\b")
 _ROLE_WORD = re.compile(r"(?i)\b(?:"+"|".join(p for _,p in _ROLES)+r"|teor[ií]a|theory|guiad[oa]s?|final|resuelt[oa]s?)\b")
 _FENCE = re.compile(r"(?ms)^(```|~~~)([^\n]*)\n(.*?)^\1[ \t]*$")
 _HINT = re.compile(r"(?im)^\s*(?:[-*]\s*)?(?:\*\*)?(?:pista|hint)(?:\*\*)?\s*:\s*(.+)$")
@@ -103,7 +104,7 @@ def _slug(text):
 
 
 def role(title):
-    if _BEST_PRACTICE.search(title):
+    if _BEST_PRACTICE.search(title) or _NOT_QUIZ.search(title):
         return "theory"
     for name,pattern in _ROLE:
         if pattern.search(title):
@@ -648,6 +649,8 @@ def _lab(s,unit):
     if not split(statement)[0]:
         return None
     kind = {"practice":"exercise","quiz":"exercise"}.get(s["role"],s["role"])
+    if s["role"]=="quiz" and not solution and not hints and not _FENCE.search(statement):
+        return None
     return labs.validate(dict(id="lab-"+_hash(s["id"])[:12],unit=unit,kind=kind,title=s["title"],
                               level={"exercise":1,"incident":2,"project":3}[kind],
                               statement=statement[:4000],hints=[h[:600] for h in hints],

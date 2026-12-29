@@ -28,6 +28,15 @@ class Packages(unittest.TestCase):
         with self.assertRaises(ValueError):
             importer._clean_pack(self.course)
 
+    def test_exercise_source_survives_export_and_cannot_dangle(self):
+        ref = self.course["chunks"][0]["id"]
+        self.course["exercises"][0]["source"] = ref
+        data = packages.export(self.course)
+        self.assertEqual(packages.draft(data,"another")["exercises"][0]["source"],ref)
+        self.course["exercises"][0]["source"] = "missing"
+        with self.assertRaises(ValueError):
+            importer._clean_pack(self.course)
+
     def test_roundtrip(self):
         extra = library.prepare(None,dict(id=self.course["id"], notes="Practice directory permissions"))
         library.merge(self.course,extra)

@@ -436,19 +436,25 @@ window.StudyFlow = (() => {
       follow.focus({ preventScroll: true });
     }
   }
-  // Back after a long while with the clock running: only the learner knows if that was study.
+  // Inactivity pauses the clock automatically instead of interrupting with a dialog.
   function away() {
     if (!app || !run || !app.running() || asked) return;
     // The clock may have been started on another device, later than the last sign of life here.
     const last = get(beat()), gap = last ? Math.min(Date.now() - last, app.elapsed() * 1000) : 0;
     if (gap < AWAY) return set(beat(), Date.now());
     asked = true;
-    const box = el("dialog", "switcher flow-away"), end = () => box.close();
-    box.append(el("h2", "", t("You have been away for ", "Has estado fuera ") + time(Math.round(gap / 60000))), el("p", "", t("Were you still studying?", "¿Seguías estudiando?")),
-      el("div", "row", button("btn", end, t("Yes, count it", "Sí, cuéntalo")), button("", () => { app.later(gap); end(); }, t("No, leave it out", "No, no lo cuentes"))));
-    box.onclose = () => { asked = false; set(beat(), Date.now()); box.remove(); paint(); };
-    document.body.append(box);
-    box.showModal();
+    try {
+      app.later(gap);
+      if (app.running()) app.toggle();
+      set(beat(), Date.now());
+      paint();
+      cheer(
+        t("Timer paused for inactivity", "Reloj en pausa por inactividad"),
+        t("Away time was not counted (", "No se ha contado el tiempo sin actividad (") + time(Math.round(gap / 60000)) + ")."
+      );
+    } finally {
+      asked = false;
+    }
   }
   function face() {
     if (!node?.isConnected || !run) return;

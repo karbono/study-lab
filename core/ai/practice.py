@@ -48,12 +48,16 @@ _VERBS = """abr activ actualiz agreg al[ií]n a[ñn]ad anula apag aplic apunt ar
  invert inviert le[ea] levant limit limpi list llen localiz lanz mat mezcl mide medi mir modific monitor mont mostr muestr muev mover oblig obt[eé] obteng ofrec orden otorg par part permit pon poner prepar prob prueb public quit
  realiz recarg recib recuper redirig redimension reduc reemplaz registr reinici remplaz renombr repar repit restablec restaur restring retir revis revoc rota sal salir se[ñn]al separ serv sirv simul sincroniz sobrescrib suspend sustitu
  termin transfer trunc un[ei] valid verific visualiz v[eé]r? vuelc volc agrup asegur expon expong""".split()
-_ACTION = re.compile(r"(?i)^(?:para\s+|to\s+)?(?:(?:"+"|".join(_VERBS)+r")(?:[aeoiu]|ar|er|ir|e|[aei]n|ue|gue|que|ce|r)?(?:l[aeo]s?|se)?|"
+_EN_VERBS = (
                      r"add|allow|append|apply|archive|assign|attach|back up|boot|bootstrap|build|cancel|change|check|clean|clear|clone|close|combine|commit|compare|compile|compress|configure|confirm|connect|convert|copy|count|create|cut|debug|define|delete|deny|deploy|"
                      r"describe|detach|disable|display|download|drain|dump|edit|enable|expand|export|expose|extend|extract|fetch|filter|find|follow|force|format|forward|generate|get|give|grant|group|identify|import|initiali[sz]e|inspect|install|"
                      r"join|kill|label|launch|limit|link|list|load|locate|lock|log|look|make|mark|merge|mount|move|open|pause|perform|point|prepare|print|prune|publish|pull|push|query|read|reboot|record|redirect|reload|remove|rename|"
                      r"replace|resize|restart|restore|resume|retrieve|revert|roll|run|save|scale|scan|search|see|send|serve|set|show|shut|sort|stage|start|stop|submit|suspend|switch|sync|tag|tail|terminate|test|trace|undo|uninstall|unlock|"
-                     r"unmount|unpack|update|upgrade|upload|validate|verify|view|wait|watch|write)(?:e?s)?\b(?=\s)")
+                     r"unmount|unpack|update|upgrade|upload|validate|verify|view|wait|watch|write")
+_EN_ACTION = re.compile(r"(?i)^(?:to\s+)?(?:"+_EN_VERBS+r")(?:e?s)?\b(?=\s)")
+_ACTION = re.compile(r"(?i)^(?:para\s+|to\s+)?(?:(?:"+"|".join(_VERBS)+r")(?:[aeoiu]|ar|er|ir|e|[aei]n|ue|gue|que|ce|r)?(?:l[aeo]s?|se)?|"+
+                     _EN_VERBS+r")(?:e?s)?\b(?=\s)")
+
 _MAY = re.compile(r"(?i)^(?:(?:tambi[eé]n\s+)?(?:puedes|podr[ií]as|puede|podr[ií]a)|you (?:can|could|may)(?: also)?)\s+")
 # Sentences that lean on something said before make no sense alone.
 _LEANS = re.compile(r"(?i)^(?:si (?:esto|eso|no)\b|esto|eso|as[ií]\b|por ejemplo[:,]?$|ejemplos?\b|aqu[ií]|luego|despu[eé]s|tambi[eé]n|adem[aá]s|pero|en este caso|this\b|that\b|it\b|then\b|also\b|but\b|here\b|for example[:,]?$|examples?\b|if (?:this|that|not)\b)")
@@ -200,8 +204,9 @@ def command_exercises(entries,lang="es",*,unsafe=None,secret=None,limit=12):
     """Safe CLI command exercises whose source explicitly states what task to solve.
 
     Nothing is invented: commands without a task sentence, comment or definition are skipped."""
-    found,seen_cmd,seen_task = [],set(),set()
-    for doc_title,text in entries:
+    found, fallback = [], []
+    seen_cmd,seen_task = set(),set()
+    for doc_title,text,*context in entries:
         # A comment of a command is not a heading. The blanks keep every place where it was.
         prose = _BLOCK_LANG.sub(lambda m:re.sub(r"[^\n]"," ",m[0]),text)
         headings = [(m.start(),len(m[1]),m[2].strip()) for m in _HEAD.finditer(prose)]
@@ -232,12 +237,31 @@ def command_exercises(entries,lang="es",*,unsafe=None,secret=None,limit=12):
             task = _alone(_task(says,listed),cmd)
             if not task or _answers(task,cmd):
                 return
-            k_cmd,k_task = cmd.casefold(),task.casefold()
+            # French infinitives also match Spanish stems (list-er, copi-er).
+            if re.search(r"(?i)\b(?:dans|avec|pour|tous|toutes|fichiers?|afficher|lister|copier|les? (?:fichiers?|répertoires?))\b",task):
+                return
+            if re.fullmatch(r"(?i)\w+ (?:the|el|la) (?:service|servicio|app|application|aplicación|server|servidor|container|contenedor)",task):
+                return
+            english = bool(_EN_ACTION.match(task))
+            if lang=="en" and not english and _ACTION.match(task):
+                return
+            dest = fallback if english and lang=="es" else found
+            if len(dest)>=limit:
+                return
+            k_cmd,k_task = (english,cmd.casefold()),(english,task.casefold())
             if k_cmd in seen_cmd or k_task in seen_task:
                 return
             seen_cmd.add(k_cmd)
             seen_task.add(k_task)
-            found.append({"kind":"command","title":f"{prog} · {sec_title[:60]}","task":task,"answer":cmd})
+            row = dict(kind="command",title=f"{prog} · {sec_title[:60]}",task=task,answer=cmd)
+            if context:
+                # Flattened chunks lose shell line breaks. Require both the command
+                # and its description, and never guess between repeated examples.
+                exact = re.compile(r"(?<!\S)"+re.escape(cmd)+r"(?=$|\s*(?:#|```|~~~)|`)")
+                matches = [c for c in context[0] if exact.search(c["text"]) and task.casefold() in c["text"].casefold()]
+                if len(matches)==1:
+                    row["source"] = matches[0]["id"]
+            dest.append(row)
 
         end,known = 0,set()
         for m in _BLOCK_LANG.finditer(text):
@@ -314,7 +338,7 @@ def command_exercises(entries,lang="es",*,unsafe=None,secret=None,limit=12):
                 add(says.rstrip(". "),after,sec_title,listed=True)
             elif (_name(term) in known or (backticked and _name(term) in _KNOWN_CLI)) and re.fullmatch(r"[\x21-\x7e ]+",term) and len(term.split())>=2:
                 add(says.rstrip(". "),term,sec_title,listed=True)
-    return found
+    return found or fallback
 
 
 # What is only understood next to another paragraph does not say what to do on its own.

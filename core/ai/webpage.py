@@ -4,7 +4,9 @@ from html.parser import HTMLParser
 
 HEADINGS = {"h1","h2","h3","h4"}
 # Menus, scripts and buttons are not part of the lesson. The page title repeats the first heading.
-SKIP = {"script","style","noscript","template","svg","nav","footer","button","title"}
+SKIP = {"script","style","noscript","template","svg","nav","footer","button","title","aside"}
+_NOISE_ROLE = {"navigation","banner","contentinfo","complementary","dialog","search"}
+_NOISE_CLASS = re.compile(r"(?i)(?:^|[\s_-])(?:cookie|cookies|consent|gdpr|breadcrumb|breadcrumbs|newsletter|sidebar|social-links?|share-buttons?|masthead)(?:$|[\s_-])")
 BLOCKS = {"p","div","section","article","main","header","aside","blockquote","ul","ol","li","dl","dt","table",
           "tr","caption","figure","figcaption","details","summary","hr","h5","h6","form","fieldset","body"}
 # Parts of a recipe. They mean nothing without the title above them.
@@ -57,8 +59,10 @@ class _Page(HTMLParser):
         if self.quiet:
             self.quiet = tag!="main"
             return
-        style = dict(attrs).get("class") or ""
-        if tag in SKIP:
+        attr_map = dict(attrs)
+        style = attr_map.get("class") or ""
+        role = (attr_map.get("role") or "").lower()
+        if tag in SKIP or (tag not in ("main","article","body","html") and (role in _NOISE_ROLE or (style and _NOISE_CLASS.search(style)))):
             self.skip,self.depth = tag,1
         elif tag=="a":
             self.link = len(self.text) if _ANCHOR.search(style) else None

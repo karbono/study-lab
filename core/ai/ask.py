@@ -22,11 +22,27 @@ _POOR = re.compile(r"[A-Z]|OK|NO|S[IÍ]|YES|NOT|AND|OR|ON|IN|IS|AS|BY|IF|VM|PC|[
 _VERB = re.compile(r"(?i)\w+(?:ar|er|ir)(?:l[aeo]s?|se)?")
 
 
+# Field labels and placeholders in prompt templates are not factual prose.
+_TEMPLATE = re.compile(r"(?i)\b[\w-]+\s*:\s*\[\s*[^\W\d_][^\]\n]{0,99}\](?!\()")
+
+
+def template(text):
+    return bool(_TEMPLATE.search(text) or re.search(r"(?i)\bWHAT\s*[,/]\s*WHERE\s*[,/]\s*HOW\s*[,/]\s*VERIFY\b",text))
+
+
+def prose(text):
+    """Keep independent paragraphs when another part of a page is a form."""
+    return "\n\n".join(p for p in text.split("\n\n") if not template(p)).strip()
+
+
 def sentences(text):
     before = ""
     for s in _END.split(_LABEL.sub("",_FENCE.sub("\n",text))):
         # A line cut in half does not begin a sentence.
         cut, before = len(before)>60 and before.rstrip()[-1:] not in ".:!?", s
+        if template(s):
+            before = ""
+            continue
         if cut:
             continue
         s = re.sub(r"^[-*•]\s+|^\d+[.)]\s+","",s.strip())

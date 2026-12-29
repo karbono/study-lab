@@ -16,7 +16,7 @@
     root.dataset.nav = localStorage.getItem("study-nav") === "icons" ? "icons" : "wide";
   } catch (e) {}
   </script>
-  <style>html{background:#080c0f;color-scheme:dark}html[data-theme="light"]{background:#eef0f3;color-scheme:light}</style>
+  <style>html{background:#10151e;color-scheme:dark}html[data-theme="light"]{background:#eef4fc;color-scheme:light}</style>
   <script>
   (function () {
     var root = document.documentElement, tried = 0, told = false;
@@ -50,6 +50,7 @@
   })();
   </script>
   <title>Study Lab</title>
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="shell.css">
@@ -75,6 +76,7 @@
   <script defer src="modules.js"></script>
   <script defer src="places.js"></script>
   <script defer src="takeaway.js"></script>
+  <script defer src="guide.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>

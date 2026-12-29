@@ -6,8 +6,9 @@
 <title>Study Lab</title>
 <link rel="icon" href="/portable/favicon.ico" sizes="any">
 <link rel="icon" href="/portable/icon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#0d0e11">
-<style>html{background:#080c0f;color-scheme:dark}html[data-theme="light"]{background:#eef0f3;color-scheme:light}</style>
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#10151e">
+<style>html{background:#10151e;color-scheme:dark}html[data-theme="light"]{background:#eef4fc;color-scheme:light}</style>
 <script>
   try {
     var saved = localStorage.getItem("study-theme");
@@ -26,13 +27,11 @@
   .login .bad { color: var(--bad); min-height: 1.4em; margin: 0; }
   .login .where { margin-top: 1.5rem; font-size: .95rem; } .login .where code { display: block; margin-top: .5rem; white-space: normal; overflow-wrap: anywhere; }
   .login .source { margin-top: 2rem; font-size: .9rem; } .login .source a { color: var(--muted); }
-  .stage.full { min-height: min(420px, 52svh); }
-  .stage > .w { max-width: 27rem; }
-  @media (min-width: 900px) { .stage h1 { max-width: none; font-size: 3.6rem; } }
 </style>
 </head>
-<body>
-<header class="f stage full"><img src="/portable/photos/library.webp" alt=""><div class="w"><h1>Study Lab</h1></div></header>
+<body class="login-page">
+<div class="access-panel">
+<header><h1><img src="/portable/icon.svg" width="68" height="68" alt=""><span translate="no">Study <span class="brand-lab">Lab</span></span></h1></header>
 <main class="login">
   <form>
     <label for="token">Access key</label>
@@ -43,6 +42,7 @@
   <p class="muted where"><span>It is your STUDY_API_TOKEN or, if you set none, the one made on the first start. To see it, run this on the computer where Study Lab is:</span> <code>docker compose exec study cat progress/.access-key</code></p>
   <p class="source"><a href="https://github.com/karbono/study-lab" rel="noopener noreferrer">Study Lab · AGPL-3.0 · <span>source code</span></a></p>
 </main>
+</div>
 <script src="/language-default.js"></script>
 <script>
 const es = window.STUDY_DEFAULT_LANGUAGE === "es";

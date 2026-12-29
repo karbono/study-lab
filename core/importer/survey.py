@@ -23,8 +23,14 @@ KINDS = {"pdf":{".pdf"},"ebook":{".epub",".mobi",".azw3",".djvu",".cbz",".cbr"},
 MAX_FILES = 20000
 BRIEF = 0.25  # of the reading time, for whoever studies with the summaries
 SPEED = dict(new=100,some=140,advanced=190)  # words a minute when studying, slower than plain reading
-COMMON = dict(es=set("el la los las de que y en un una por con para se no es como más del al lo su".split()),
-              en=set("the of and to in is that for it with as on are this be by an or from you not".split()))
+COMMON = dict(
+    es=set("el la los las de que y en un una por con para se no es como más del al lo su".split()),
+    en=set("the of and to in is that for it with as on are this be by an or from you not".split()),
+    fr=set("le la les de des et en un une pour dans sur par avec pas qui que est sont plus au aux".split()),
+    de=set("der die das und in zu den von mit ist für auf des im ein eine nicht als auch dem".split()),
+    pt=set("o a os as de do da dos das que e em um uma para com por não se na no mais".split()),
+    it=set("il lo la gli le di del della dei degli delle che e in un una per con non sono più".split()),
+)
 
 
 def clean(raw):
@@ -140,9 +146,11 @@ def inventory(root,skipped=None,chunks=()):
 
 def language(chunks):
     """Main language of the text, or nothing when it is not clear."""
-    words = Counter(w for c in chunks[::max(1,len(chunks)//200)] for w in re.findall(r"[a-záéíóúñü]+",c["text"].lower()))
-    es,en = (sum(words[w] for w in COMMON[x]) for x in ("es","en"))
-    return "" if max(es,en)<20 or max(es,en)<1.5*min(es,en) else "es" if es>en else "en"
+    words = Counter(w for c in chunks[::max(1,len(chunks)//200)] for w in re.findall(r"[a-zàáâãäçèéêëìíîïñòóôõöùúûü]+",c["text"].lower()))
+    scores = sorted(((sum(words[w] for w in stops),code) for code,stops in COMMON.items()),reverse=True)
+    top,top_code = scores[0]
+    second = scores[1][0] if len(scores)>1 else 0
+    return "" if top<20 or (second and top<1.5*second) else top_code
 
 
 def _words(unit):
@@ -189,11 +197,17 @@ def outline(units,labs,cards,level):
     return rows
 
 
-def sample(units,labs,cards):
+def sample(units,labs,cards,lang=""):
     """One chapter as it will be, the one that shows the most: what is seen here is what will be studied."""
+    def matches_lang(u):
+        if lang not in ("es","en"):
+            return True
+        text = u["theory"]["text"] or ""
+        detected = language([{"text":text}]) if len(text)>=120 else ""
+        return not detected or detected==lang
     def shows(u):
         mine = [x for x in labs if x["unit"]==u["id"]]
-        return bool(u["theory"]["text"]),bool(u["examples"])+bool(mine)+bool(u.get("talks"))+any(c["source"] in u["chunks"] for c in cards),len(synthesis.essential(u)["lines"])
+        return matches_lang(u),bool(u["theory"]["text"]),bool(u["examples"])+bool(mine)+bool(u.get("talks"))+any(c["source"] in u["chunks"] for c in cards),len(synthesis.essential(u)["lines"])
     if not units:
         return None
     u = max(units,key=shows)
@@ -234,5 +248,5 @@ def report(pack,units,labs,plan):
                 conflicts=sum(len(u["conflicts"]) for u in shown),
                 ai=[dict(id=k,n=n) for k,n in (("examples",lacks["example"]),("exercises",lacks["practice"]),("cards",total-specific),
                     ("diagrams",total),("search",lacks["theory"])) if n],
-                missing=[x for x in missing if x["n"]],outline=outline(shown,labs,every,plan["level"]),sample=sample(shown,labs,pack["cards"]),
+                missing=[x for x in missing if x["n"]],outline=outline(shown,labs,every,plan["level"]),sample=sample(shown,labs,pack["cards"],pack["lang"]),
                 need=add(spent.values()),essential=add(required) if required and len(required)<total else None)

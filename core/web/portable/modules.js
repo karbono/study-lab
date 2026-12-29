@@ -369,18 +369,28 @@ window.StudyModules = ctx => {
         if (await StudyFlow.copy(e.code)) copy.textContent = t("Copied", "Copiado"); else { getSelection().selectAllChildren(pre); copy.textContent = t("Selected", "Seleccionado"); }
       });
       head.replaceChildren(el("span", "pb-mark", ">_"), el("strong", "", e.title), copy);
-      code.replaceChildren(...[list.length > 1 ? el("div", "pb-tabs", list.map((x, i) => {
-        const b = btn(String(i + 1), () => { at = i; (ui.bench ||= {})[u.id] = i; draw(); code.querySelectorAll(".pb-tabs button")[i]?.focus({ preventScroll: true }); });
-        b.setAttribute("aria-pressed", String(i === at));
-        b.setAttribute("aria-label", x.title);
-        b.title = x.title;
-        return b;
-      })) : null, pre].filter(Boolean));
+      const shortTitle = s => {
+        const clean = String(s || "").trim();
+        return clean.length > 26 ? clean.slice(0, 25).trimEnd() + "…" : clean;
+      };
+      const tabBar = list.length > 1 ? el("div", "pb-tabs-wrap",
+        el("small", "pb-tabs-label", t(`Example ${at + 1} of ${list.length}`, `Ejemplo ${at + 1} de ${list.length}`)),
+        el("div", "pb-tabs", list.map((x, i) => {
+          const b = btn(`${i + 1} · ${shortTitle(x.title)}`, () => { at = i; (ui.bench ||= {})[u.id] = i; draw(); code.querySelectorAll(".pb-tabs button")[i]?.focus({ preventScroll: true }); });
+          b.setAttribute("aria-pressed", String(i === at));
+          b.setAttribute("aria-label", x.title);
+          b.title = x.title;
+          return b;
+        }))) : null;
+      code.replaceChildren(...[tabBar, pre].filter(Boolean));
       const text = document.querySelector(".reading > .rich");
       if (text) light(text, words);
       mark();
     };
-    node.append(rack, say, el("div", "pb-screen", head, code));
+    const intro = el("div", "pb-intro",
+      el("strong", "", t("Interactive code examples", "Ejemplos interactivos de código")),
+      el("small", "", t("Switch between this chapter's code examples and click any highlighted term to see where it is used in the reading.", "Cambia entre los ejemplos de este capítulo y pulsa cualquier término resaltado para ver dónde se usa en el texto.")));
+    node.append(intro, rack, say, el("div", "pb-screen", head, code));
     // The text beside it is on the page by then.
     queueMicrotask(draw);
     return node;
@@ -452,7 +462,9 @@ window.StudyModules = ctx => {
   }
   const talksTab = u => [box(el("h3", "", t("Recorded lessons", "Clases grabadas")), info(t("What the teacher says, minute by minute.", "Lo que cuenta el profesor, minuto a minuto.")),
     el("div", "stack talks", u.talks.map(x => {
-      const d = detail(x.title + " · " + x.minutes + " min", el("span"));
+      const clip = ctx.course().recordings?.findIndex(c => c.refs.some(ref => x.sources.includes(ref))) ?? -1;
+      const d = detail(x.title + " · " + x.minutes + " min",
+        clip >= 0 ? btn(t("Watch video", "Ver vídeo"), () => ctx.show("videos", clip)) : null, el("span"));
       d.addEventListener("toggle", () => { if (d.open && !d.dataset.ready) { d.dataset.ready = "1"; d.lastChild.replaceWith(excerpt(x.sources)); } });
       return d;
     })))];
@@ -679,8 +691,28 @@ window.StudyModules = ctx => {
       ),
     );
   }
+  function exerciseContext(item) {
+    const { topic, before, explanation, tool, slash, model, claude } = StudySession.exerciseContext(ctx.course(), item);
+    if (!topic && !before.length && !explanation) return null;
+    let situation;
+    if (model) situation = t(
+      `Which slash command switches the current ${claude ? "Claude Code " : ""}session to ${model}?`,
+      `¿Qué comando con / cambia el modelo a ${model} en la sesión actual${claude ? " de Claude Code" : ""}?`);
+    else if (slash) situation = t(
+      `In your current session, enter the slash command for this task.`,
+      `En la sesión actual, escribe el comando que empieza por / para esta tarea.`);
+    else if (tool) situation = t(
+      `In the terminal, write the command using ${tool}.`, `En la terminal, escribe la orden con ${tool}.`);
+    return el("div", "note stack tight",
+      topic ? kicker(t("Topic", "Tema") + " · " + topic) : null,
+      situation ? p(situation) : null,
+      explanation ? p(explanation) : null,
+      before.length ? info(t("It helps to know", "Conviene saber antes") + " · " + before.join(", ")) : null);
+  }
   function labBody(l, at, redraw) {
     const st = labState(l.id), out = [];
+    const context = l.kind === "exercise" && exerciseContext(l);
+    if (context) out.push(context);
     const byPaper = l.checks.length && l.checks.every(c => c.type === "manual");
     if (l.origin === "ai") out.push(info(t("Written with AI", "Escrito con IA")));
     const hasGear = l.checks.some(c => (c.type === "look" || c.type === "query") && env?.devices?.[c.on]);
@@ -992,13 +1024,18 @@ window.StudyModules = ctx => {
 
     root.append(keep("rv-sources", detail(t("Sources", "Fuentes") + " · " + Object.keys(r.sources).length, info(t("Type and date affect which explanation is proposed first.", "El tipo y la fecha influyen en qué explicación se propone primero.")),
       Object.entries(r.sources).map(([k, s]) => {
+        const curDate = r.decisions.dates?.[k] ?? s.date;
+        const yr = /^\d{4}$/.test(String(curDate || "").trim()) ? Number(String(curDate).trim()) : 0;
+        const old = yr > 0 && new Date().getFullYear() - yr > 3;
         const kind = select(t("Type of source", "Tipo de fuente") + " · " + s.title, Object.entries(SOURCE_KIND).map(([v, f]) => [v, f()]),
           r.decisions.kinds?.[k] || s.kind, v => send({ kinds: { [k]: v } }), { disabled: busy });
-        const date = input(t("Year", "Año"), r.decisions.dates?.[k] ?? s.date, false, { type: "text" });
+        const date = input(t("Year", "Año"), curDate, false, { type: "text" });
         date.inputMode = "numeric";
         date.className = "year";
         date.onchange = () => send({ dates: { [k]: date.value.trim() } });
-        return el("div", "source-row", el("strong", "", s.title), row(kind, date));
+        return el("div", "source-row" + (old ? " source-old" : ""),
+          el("div", "row", el("strong", "", s.title), old ? pill(t("Older than 3 years · ", "Más de 3 años · ") + yr, "warn") : null),
+          row(kind, date));
       }))));
 
     root.append(fillPanel(draft, send.token, busy));
@@ -1486,5 +1523,5 @@ window.StudyModules = ctx => {
     ui.open.add("rv-sources");
   }
 
-  return { openFill, path, themes, themeCard, openTheme, photo, coverage, labs: labsView, target: targetView, handsOn: machines.handsOn, review, openReviewSources, loadEnv, done, updated, nextUnit, nextLab, themeOf, openLab };
+  return { exerciseContext, openFill, path, themes, themeCard, openTheme, photo, coverage, labs: labsView, target: targetView, handsOn: machines.handsOn, review, openReviewSources, loadEnv, done, updated, nextUnit, nextLab, themeOf, openLab };
 };

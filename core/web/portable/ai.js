@@ -200,7 +200,8 @@ window.StudyAI = (t, request, source) => {
     remote.setAttribute("aria-live","polite");
     const buttons = row(), history = [];
     let index = 0, mode = answer ? "hint" : "explain";
-    const hints = answer ? coach.steps(item,lang) : [];
+    // The last coaching step is the reference answer. Only explicit reveal actions may show it.
+    const hints = answer ? coach.steps(item,lang).slice(0,-1) : [];
     function show(text) {
       out.replaceChildren(node("div","ai-reply",rich(text)));
       if (!pending.has(remote)) remote.replaceChildren();  // a question on its way keeps its Stop button
@@ -212,17 +213,20 @@ window.StudyAI = (t, request, source) => {
       else out.scrollIntoView?.({block:"nearest"});
     }
     function hint() {
-      const last = index===hints.length-1;
-      mode = last ? "explain" : "hint";
-      item.onHelp?.(last);
+      if (index >= hints.length) return;
+      mode = "hint";
+      item.onHelp?.(false);
       show(hints[index++]);
-      if (last) next.disabled = true;
-      else next.textContent = (index===hints.length-1 ? t("Show solution","Ver solución") : t("Another hint","Otra pista"))+" · "+(index+1)+t(" of "," de ")+hints.length;
+      if (index === hints.length) {
+        next.disabled = true;
+        next.textContent = t("All hints shown","Has visto todas las pistas");
+      } else next.textContent = t("Another hint","Otra pista")+" · "+(index+1)+t(" of "," de ")+hints.length;
     }
-    const next = button(hints.length===1 ? t("Show solution","Ver solución") : t("Give me a hint","Dame una pista"),hint,true);
+    const next = button(t("Give me a hint","Dame una pista"),hint,true);
     if (answer) {
+      next.disabled = !hints.length;
       buttons.append(next,button(t("Explain it","Explícamelo"),() => {
-        if (!attempt() && index<hints.length && !confirm(t("The explanation shows the answer. Continue?","La explicación enseña la respuesta. ¿Quieres verla?"))) return;
+        if (!attempt() && !confirm(t("The explanation shows the answer. Continue?","La explicación enseña la respuesta. ¿Quieres verla?"))) return;
         mode = "explain";
         item.onHelp?.(true);
         show(coach.explain(item,lang));
@@ -267,7 +271,7 @@ window.StudyAI = (t, request, source) => {
       if (!answer && remote.querySelector(".ai-warning") && !refs.childNodes.length) {
         try { sources(await request({mode:"excerpts",query:task.slice(0,600)})); } catch {}
       }
-      if (!stopped && hints.length>1 && !out.childNodes.length && !remote.querySelector(".ai-reply")) {
+      if (!stopped && hints.length && !out.childNodes.length && !remote.querySelector(".ai-reply")) {
         const failure = [...remote.childNodes];
         hint();
         remote.append(...failure);

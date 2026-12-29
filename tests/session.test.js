@@ -137,3 +137,51 @@ test("the chapter lights only words that are in its own example", () => {
   assert.match(says(text, list.find(x => x.toLowerCase() === "8080")), /listens on port 8080/);
   assert.equal(says(text, "nothing"), "");
 });
+
+test("practice uses the linked chapter and prerequisites even before any progress", () => {
+  const course = { title: "Redes", units: [
+    { id: "ip", title: "Direcciones IP" },
+    { id: "dns", title: "Resolución de nombres", prereqs: ["ip", "missing"], chunks: ["s"],
+      theory: { text: "Los paquetes viajan por la red. DNS traduce nombres a direcciones IP." } }
+  ] };
+  const ctx = window.StudySession.exerciseContext(course, { unit: "dns", statement: "Configura DNS" });
+  assert.equal(ctx.topic, "Resolución de nombres");
+  assert.deepEqual([...ctx.before], ["Direcciones IP"]);
+  assert.equal(ctx.explanation, "DNS traduce nombres a direcciones IP.");
+  assert.equal(window.StudySession.exerciseContext(course, { source: "s" }).topic, ctx.topic);
+});
+
+test("practice avoids unrelated material, duplicate prompts and reference answers", () => {
+  const course = { title: "Linux", lessons: [
+    { title: "Discos", sources: ["a"], summary: "Particiones del sistema" },
+    { title: "Procesos", sources: ["b"], summary: "Utiliza ps aux para ver los procesos." }
+  ] };
+  const context = item => window.StudySession.exerciseContext(course, item);
+  assert.equal(context({ source: "b" }).topic, "Procesos");
+  assert.equal(context({ source: "b" }).explanation, course.lessons[1].summary);
+  assert.equal(context({ sources: ["b"], solution: "ps aux\nwhoami" }).explanation, undefined);
+  assert.equal(context({ source: "b", task: course.lessons[1].summary }).explanation, undefined);
+  assert.equal(context({ source: "missing" }).topic, "Linux");
+  assert.equal(context({}).explanation, undefined);
+});
+
+test("old decks skip template gaps, foreign and underspecified shell prompts", () => {
+  const {usableCard,usableCommand,exerciseContext} = window.StudySession;
+  assert.equal(usableCard({question:"Completa: ____: [Concrete deliverable] WHERE: [File paths]"}),false);
+  assert.equal(usableCard({question:"Completa: El protocolo ____ cifra la conexión."}),true);
+  for (const task of ["Lister tous les délimiteurs de code","Copier le logo dans l'extension","Scale the service"]) {
+    assert.equal(usableCommand({kind:"command",title:"docker · Example",task}),false);
+  }
+  assert.equal(usableCommand({kind:"command",title:"Server demo01",task:"Restart the server"}),true);
+  const item = {kind:"command",task:"Switch to deep reasoning",title:"model · Dynamic model switching",answer:"/model opus",source:"ref"};
+  const ctx = exerciseContext({title:"Claude Code",lessons:[{sources:["ref"],title:"Modelos",summary:"Switch to deep reasoning /model opus"}]},item);
+  assert.equal(ctx.slash,true);
+  assert.equal(ctx.model,"opus");
+  const mixed = {title:"Aprender ia con python",exercises:[item,{title:"claude · Prerequisites",task:"Check Claude Code version"}]};
+  assert.equal(exerciseContext(mixed,item).claude,false);
+  assert.equal(exerciseContext(mixed,{...item,source:undefined}).claude,true);
+  assert.equal(usableCard({question:"Which of WHAT, WHERE, HOW asks about location?",answer:"WHERE"}),true);
+  assert.equal(usableCard({question:"Completa: Be specific in requests (____, WHERE, HOW, VERIFY) 4.",answer:"WHAT"}),false);
+  assert.equal(ctx.topic,"Dynamic model switching");
+  assert.equal(ctx.explanation,undefined);
+});

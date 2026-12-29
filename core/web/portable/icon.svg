@@ -1,4 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#133038"/>
-  <path d="M4.5 13L16 6.4 27.5 13 16 19.2zM4.5 20L16 26.2 27.5 20" fill="none" stroke="#7ce7c4" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Study Lab</title>
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#39769a"/><stop offset=".54" stop-color="#244969"/><stop offset="1" stop-color="#142c4d"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="1" x2=".7" y2="0">
+      <stop stop-color="#4599b3"/><stop offset="1" stop-color="#93ded2"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#blue)"/>
+  <path fill="#fff" d="M19 30Q19 26 23 26Q47 27 64 39V102Q45 90 23 89Q19 89 19 85Z"/>
+  <path fill="url(#page)" d="M64 39Q81 27 105 26Q109 26 109 30V85Q109 89 105 89Q83 90 64 102Z"/>
+  <path d="M35 48L49 61 35 74M78 74H94" fill="none" stroke="#102e49" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

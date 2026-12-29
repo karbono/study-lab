@@ -741,6 +741,11 @@
       return results.find(r=>r.verdict==="right") || results.find(r=>r.verdict==="unsure") ||
         results.find(r=>r.verdict==="almost") || results[0];
     }
+    if(item.kind==="command" && /^\/model [\w.-]+$/.test(reference) && /^\/model(?:\s+[\w.-]+)?$/.test(raw)) {
+      if(raw.replace(/\s+/g," ")===reference) return result("right",ok);
+      return result("almost",t("The command is correct. Check which model the task asks for.",
+        "El comando es correcto. Revisa qué modelo pide el ejercicio."));
+    }
     const prose=!gapQ(item) && !isCommand(item) && !codeType(reference) && !/^[-/]/.test(reference);
     // A lab may begin with a parenthesis, a comment or an assignment.
     // Prose folding would erase shell operators, quotes and significant case.
@@ -1064,9 +1069,14 @@
     const random=()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296);
     function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
     const choices=[answer], seen=new Set(refs(item).map(norm));
+    const subject = c => norm(String(c.question || "").split(/(?:Completa|Fill in)\b:?/i).pop())
+      .split(" ").filter(w => w.length >= 4 && !/^(?:____|para|como|esta|este|antes|with|from|that|this|when|your)$/.test(w));
+    const topic = gap ? new Set(subject(item)) : null;
     for(const other of shuffle([...pool])) {
       const x=other.answer;
       if(gap) {
+        // Imported gaps need evidence of a shared topic, even within a long document.
+        if (item.source !== other.source || !subject(other).some(w => topic.has(w))) continue;
         // An option in capitals among small letters would give itself away.
         if(!word(other) || synonyms.some(g=>g.includes(fold(answer)) && g.includes(fold(x))) || seen.has(norm(x)) || term(answer)===term(x) || other.question===item.question || /^\p{Lu}/u.test(x)!==/^\p{Lu}/u.test(answer)) continue;
         seen.add(norm(x)); choices.push(x);

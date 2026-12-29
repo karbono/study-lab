@@ -29,7 +29,7 @@ DEFAULT_CAPS = {
     "container": ("files","network","http"),
 }
 # Provider names used by course-meta.json and the operator CLI.
-PROVIDER_MODE = {"theory":"theory","ssh":"ssh","proxmox":"vm","docker":"container",
+PROVIDER_MODE = {"theory":"theory","code":"theory","ssh":"ssh","proxmox":"vm","docker":"container",
                  "kubernetes":"theory","openshift":"theory"}
 KINDS = ("exercise","incident","project")
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")

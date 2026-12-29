@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { pace, DEFAULTS, PARTS, FORMATS, wanted, formatOf, needs } = require("../core/web/survey.js");
+const { pace, DEFAULTS, PARTS, FORMATS, wanted, formatOf, needs, examsFor } = require("../core/web/survey.js");
 const TODAY = "2026-12-22";
 const plan = extra => ({ ...DEFAULTS, minutes: 30, ...extra });
 
@@ -137,4 +137,17 @@ test("formatChoice highlights the explanation when the preset main part is missi
   const line = pq.find(x => x.className === "plan-line");
   assert.match(line.textContent, /Hoy es la fecha\./);
   delete global.StudyAcademy;
+});
+
+test("examsFor ranks matching exams first and includes other option for any topic", () => {
+  const k8s = examsFor("kubernetes");
+  assert.ok(k8s.matched.some(e => e.id === "cka"));
+  assert.equal(k8s.all[0].id, k8s.matched[0].id);
+  const py = examsFor("aprender ia con python");
+  assert.ok(py.matched.some(e => e.id === "pcep"));
+  const aws = examsFor("aws cloud");
+  assert.ok(aws.matched.some(e => e.id === "aws-saa" && e.pathId === "aws-architect"));
+  const pan = examsFor("pan casero");
+  assert.equal(pan.matched.length, 0);
+  assert.ok(pan.all.length > 10);
 });

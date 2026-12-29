@@ -181,12 +181,50 @@ def check(force=False):
     return seen
 
 
+def private_version(base):
+    """A local build label never participates in signed release comparisons."""
+    try:
+        label = (CODE/"core"/"PRIVATE_VERSION").read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return ""
+    return label if re.fullmatch(re.escape(base)+r"\.[1-9][0-9]{0,8}",label) else ""
+
+
+def private_notes():
+    """Optional changelog for a local private build (flat list or grouped sections). Never part of signed releases."""
+    try:
+        data = json.loads((CODE/"core"/"PRIVATE_NOTES.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for lang in ("es", "en"):
+        raw = data.get(lang)
+        if not isinstance(raw, list):
+            continue
+        sections, flat = [], []
+        for entry in raw:
+            if isinstance(entry, str) and entry.strip():
+                flat.append(entry.strip())
+            elif isinstance(entry, dict) and isinstance(entry.get("title"), str) and isinstance(entry.get("items"), list):
+                items = [x.strip() for x in entry["items"] if isinstance(x, str) and x.strip()][:12]
+                if entry["title"].strip() and items:
+                    sections.append({"title": entry["title"].strip(), "items": items})
+        if sections:
+            out[lang] = sections[:12]
+        elif flat:
+            out[lang] = flat[:20]
+    return out
+
+
 def status():
     """For the page."""
     seen,now,current = _read("latest.json"),version(),_read("current.json")
+    priv = private_version(now)
     new = seen if number(seen.get("version"))>number(now) else None
     older = [v for v in installed() if number(v)<number(now)] if CODE!=BASE else []
-    return dict(version=now,latest=dict({k:new[k] for k in ("version","date","notes","size")},rebuild=new["runtime"]>RUNTIME) if new else None,asked=seen.get("asked",0),enabled=enabled(),
+    return dict(version=now,privateVersion=priv,privateNotes=private_notes() if priv else {},latest=dict({k:new[k] for k in ("version","date","notes","size")},rebuild=new["runtime"]>RUNTIME) if new else None,asked=seen.get("asked",0),enabled=enabled(),
                 automatic=os.getenv("STUDY_LAUNCHER")=="1",previous=max(older,key=number) if older else version(BASE) if CODE!=BASE else "",
                 failed=current.get("failed",""),official=SOURCE==OFFICIAL,**_state)
 

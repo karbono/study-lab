@@ -259,6 +259,27 @@ class Reddit(unittest.TestCase):
                 self.assertIn(said,gather.seek("docker",lang,["official","community"])["groups"]["forums"][0]["note"])
                 self.assertNotIn(said,gather.seek("docker",lang,["community"])["groups"]["forums"][0].get("note") or "")
 
+    def test_bring_names_forum_and_official_folders_by_type(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            forums_es = gather.bring(tmp, {"topic": "aprender ia con python", "lang": "es", "rows": [
+                {"title": "Q1", "url": "https://stackoverflow.com/questions/1", "kind": "community", "copy": False},
+                {"title": "Q2", "url": "https://stackoverflow.com/questions/2", "kind": "community", "copy": False},
+            ]})
+            forums_en = gather.bring(tmp, {"topic": "learn ai", "lang": "en", "rows": [
+                {"title": "Q1", "url": "https://stackoverflow.com/questions/3", "kind": "community", "copy": False},
+            ]})
+            official_es = gather.bring(tmp, {"topic": "prometheus", "lang": "es", "rows": [
+                {"title": "Docs", "url": "https://prometheus.io/docs/", "kind": "official", "copy": False},
+            ]})
+            mixed = gather.bring(tmp, {"topic": "mix", "lang": "es", "rows": [
+                {"title": "Q1", "url": "https://stackoverflow.com/questions/4", "kind": "community", "copy": False},
+                {"title": "Notes", "url": "https://example.org/notes", "kind": "notes", "copy": False},
+            ]})
+            self.assertTrue(forums_es["folder"].startswith("Foros - "), forums_es["folder"])
+            self.assertTrue(forums_en["folder"].startswith("Forums - "), forums_en["folder"])
+            self.assertTrue(official_es["folder"].startswith("Oficial - "), official_es["folder"])
+            self.assertTrue(mixed["folder"].startswith("Libre - "), mixed["folder"])
+
     def test_reddit_is_not_read_through_another_address(self):
         class Line:
             def __init__(self,*a,**k): pass

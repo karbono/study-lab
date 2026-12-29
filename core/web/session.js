@@ -154,5 +154,47 @@ window.StudySession = (() => {
     return all.find(x => cut(x, [word]).some(y => y.word)) || "";
   }
 
-  return { shared, cut, says, fade, light, progress, step, won, gained, hook, clamp };
+  // Only use material linked to this exercise. Similar titles can span several chapters.
+  function exerciseContext(course, item) {
+    const refs = new Set([item.source, ...(item.sources || [])].filter(Boolean));
+    const matches = ids => ids?.some(id => refs.has(id));
+    const units = course.units || [];
+    const unit = item.unit ? units.find(u => u.id === item.unit) : units.find(u => matches(u.chunks));
+    const lesson = course.lessons?.find(l => matches(l.sources));
+    const heading = item.kind === "command" && item.title?.split(" · ").slice(1).join(" · ");
+    const topic = unit?.title || heading || lesson?.title || course.title;
+    const command = item.kind === "command";
+    const tool = command && String(item.title || "").match(/^([\w.-]+) · /)?.[1];
+    const slash = command && /^\/[\w-]+(?:\s|$)/.test(item.answer || "");
+    const model = slash && item.answer.match(/^\/model\s+([\w.-]+)$/)?.[1];
+    const claude = model && (/\bclaude code\b/i.test([course.title,topic,lesson?.title].join(" ")) ||
+      !item.source && !item.unit && /^(opus|sonnet|haiku)$/i.test(model) && course.exercises?.some(x => /^claude · /.test(x.title) && /\bclaude code\b/i.test(x.task)));
+    const before = (unit?.prereqs || []).map(id => units.find(u => u.id === id)?.title).filter(Boolean);
+    const prompt = item.statement || item.task || "";
+    const theory = unit?.theory?.text || "";
+    const [term] = shared(theory, prompt, 1);
+    const candidates = [unit?.objective, term && says(theory, term), lesson?.summary];
+    // A solution may span several lines, including a single command that gives it away.
+    const clean = x => String(x || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const answers = [item.answer, item.solution, ...(item.alt || [])].flatMap(x => String(x || "").split("\n")).map(clean).filter(Boolean);
+    const explanation = candidates.find(line => line && line.length <= 320 &&
+      ![topic, item.title, prompt].some(x => clean(x).includes(clean(line))) &&
+      !answers.some(answer => clean(line).includes(answer)) && !line.includes("```"));
+    return { topic, before, explanation, tool, slash, model, claude };
+  }
+
+  // Old packs may contain generated cards and shell comments from before import filtering.
+  function usableCard(c) {
+    if (/^(?:WHAT|WHERE|HOW|VERIFY)$/i.test(c.answer) && /____/.test(c.question) &&
+        /\bWHAT\s*[,/]\s*WHERE\s*[,/]\s*HOW\s*[,/]\s*VERIFY\b/i.test(c.question.replace("____",c.answer))) return false;
+    return !(/____/.test(c.question) && /(?:____|[\w-]+)\s*:\s*\[\s*\p{L}[^\]\n]{0,99}\](?!\()/u.test(c.question));
+  }
+
+  function usableCommand(c) {
+    if (c.kind !== "command" || !/^[\w.-]+ · /.test(c.title || "")) return true;
+    return !/\b(?:dans|avec|pour|tous|toutes|fichiers?|afficher|lister|copier)\b/i.test(c.task) &&
+      !/^\w+ (?:the|el|la) (?:service|servicio|app|application|aplicación|server|servidor|container|contenedor)$/i.test(c.task);
+  }
+
+  return { usableCard, usableCommand, exerciseContext, shared, cut, says, fade, light, progress, step, won, gained, hook, clamp };
 })();

@@ -28,7 +28,7 @@ window.StudyPWA = (() => {
     if (snapshot.meta?.id !== id || !Array.isArray(snapshot.chunks) || !snapshot.overview) throw Error();
     snapshot.brand = catalog.brand;
     snapshot.lang = catalog.lang;
-    const resources = ["index.html","shell.css","style.css","living.css","session.css","app.js","places.js","takeaway.js","machines.js","report.js","backup.js","updates.js","ai.js","modules.js","icons.js","photos.js","grade.js","coach.js","academy.js","flow.js","living.js","session.js","survey.js","finder.js","appearance.js","pwa.js","icon.svg","favicon.ico"];
+    const resources = ["index.html","shell.css","style.css","living.css","session.css","app.js","places.js","takeaway.js","machines.js","report.js","backup.js","updates.js","ai.js","modules.js","icons.js","photos.js","grade.js","coach.js","academy.js","flow.js","living.js","session.js","survey.js","finder.js","guide.js","appearance.js","pwa.js","icon.svg","favicon.ico"];
     if (snapshot.required?.some(file => !resources.includes(file))) throw Error();
     // Small photos for every page and the large one of this cover. Without them the page still works, on plain colour.
     const cover = StudyPhotos.cover(snapshot.meta);
@@ -109,7 +109,7 @@ window.StudyPWA = (() => {
       theme.name = "theme-color";
       document.head.append(theme);
     }
-    theme.content = color || course?.appearance?.color || "#143039";
+    theme.content = color || "#10151e";
     bar.querySelector("#study-install")?.remove();
     const root = document.createElement("div");
     root.id = "study-install";

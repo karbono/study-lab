@@ -35,6 +35,9 @@ test("1. publish-bar and flow stay in normal layout without overlapping content;
   assert.match(app, /data-keep = "seek-item:"|dataset\.keep = "seek-item:"/);
   assert.match(app, /const anchorKey = btnEl\?\.dataset\?\.keep \|\| "";/);
   assert.match(app, /many\(count, t\("source chosen", "fuente elegida"\), t\("sources chosen", "fuentes elegidas"\)\)/);
+  assert.match(app, /function openSourcePreview\(/);
+  assert.match(app, /id: "seek-goal"/);
+  assert.match(app, /\["code", t\("Code editor \/ terminal \(local IDE\)"/);
 });
 
 test("2. Crear curso renders modesBar at top of all modes, hides topicCard in selectedPath/own/ready, and preserves state", () => {

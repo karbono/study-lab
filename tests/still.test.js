@@ -38,7 +38,7 @@ test("body.still suppresses entrance animations without touching infinite or scr
 
 test("HTML sets dark and light background before external stylesheets", () => {
   for (const [name, html] of [["portable/index.html", indexHtml], ["login.html", loginHtml], ...otherLogin]) {
-    const styleAt = html.indexOf("html{background:#080c0f;color-scheme:dark}html[data-theme=\"light\"]{background:#eef0f3;color-scheme:light}");
+    const styleAt = html.indexOf("html{background:#10151e;color-scheme:dark}html[data-theme=\"light\"]{background:#eef4fc;color-scheme:light}");
     const linkAt = html.indexOf('<link rel="stylesheet"');
     assert.ok(styleAt > 0, `${name} sets early html background`);
     assert.ok(styleAt < linkAt, `${name} sets early html background before stylesheet link`);

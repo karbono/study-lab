@@ -26,6 +26,58 @@ class TestImport(unittest.TestCase):
         # Never use the learner's saved provider or consume their daily allowance.
         os.environ["STUDY_PROGRESS_DIR"] = str(self.root/"progress")
 
+    def test_command_round_keeps_context_and_one_language(self):
+        doc = self.root/"Claude Code.md"
+        doc.write_text("""# Dynamic model switching (mid-session)
+```sh
+/model opus # Switch to deep reasoning
+grep -n fence guide.md # Lister tous les délimiteurs de code
+cp logo.png extension/ # Copier le logo dans l'extension
+docker service scale api=3 # Scale the service
+```
+""")
+        course = engine.build(self.root, "es")
+        self.assertEqual([x["answer"] for x in course["exercises"]], ["/model opus"])
+        self.assertIn(course["exercises"][0]["source"],course["lessons"][0]["sources"])
+        self.assertFalse(course["cards"])
+        (self.root/"Pods.md").write_text("# Pods\n```sh\n# Lista los pods del clúster\nkubectl get pods\n```")
+        self.assertEqual([x["answer"] for x in engine.build(self.root,"es")["exercises"]],["kubectl get pods"])
+        self.assertEqual([x["answer"] for x in engine.build(self.root,"en")["exercises"]],["/model opus"])
+
+    def test_cheatsheet_template_is_not_a_card_or_offline_fallback(self):
+        text = ("WHAT: [Concrete deliverable] WHERE: [File paths] HOW: [Constraints, approach] "
+                "VERIFY: [Success criteria] Plan Mode & Thinking Activation saves levels through xhigh per model.")
+        (self.root/"cheatsheet.txt").write_text(text)
+        course = engine.build(self.root)
+        self.assertTrue(course["chunks"])
+        self.assertEqual(course["cards"], [])
+        self.assertEqual(engine.generate(course), [])
+        self.assertEqual(engine.ask.gaps(text,"cheatsheet",True), [])
+        self.assertTrue(engine.ask.template("Be specific in requests (WHAT, WHERE, HOW, VERIFY) 4."))
+
+    def test_pdf_template_and_prose_keep_their_boundary(self):
+        page = "WHAT: [Concrete deliverable] WHERE: [File paths] HOW: [Constraints, approach] VERIFY: [Success criteria]\n\nEl servicio de SSH escucha siempre en el puerto 22 salvo que lo cambies."
+        (self.root/"notes.pdf").touch()
+        def extract(cmd, **kwargs):
+            Path(cmd[-1]).write_text(page)
+        with patch.object(engine.subprocess,"run",side_effect=extract):
+            course = engine.build(self.root)
+        self.assertEqual(len(course["cards"]),1)
+        self.assertEqual(course["cards"][0]["answer"],"SSH")
+        self.assertNotIn("WHERE",course["cards"][0]["question"])
+
+    def test_command_source_is_not_guessed_from_a_prefix(self):
+        text = "```sh\n# List local branches\ngit branch\n```"
+        chunks = [dict(id="delete",text="List local branches git branch -d trial"),dict(id="list",text="List local branches git branch")]
+        rows = engine._extract_command_exercises([("Git",text,chunks)],"en")
+        self.assertEqual(rows[0]["source"],"list")
+        chunks.append(dict(id="copy",text=chunks[1]["text"]))
+        self.assertNotIn("source",engine._extract_command_exercises([("Git",text,chunks)],"en")[0])
+
+    def test_template_preserves_independent_paragraphs_and_numeric_lists(self):
+        useful = "Puertos: [80, 443]. El servidor web escucha en los dos puertos."
+        self.assertEqual(engine.ask.prose("WHAT: [Deliverable]\n\n"+useful), useful)
+
     def test_code_and_private_material(self):
         (self.root/"cmd.md").write_text("# Shell\n```\n# dnf install httpd\n# other\n```")
         (self.root/"credentials.txt").write_text("DB_PASSWORD=synthetic")

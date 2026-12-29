@@ -589,7 +589,7 @@ def run_exam(body):
 
 CHECKS_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_CHECKS")=="1"
 LAB_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_RHCSA_LABS")=="1"
-IMPORT = {"/api/import/"+x for x in ("draft","publish","review","fill","proposal","brief","revise","confirm","reload","drafts","open","discard","scan","plan","job","example","aside","restore","delete",*catalog.FIND)}
+IMPORT = {"/api/import/"+x for x in ("video","draft","publish","review","fill","proposal","brief","revise","confirm","reload","drafts","open","discard","scan","plan","job","example","aside","restore","delete",*catalog.FIND)}
 # Both interfaces use one stylesheet and one icon set. The alias keeps them inside the offline scope.
 SHARED = {"/portable/report.js":["report.js"],"/portable/shell.css":["style.css"],"/portable/living.css":["living.css"],"/portable/session.css":["session.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
           "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/grade.js":["grade.js"],"/portable/coach.js":["coach.js"],"/portable/flow.js":["flow.js"],"/portable/living.js":["living.js"],"/portable/session.js":["session.js"]}
@@ -622,7 +622,7 @@ _REF = re.compile(r'(<(?:script|link)\b[^>]*?\b(?:src|href)=")([\w/-]+\.(?:js|cs
 # Free photos and fonts of the app. The login page needs them too.
 ASSET = re.compile(r"/portable/(photos/[a-z]+(-s)?\.webp|fonts/[a-z]+\.woff2)")
 COVER = re.compile(r"/portable/covers/([a-z0-9][a-z0-9_-]{0,62})/([a-z0-9-]+\.[a-z]+)")
-LIMITS = {"/api/study":64_000,"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/reload":22_000_000,"/api/import/proposal":4_000_000,
+LIMITS = {"/api/import/video":710_000,"/api/study":64_000,"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/reload":22_000_000,"/api/import/proposal":4_000_000,
           "/api/import/fill":2_500_000,"/api/import/review":64_000,"/api/import/seek":64_000,"/api/import/page":900_000,"/api/import/bring":64_000,
           "/api/labs":100_000,"/api/cover":2_100_000}
 ALLOWED = {"localhost","127.0.0.1","[::1]"} | set(os.getenv("STUDY_HOSTS","").split(","))
@@ -982,6 +982,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return ""
         elif first in ("data","diagrams"):
             base = catalog.ROOT/self.course
+        elif first=="recordings":
+            if (len(fields)!=2 or self.course not in catalog.metadata
+                    or not catalog.recordings.MEDIA.fullmatch(fields[1])
+                    or (catalog.ROOT/self.course).is_symlink()):
+                return ""
+            base = catalog.ROOT/self.course/".recordings"
+            fields = fields[1:]
         elif first in MOUNTS:
             base = (MEDIA if first=="course" else catalog.SUBS)/self.course
             fields=fields[1:]
@@ -1042,7 +1049,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Location", dest if self.authorized() else "/login.html")
             self.end_headers()
             return None
-        if not self.authorized() and not ASSET.fullmatch(self.path) and self.path not in ("/","/index.html","/login.html","/style.css","/language.js","/language-default.js","/app.js","/logic.js","/grade.js","/study-features.js","/icons.js","/icon.svg","/favicon.ico"):
+        if not self.authorized() and not ASSET.fullmatch(self.path) and self.path not in ("/","/index.html","/login.html","/style.css","/language.js","/language-default.js","/app.js","/logic.js","/grade.js","/study-features.js","/icons.js","/icon.svg","/favicon.ico","/portable/icon.svg","/portable/favicon.ico","/icon-192.png"):
             self.send_error(401)
             return None
         rng = self.headers.get("Range")
@@ -1222,19 +1229,26 @@ class Handler(SimpleHTTPRequestHandler):
             return self.wfile.write(raw)
         if self.path == "/api/courses":
             return self.send_json({"courses":[dict(m,cover=covers.load(shelf(),k)) for k,m in list(catalog.metadata.items())],"aside":catalog.retired_rows(),"lang":catalog.LANGUAGE,"autoLang":catalog.AUTO,
-                "downloaders":downloads.enabled(),"transcribe":importlib.util.find_spec("faster_whisper") is not None,
+                "downloaders":downloads.enabled(),"downloaderStatus":downloads.adapter_status(),"transcribe":importlib.util.find_spec("faster_whisper") is not None,
                 "defaultLab":lab if (lab:=os.getenv("STUDY_DEFAULT_LAB")) in catalog.library.PROVIDERS else "theory",
                 "brand":os.getenv("STUDY_NAME","Study Lab")[:60],
                 "updates":API_MODE == "auth",
                 "ai":provider.mode()})
+        if self.path == "/api/downloaders":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            data = downloads.info()
+            data["queue"] = downloads.queue_summary(PROGRESS/".queue")
+            return self.send_json(data)
         if self.path.startswith("/api/import/jobs/"):
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
             job = self.path.rsplit("/",1)[1]
-            if downloads.JOB.fullmatch(job):
-                try:
-                    record = json.loads((PROGRESS/".queue"/(job+".json")).read_text())
-                    return self.send_json({"status":record["status"]})
-                except (OSError,ValueError,KeyError):
-                    pass
+            record = downloads.read_job(PROGRESS/".queue", job)
+            if record is not None:
+                name = record.get("provider","") if isinstance(record.get("provider"), str) else ""
+                ready = bool(downloads.adapter_status().get(name, False))
+                return self.send_json({"status":record["status"],"provider":name,"adapterReady":ready})
             return self.send_json({"error":"Unknown job"},404)
         if self.path == "/api/update":
             if API_MODE != "auth":
@@ -1375,10 +1389,22 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(result)
         if self.path == "/api/study":
             return catalog.api(self,catalog.courses.copy(),body)
+        if self.path.startswith("/api/import/jobs/") and self.path.endswith("/cancel"):
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            parts = self.path.split("/")
+            job = parts[4] if len(parts) == 6 else ""
+            if not downloads.JOB.fullmatch(job):
+                return self.send_json({"error":"Unknown job"},404)
+            ok = downloads.cancel(PROGRESS/".queue", job)
+            return self.send_json({"cancelled":ok}, 200 if ok else 404)
         if self.path == "/api/import/download":
             if API_MODE != "auth":
                 return self.send_json({"error":"Login required"},403)
             try:
+                name = downloads.provider(body.get("url"))
+                if not downloads.adapter_status().get(name, False):
+                    return self.send_json({"error":"missing_adapter","provider":name},409)
                 return self.send_json(downloads.submit(PROGRESS/".queue",body.get("url")),202)
             except (ValueError,OSError):
                 return self.send_json({"error":"Unsupported URL or unavailable adapter"},400)

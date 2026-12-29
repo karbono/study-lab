@@ -436,10 +436,62 @@ const REQUIRED = ["plan", "path", "lessons", "notes", "settings", "help"];
 // The pages that go with each thing the learner may leave out of a course.
 const PART_OF = { labs: "exercises", scenarios: "exercises", practice: "exercises", target: "exercises", recall: "tests", mock: "tests", weak: "tests" };
 // What this course has. The learner can hide the optional modules in Settings.
+function videoLessons(index) {
+  const clips = course.recordings;
+  const current = clips[index] ? Number(index) : clips.findIndex(c => c.file === state.lastClip);
+  const pos = Math.max(0, current), clip = clips[pos];
+  const url = file => "/recordings/" + encodeURIComponent(file) + "?course=" + encodeURIComponent(id);
+  const stamp = sec => Math.floor(sec / 60) + ":" + String(Math.floor(sec % 60)).padStart(2, "0");
+  const player = el("video", "course-player");
+  player.controls = player.playsInline = true;
+  player.preload = "metadata";
+  player.setAttribute("aria-label", clip.title);
+  const cues = el("div", "clip-cues");
+  if (clip.track) {
+    const track = el("track", "");
+    track.kind = "subtitles";
+    track.srclang = course.lang;
+    track.default = true;
+    track.onload = () => {
+      for (const cue of track.track.cues || []) {
+        const jump = btn(stamp(cue.startTime) + "  " + cue.text, () => { player.currentTime = cue.startTime; });
+        cues.append(jump);
+      }
+    };
+    track.src = url(clip.track);
+    player.append(track);
+  }
+  if (!isPlainObj(state.clips)) state.clips = {};
+  let last = Number(state.clips[clip.file]) || 0;
+  player.onloadedmetadata = () => { if (last > 0 && last < player.duration) player.currentTime = last; };
+  const remember = () => {
+    if (!player.isConnected || !player.readyState) return;
+    state.lastClip = clip.file;
+    state.clips[clip.file] = last = player.ended ? -1 : Math.round(player.currentTime);
+    save(false);
+  };
+  player.ontimeupdate = () => { if (Math.abs(player.currentTime - last) >= 5) remember(); };
+  player.onpause = player.onseeking = player.onseeked = player.onended = remember;
+  player.src = url(clip.file);
+  const list = el("div", "clip-list", ...clips.map((item, i) => {
+    const mark = state.clips[item.file];
+    const label = (mark === -1 ? "✓ " : (i + 1) + ". ") + item.title;
+    const link = btn(label, () => show("videos", i), pos === i);
+    link.append(info((mark > 0 ? stamp(mark) + " / " : "") + stamp(item.seconds)));
+    if (pos === i) link.setAttribute("aria-current", "true");
+    return link;
+  }));
+  put(el("div", "course-cinema",
+    box(kicker(t("Video ", "Vídeo ") + (pos + 1) + " / " + clips.length), head(clip.title), player,
+      row(pos > 0 && btn(t("Previous", "Anterior"), () => show("videos", pos - 1)),
+        pos + 1 < clips.length && btn(t("Next video", "Siguiente vídeo"), () => show("videos", pos + 1), true)),
+      clip.track && detail(t("Search by timestamp", "Ir a un momento de la transcripción"), cues)),
+    box(head(t("Playlist", "Lista de reproducción")), list)));
+}
 function modulesOf() {
   if (!id || !course || courseMeta?.native) return [];
   const has = {
-    videos: false, exam: false, path: course.units?.length, lessons: !course.units?.length || course.merged, reference: sheets.length, labs: course.labs?.length,
+    videos: course.recordings?.length, exam: false, path: course.units?.length, lessons: !course.units?.length || course.merged, reference: sheets.length, labs: course.labs?.length,
     scenarios: scenarios.length, practice: exercises.length || course.units?.length, target: course.labs?.length, mock: cards.length + exercises.length + (course.labs?.length || 0),
     coverage: course.merged,
   };
@@ -497,7 +549,7 @@ function syncTheme() {
   theme = StudyAcademy.paintTheme(choice);
   StudyAcademy.syncTheme?.(choice);
   let meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = theme === "dark" ? "#0d0e11" : "#f3f4f7";
+  if (meta) meta.content = theme === "dark" ? "#10151e" : "#eef4fc";
 }
 function chrome() {
   let prefs;
@@ -531,7 +583,7 @@ function chrome() {
       theme = StudyAcademy.setTheme(next);
       syncTheme();
     } });
-  StudyPWA.mount({ id: inside() ? id : "", catalog, lang, bar: foot, color: theme === "dark" ? "#0d0e11" : "#f3f4f7" });
+  StudyPWA.mount({ id: inside() ? id : "", catalog, lang, bar: foot, color: theme === "dark" ? "#10151e" : "#eef4fc" });
 }
 const cover = () => StudyPhotos.cover(courseMeta);
 // The four places of a course. A place with a single page opens it, and one with none is left out.
@@ -652,6 +704,7 @@ async function academy() {
       viewEl.replaceChildren(...StudyAcademy.view());
     }
     academyMenu("academy");
+    window.StudyGuide?.maybeAuto({ lang: () => lang, catalog });
   } catch {
     if (!viewEl.querySelector(".course-card, .pan, .ac-cover")) offlineFallback(viewEl, academy);
   }
@@ -663,6 +716,7 @@ const EXTRA = {
   practise: () => ["practise", t("Practise", "Practicar"), t("What you do stays longer than what you read.", "Lo que haces se queda más que lo que lees.")],
   exams: () => ["exams", t("Exam", "Examen"), t("Find out where you are before the day comes.", "Mira cómo vas antes de que llegue el día.")],
   credits: () => ["credits", t("Credits", "Créditos"), t("Who made what you see and read.", "De quién es lo que ves y lo que lees.")],
+  faq: () => ["howto", t("FAQ & guide", "FAQ y guía"), t("Answers about courses, folders, downloaders, AI, machines, SSH, Proxmox, keys, cloud backups, and Telegram bots.", "Respuestas sobre cursos, carpetas, descargadores, IA, máquinas, SSH, Proxmox, claves, copia en la nube y bots de Telegram.")],
   ai: () => ["spark", t("Your AI", "Tu IA"), t("Choose who helps you study.", "Elige quién te ayuda a estudiar.")],
   updates: () => ["updates", t("Updates", "Actualizaciones"), t("Your version and what the new ones bring.", "Tu versión y lo que traen las nuevas.")],
   backup: () => ["backup", t("Your private copy", "Tu copia privada"), t("Courses, progress and notes in a repository that is only yours.", "Cursos, progreso y notas en un repositorio solo tuyo.")],
@@ -686,7 +740,7 @@ function destination(next, q) {
   const viewName = next === "create" && placeAdd ? "add" : next === "academy" ? "" : (next || "");
   const item = viewName === "path" ? (q === undefined ? placeItem : String(q || "")) : viewName === "labs" ? placeLab : "";
   const query = viewName === "find" ? (q === undefined ? placeQuery : String(q || "")) : "";
-  const loose = !id && ["create", "add", "credits", "backup", "reports", "inbox", "updates", "ai", "target", ""].includes(viewName);
+  const loose = !id && ["create", "add", "credits", "faq", "backup", "reports", "inbox", "updates", "ai", "target", ""].includes(viewName);
   return StudyPlaces.place({ course: loose ? "" : (id || ""), view: viewName, item, q: query });
 }
 function hrefOf(dest) {
@@ -848,9 +902,9 @@ function show(next, q, opts = false) {
   if ((!stay || opt.chrome) && !["plan", "path"].includes(next)) StudyAcademy.stage({ picture: scene(next), title: label, sub });
   document.title = label + " · " + (course?.title || "Study Lab");
   const handlers = {
-    plan, path: () => modules.path(q !== undefined ? q : (stay || opt.quiet ? undefined : "")), lessons, scenarios: scenariosView, practice, recall: () => Array.isArray(q) ? drill(q) : q && Array.isArray(q.queue) ? drill(q.queue, false, q.seconds || 0) : drill(due()), mock, find: () => find(q || ""), notes, weak,
+    plan, videos: () => videoLessons(q), path: () => modules.path(q !== undefined ? q : (stay || opt.quiet ? undefined : "")), lessons, scenarios: scenariosView, practice, recall: () => Array.isArray(q) ? drill(q) : q && Array.isArray(q.queue) ? drill(q.queue, false, q.seconds || 0) : drill(due()), mock, find: () => find(q || ""), notes, weak,
     sessions, reference, settings, help, create, labs: modules.labs, target: modules.target, coverage: modules.coverage,
-    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()), ai: () => put(ai.settings({input,select,box,head,kicker,icon,lang:()=>lang,catalog,params})), reports: () => put(StudyReports.page()), inbox: () => put(StudyReports.page(true)), backup: () => put(backup()), updates: () => put(updates())
+    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()), faq: () => put(StudyGuide.faq({ lang: () => lang, catalog, openGuide: () => StudyGuide.open({ lang: () => lang, catalog }) })), ai: () => put(ai.settings({input,select,box,head,kicker,icon,lang:()=>lang,catalog,params})), reports: () => put(StudyReports.page()), inbox: () => put(StudyReports.page(true)), backup: () => put(backup()), updates: () => put(updates())
   };
   const renderIntoFrag = () => {
     const frag = document.createDocumentFragment();
@@ -1164,7 +1218,12 @@ function help() {
     part(t("1 · Study", "1 · Estudia"), t("Today suggests what to do with the time you have. Each chapter explains a topic once and shows where it comes from.", "Hoy te propone qué hacer con el tiempo que tienes. Cada capítulo explica un tema una sola vez y dice de dónde sale.")),
     part(t("2 · Practise", "2 · Practica"), t("Labs go from guided to open: exercise, incident and project. Ask for one hint at a time. The checker only reads the final state.", "Los labs van de guiado a libre: ejercicio, incidente y proyecto. Pide las pistas de una en una. El comprobador solo lee el estado final.")),
     part(t("3 · Review", "3 · Repasa"), t("Check your answer or reveal the solution. Misses come back sooner.", "Comprueba tu respuesta o mira la solución. Los fallos vuelven antes.")),
-    course.merged ? part(t("4 · Update", "4 · Actualiza"), t("Add material when you find something better. Chapters that change are marked and your progress stays.", "Añade material cuando encuentres algo mejor. Los capítulos que cambian quedan marcados y tu progreso se conserva.")) : null);
+    course.merged ? part(t("4 · Update", "4 · Actualiza"), t("Add material when you find something better. Chapters that change are marked and your progress stays.", "Añade material cuando encuentres algo mejor. Los capítulos que cambian quedan marcados y tu progreso se conserva.")) : null,
+    box(head(t("More help", "Más ayuda")),
+      p(t("Read the full FAQ (AI, folders, Udemy/O'Reilly downloaders, machines, SSH, Proxmox, keys, backups, Telegram bots) or reopen the welcome guide.", "Consulta las FAQ completas (IA, carpetas, descargadores Udemy/O'Reilly, máquinas, SSH, Proxmox, claves, copias y bots de Telegram) o reabre la guía de bienvenida.")),
+      row(
+        Object.assign(link(t("Open FAQ", "Abrir FAQ"), "index.html?view=faq"), { className: "btn primary" }),
+        btn(t("Open welcome guide", "Abrir guía de bienvenida"), () => StudyGuide?.open({ lang: () => lang, catalog })))));
 }
 function grade(item, ok) {
   const now = Date.now();
@@ -1530,7 +1589,9 @@ function lessons() {
       state.read[k] = !done; save(); show("lessons");
     }, true);
     toggle.dataset.keep = "lesson-toggle:" + k;
-    const d = detail((done ? "✓ " : "") + l.title, p(l.summary), excerpt(l.sources), row(toggle, tutor(l.title)));
+    const clip = course.recordings?.findIndex(c => c.refs.some(ref => l.sources.includes(ref))) ?? -1;
+    const d = detail((done ? "✓ " : "") + l.title, p(l.summary), excerpt(l.sources),
+      row(clip >= 0 && btn(t("Watch video", "Ver vídeo"), () => show("videos", clip)), toggle, tutor(l.title)));
     d.dataset.keep = "lesson:" + k;
     d.open = l === first;
     view.append(d);
@@ -1690,6 +1751,7 @@ function drill(queue, commands = false, seconds = 0) {
         index=left<0?queue.length:left; next();
       },true);
       result.replaceChildren(StudyAcademy.said(r.verdict,r.reason,c,raw),el("p","answer",StudyAcademy.solution(c.answer)),
+        ...(c.source ? [excerpt([c.source])] : []),
         row(r.verdict==="almost"?btn(t("Try again","Volver a intentarlo"),()=>next(raw)):null,move));
       actions.remove();
       area.querySelector(".ai-help")?.refreshCheck?.();
@@ -1707,16 +1769,15 @@ function drill(queue, commands = false, seconds = 0) {
       const st=outcomes[i], cur=i===index, good=st==="right", missed=["wrong","empty"].includes(st);
       const b=el("button","drill-item"+(cur?" now":"")+(good?" ok":missed?" bad":""),
         el("span","drill-dot",good?"✓":missed?"✗":st==="almost"?"½":st?"?":String(i+1)),
-        el("span","drill-item-t",q.task||q.question));
+        el("span","drill-item-t",q.kind==="command" ? q.question : q.task||q.question));
       b.type="button";
       if(cur) b.setAttribute("aria-current","step");
       b.onclick=()=>{index=i; next();};
       return el("li","",b);
     }));
-    const brief=el("section","pan drill-brief",c.title?kicker(c.title):null,el("h2","",c.task||c.question),StudyAcademy.given(c),
+    const brief=el("section","pan drill-brief",modules.exerciseContext(c),c.title && !(c.kind==="command" && /^[\w.-]+ · /.test(c.title))?kicker(c.title):null,el("h2","",c.task||c.question),StudyAcademy.given(c),
       tutor({...c,attempt:()=>field.value}),
       row(btn(t("Save to notebook","Guardar en el cuaderno"),()=>jot(c.question+"\n"+field.value))),
-      c.source?excerpt([c.source]):null,
       queue.length>1?el("div","drill-queue",el("h3","",t("Exercises in this round","Ejercicios de esta ronda")),list):null);
     const pane=el("section","pan drill-term-pane",
       el("div","term-bar",icon("practice"),el("strong","",t("Your answer","Tu respuesta"))),
@@ -2219,6 +2280,13 @@ const problem = text => {
     return name ? `${msg} (${name})` : msg;
   }
   return ({
+  "Video space": t("Not enough space for this upload. Try fewer videos.", "Falta espacio para la subida. Prueba con menos vídeos."),
+  "Video limit": t("Check sizes and match each subtitle file to its video.", "Revisa los tamaños y usa el mismo nombre para el vídeo y sus subtítulos."),
+  "Invalid video": t("Cannot read the video. Check the format and the video stream.", "No se puede leer el vídeo. Comprueba el formato y que contiene una pista de vídeo."),
+  "Invalid subtitles": t("Use timed UTF-8 subtitles.", "Usa subtítulos UTF-8 con códigos de tiempo."),
+  "Duplicate video": t("Use unique video names and one subtitle file each.", "Usa nombres distintos y un solo archivo de subtítulos por vídeo."),
+  "Video offset": t("Upload interrupted. Try again.", "Se ha interrumpido la subida. Vuelve a intentarlo."),
+  "Incomplete video": t("Incomplete video. Try again.", "Vídeo incompleto. Vuelve a intentarlo."),
   "Too many drafts": t("You already have four unfinished drafts. Finish or delete one under Create course.", "Ya tienes cuatro borradores sin terminar. Termina o borra uno en Crear curso."),
   "Draft not saved": t("The server could not save the draft. Check its free space. Nothing has changed.", "El servidor no ha podido guardar el borrador. Revisa su espacio libre. No ha cambiado nada."),
   "page address": t("That is not the address of a page. It starts with https://", "Eso no es la dirección de una página. Empieza por https://"),
@@ -2407,6 +2475,27 @@ function draftView(draft, adding) {
     nothingLeft ? info(t("Nothing on topic is left, so this cannot be published.", "No queda material del tema, así que no se puede publicar.")) : null));
   return root;
 }
+function sourceInfoFor(raw, draft) {
+  const cleanRaw = String(raw || "").trim();
+  const [path] = cleanRaw.split(/#(.*)/s);
+  const sources = draft?.review?.sources || {};
+  let match = sources[cleanRaw] || sources[path] || null;
+  if (!match) {
+    const leaf = path.replace(/\/$/, "").split("/").pop().toLowerCase();
+    match = Object.entries(sources).find(([k]) => {
+      const kl = k.toLowerCase();
+      return kl === leaf || kl.endsWith("/" + leaf) || path.toLowerCase().endsWith("/" + kl) || (leaf && kl.includes(leaf));
+    })?.[1] || null;
+  }
+  const url = typeof match?.url === "string" && /^https:\/\//i.test(match.url) ? match.url : "";
+  let title = match?.title || "";
+  if (!title) {
+    const base = path === "/" ? t("All the lessons of the folder", "Todas las lecciones de la carpeta") : path.replace(/\/$/, "").split("/").pop();
+    const cleaned = base.replace(/^\d+[-_\s]+/, "").replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[-_]+/g, " ").trim();
+    title = cleaned ? cleaned[0].toUpperCase() + cleaned.slice(1) : base;
+  }
+  return { title, url };
+}
 // Whatever may not belong to the course is confirmed by the learner before anything is made with it.
 function doubtsCard(draft) {
   const doubts = draft?.doubts || [];
@@ -2422,9 +2511,11 @@ function doubtsCard(draft) {
       + t("Nothing is created until you answer. Your files are never deleted.", "No se crea nada hasta que contestes. Tus ficheros no se borran.")),
     doubts.length > 2 ? row(btn(t("Yes to all", "Sí a todos"), all("keep"), false, { disabled: busy }), btn(t("No to all", "No a todos"), all("omit"), false, { disabled: busy })) : null,
     ...doubts.map((d, n) => {
-      const [path, part] = d.file.split(/#(.*)/s), file = path === "/" ? t("All the lessons of the folder", "Todas las lecciones de la carpeta") : path.replace(/\/$/, "");
-      const set = el("fieldset", "doubt", el("legend", "", part ? `${part} · ${file}` : file),
+      const [path, part] = d.file.split(/#(.*)/s), src = sourceInfoFor(d.file, draft), url = (typeof d.url === "string" && /^https:\/\//i.test(d.url)) ? d.url : src.url;
+      const label = part ? `${part} · ${src.title}` : src.title;
+      const set = el("fieldset", "doubt", el("legend", "", label),
         el("p", "plain", d.why + (d.suggest ? " " + t("I suggest leaving it out.", "Te sugiero dejarlo fuera.") : "")),
+        url ? el("div", "doubt-link", outside(t("Open original material", "Abrir material original"), url)) : null,
         d.excerpt ? el("blockquote", "doubt-excerpt", d.excerpt) : null,
         el("div", "doubt-options", ...options.map(([value, label]) => {
           const pick = el("input", "");
@@ -2463,13 +2554,22 @@ function scopeCard(draft) {
   const scope = draft?.scope;
   if (!scope || draft.doubts?.length) return null;
   const items = scope.items || [], out = items.filter(i => !i.included), near = items.filter(i => i.included && i.as);
-  const inside = items.filter(i => i.included && !i.as && !i.file.includes("#")).map(i => i.file === "/" ? t("the whole course", "el curso completo") : i.file.replace(/\/$/, ""));
+  const inside = items.filter(i => i.included && !i.as && !i.file.includes("#"));
   if (!out.length && !scope.contrast) return null;
+  const renderItem = (it, extra = "") => {
+    const src = sourceInfoFor(it.file, draft);
+    const label = src.title + (extra ? ` (${extra})` : "");
+    return el("li", "", src.url ? outside(label, src.url) : el("span", "", label));
+  };
+  const section = (title, list, extraFn) => list.length ? el("div", "scope-group stack tight",
+    el("strong", "", title + " · " + list.length),
+    el("ul", "scope-list", list.slice(0, 12).map(it => renderItem(it, extraFn?.(it) || ""))),
+    list.length > 12 ? info(t("and ", "y ") + (list.length - 12) + t(" more", " más")) : null) : null;
   const card = box(head(t("What goes into the course", "Qué entra en el curso")),
     scope.contrast ? el("p", "plain", scope.contrast) : null,
-    inside.length ? el("p", "plain", t("In: ", "Dentro: ") + inside.slice(0, 12).join(", ") + (inside.length > 12 ? " " + t("and ", "y ") + (inside.length - 12) + t(" more", " más") : "") + ".") : null,
-    near.length ? el("p", "plain", t("Related, also included: ", "Relacionado, también entra: ") + near.map(i => `${i.file} (${i.as})`).join(", ") + ".") : null,
-    out.length ? el("p", "plain", t("Left out: ", "Fuera: ") + out.map(i => i.file).join(", ") + ".") : null);
+    section(t("Included", "Dentro"), inside),
+    section(t("Related, also included", "Relacionado, también entra"), near, i => i.as),
+    section(t("Left out", "Fuera"), out));
   card.id = "create-scope";
   return card;
 }
@@ -2499,11 +2599,20 @@ function foldersInUse() {
 }
 const bringFolder = folder => { if (!createState.picked) createState.folder = folder; createState.brought = [...new Set([...createState.brought, folder])]; };
 const leaveFolder = folder => { createState.brought = createState.brought.filter(x => x !== folder); if (createState.folder === folder) Object.assign(createState, { folder: "", picked: false, none: true }); };
+const folderItemCount = folder => {
+  let n = 0;
+  if (createState.taken) for (const f of createState.taken.values()) if (f === folder) n++;
+  return n;
+};
+const folderLabel = folder => {
+  const n = folderItemCount(folder);
+  return "«" + folder + "»" + (n > 1 ? ` · ${n}` : "");
+};
 function inUse() {
   const list = foldersInUse(), own = [createState.files?.length ? t("your files", "tus archivos") : "", createState.notes?.trim() ? t("your notes", "tus apuntes") : "", createState.links?.trim() ? t("your links", "tus enlaces") : ""].filter(Boolean);
   if (!createState.brought.length && list.length + own.length < 2) return null;
   const box = el("div", "note stack path-brought", el("span", "", t("This course will be made from:", "Este curso se hará con:")),
-    ...list.map(x => el("div", "row", el("span", "grow", "«" + x + "»"), btn(t("Leave out", "Quitar"), () => { leaveFolder(x); show("create"); }, false, { disabled: createState.busy }))),
+    ...list.map(x => el("div", "row", el("span", "grow", folderLabel(x)), btn(t("Leave out", "Quitar"), () => { leaveFolder(x); show("create"); }, false, { disabled: createState.busy }))),
     own.length ? el("span", "", t("And ", "Y ") + own.join(", ") + ".") : null);
   box.id = "create-in-use";
   return box;
@@ -2535,8 +2644,23 @@ async function bringRows(rows) {
     createState.spare = missed(job?.failed || []);
     if (job?.state !== "done") failed = Error(problem(job?.error || "Nothing brought"));
     else taken(whole.filter(r => !createState.spare.includes(r)), job.folder);
-    if (!failed) createState.told = job.failed?.length ? t("Some could not be brought: ", "Algunos no se han podido traer: ") + createState.spare.map(r => r.title).join(", ") + "."
-      : job.brought.some(b => b.left) ? t("Brought. It was so long that part of it was left out.", "Traído. Era tan largo que se ha quedado fuera una parte.") : t("Brought, with its text.", "Traído, con su texto.");
+    if (!failed) {
+      const reasonText = code => ({
+        rate_limit: t("site asked to wait", "el sitio pidió esperar"),
+        http: t("site refused the request", "el sitio rechazó la petición"),
+        licence: t("no free licence confirmed", "sin licencia libre confirmada"),
+        too_large: t("too large", "demasiado grande"),
+        empty: t("no readable text", "sin texto legible"),
+        network: t("did not answer", "no respondió"),
+      }[code] || "");
+      const failedLabel = r => {
+        const refId = r.ref.slice(r.ref.indexOf(":") + 1);
+        const why = reasonText(job?.reasons?.[refId]);
+        return why ? `${r.title} (${why})` : r.title;
+      };
+      createState.told = job.failed?.length ? t("Some could not be brought: ", "Algunos no se han podido traer: ") + createState.spare.map(failedLabel).join(", ") + "."
+        : job.brought.some(b => b.left) ? t("Brought. It was so long that part of it was left out.", "Traído. Era tan largo que se ha quedado fuera una parte.") : t("Brought, with its text.", "Traído, con su texto.");
+    }
   }
   if (loose.length) {
     const saved = await importApi("bring", {
@@ -2604,13 +2728,13 @@ let seekPickedCleanup = null;
 function seekBasket() {
   const list = foldersInUse(), own = [createState.files?.length ? t("your files", "tus archivos") : "", createState.notes?.trim() ? t("your notes", "tus apuntes") : "", createState.links?.trim() ? t("your links", "tus enlaces") : ""].filter(Boolean);
   if (!createState.brought.length && list.length + own.length < 2) return null;
-  const count = list.length || 0;
+  const count = list.reduce((sum, x) => sum + (folderItemCount(x) || 1), 0);
   const label = count
     ? many(count, t("source chosen", "fuente elegida"), t("sources chosen", "fuentes elegidas"))
     : t("Your material", "Tu material");
   const menu = el("div", "seek-picked-menu stack",
     el("span", "small muted", t("This course will be made from:", "Este curso se hará con:")),
-    ...list.map(x => el("div", "seek-picked-item", el("span", "grow", "«" + x + "»"), btn(t("Leave out", "Quitar"), () => { leaveFolder(x); show("create"); }, false, { disabled: createState.busy }))),
+    ...list.map(x => el("div", "seek-picked-item", el("span", "grow", folderLabel(x)), btn(t("Leave out", "Quitar"), () => { leaveFolder(x); show("create"); }, false, { disabled: createState.busy }))),
     own.length ? el("span", "small muted", t("And ", "Y ") + own.join(", ") + ".") : null);
   const picked = el("details", "seek-picked", el("summary", "", label), menu);
   picked.dataset.keep = "seek-picked";
@@ -2746,16 +2870,105 @@ function topicCard(adding = false, next = null) {
     const lab = el("label", "seek-opt", c, icon(ic), el("span", "seek-opt-label", label));
     return lab;
   });
+  const goalPlan = createState.plan ||= { ...StudySurvey.DEFAULTS };
+  const examBar = !adding ? (() => {
+    const { matched, all } = StudySurvey.examsFor(createState.topic || "");
+    const goalSel = select(t("Goal", "Objetivo"), [
+      ["learn", t("Learn the topic", "Aprender el tema")],
+      ["exam", t("Pass an exam", "Aprobar un examen")],
+    ], goalPlan.goal === "exam" ? "exam" : "learn", v => {
+      goalPlan.goal = v;
+      if (v !== "exam") goalPlan.target = "";
+      show("create");
+    }, { id: "seek-goal", disabled: createState.busy });
+    if (goalPlan.goal !== "exam") return el("div", "seek-exam-bar", goalSel);
+    const exOpts = [["", t("Choose an exam…", "Elige un examen…")], ...(matched.length ? matched : all).map(x => [x.id, x.label])];
+    const currentEx = StudySurvey.EXAMS.find(x => x.label === goalPlan.target) || null;
+    const exSel = select(t("Exam", "Examen"), exOpts, currentEx?.id || "", v => {
+      const picked = StudySurvey.EXAMS.find(x => x.id === v) || null;
+      goalPlan.target = picked ? picked.label : "";
+      if (picked && !createState.topic?.trim()) createState.topic = picked.query.slice(0, 80);
+      show("create");
+    }, { id: "seek-exam", disabled: createState.busy });
+    const searchExam = currentEx ? btn(t("Search exam material", "Buscar material del examen"), e => {
+      createState.topic = currentEx.query.slice(0, 80);
+      if (!createState.seek?.length || createState.seek.includes("none")) createState.seek = ["official", "free", "community"];
+      working(() => runSeek(currentEx.query.slice(0, 80)), e?.currentTarget, t("Searching…", "Buscando…"));
+    }, false, { id: "seek-exam-go", disabled: createState.busy }) : null;
+    const matchedPath = currentEx?.pathId && createState.pathsData?.paths?.find(x => x.id === currentEx.pathId);
+    const openPath = matchedPath ? btn(t("Suggested path", "Ver ruta sugerida"), () => pickPath(matchedPath), false, { id: "seek-exam-path", disabled: createState.busy }) : null;
+    return el("div", "seek-exam-bar", goalSel, exSel, searchExam, openPath);
+  })() : null;
   const ask = el("fieldset", "seek-ask", el("legend", "", adding ? t("Where I look", "Dónde busco") : t("Shall I look for more material on this?", "¿Busco más material sobre esto?")), el("div", "seek-grid", boxes));
   ask.id = "seek-question";
   const groups = createState.found?.groups && { ...createState.found.groups };
   if (groups && createState.theme) for (const key of Object.keys(groups)) groups[key] = groups[key].filter(r => r.theme === createState.theme);
   const names = [["official", t("Official", "Oficial")], ["free", t("Free", "Libre")], ["link", t("Free, link only", "Gratis, solo enlace")], ["forums", t("Forums", "Foros")], ["aside", t("This does not seem on topic", "No parece del tema")]];
   const f = createState.found || {}, total = groups ? names.reduce((n, [key]) => n + (key === "aside" ? 0 : (groups[key] || []).length), 0) : 0;
-  const item = (r, key) => {
+function openSourcePreview(r, key, trigger) {
+  const taken = isTaken(r), only = r.copy === false || !r.ref && !r.excerpt;
+  const groupNames = {
+    official: t("Official documentation", "Documentación oficial"),
+    free: t("Free material", "Material libre"),
+    link: t("Free, link only", "Gratis, solo enlace"),
+    forums: t("Forum / community", "Foro / comunidad"),
+    aside: t("Not clearly on topic", "No parece del tema"),
+  };
+  const groupLabel = groupNames[key] || key || "";
+  const meta = [r.where || r.site, r.author, r.licence, r.date || r.year].filter(Boolean).join(" · ");
+  const whatIsKept = only
+    ? t("Only its title, metadata and link are kept. Its text is not copied.", "Solo se guarda el título, los datos y el enlace. No se copia su texto.")
+    : r.site === "github" || r.kind === "book" || r.kind === "course"
+      ? t("Its text is brought into your draft folder. When you continue, Study Lab analyses it and shows its full outline and chapters before publishing.", "Se trae su texto a tu borrador. Al continuar, Study Lab lo analiza y te enseña el temario y los capítulos antes de publicar.")
+      : t("Its text is brought into your draft folder so it can be reviewed before publishing.", "Se trae su texto a tu borrador para poder revisarlo antes de publicar.");
+  const excerpt = String(r.excerpt || "").trim();
+  const note = [r.note, r.why && r.why !== r.note ? r.why : ""].filter(Boolean).join(" ");
+  document.querySelector("dialog.seek-preview-dialog")?.remove();
+  const dlg = el("dialog", "seek-preview-dialog");
+  dlg.setAttribute("aria-labelledby", "seek-preview-title");
+  const titleEl = el("h3", "", r.title || r.url || t("Preview", "Vista previa"));
+  titleEl.id = "seek-preview-title";
+  const close = () => {
+    if (dlg.open && typeof dlg.close === "function") dlg.close();
+    else dlg.remove();
+  };
+  const closeBtn = btn(t("Close", "Cerrar"), close, false, { id: "seek-preview-close" });
+  const addBtn = btn(taken ? t("Added", "Añadido") : only ? t("Add its link", "Añadir su enlace") : t("Add this one", "Añadir este"), () => {
+    close();
+    working(() => bringRows([r]), trigger, t("Bringing it…", "Trayéndolo…"));
+  }, true, { id: "seek-preview-add", disabled: createState.busy || taken });
+  const body = el("div", "stack seek-preview-body",
+    el("div", "seek-preview-head",
+      el("div", "row path-meta-pills",
+        groupLabel ? el("span", "chip", groupLabel) : null,
+        r.theme ? el("span", "chip", r.theme) : null,
+        r.lang ? el("span", "chip", String(r.lang).toUpperCase()) : null,
+        only ? el("span", "chip warn", t("Link only", "Solo enlace")) : null),
+      titleEl,
+      meta ? el("small", "muted", meta) : null),
+    el("div", "note stack tight",
+      el("strong", "", t("What will be added", "Qué se va a añadir")),
+      el("p", "plain small", whatIsKept)),
+    note ? el("div", "stack tight", el("strong", "", t("Summary", "Resumen")), el("p", "plain", note)) : null,
+    excerpt ? el("div", "stack tight", el("strong", "", t("Excerpt", "Extracto")), el("p", "seek-preview-excerpt", excerpt.slice(0, 1200) + (excerpt.length > 1200 ? "…" : ""))) : null,
+    r.scope ? el("p", "muted small", r.scope) : null,
+    r.url ? el("div", "seek-item-url", outside(readable(r.url), r.url)) : null,
+    el("div", "row seek-preview-actions", addBtn, closeBtn),
+  );
+  dlg.append(body);
+  dlg.addEventListener("click", e => { if (e.target === dlg) close(); });
+  dlg.addEventListener("close", () => { dlg.remove(); trigger?.focus?.({ preventScroll: true }); });
+  document.body.append(dlg);
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else dlg.setAttribute("open", "");
+  closeBtn.focus({ preventScroll: true });
+}
+const item = (r, key) => {
     const taken = isTaken(r), only = r.copy === false || !r.ref && !r.excerpt;
     const addBtn = btn(taken ? t("Added", "Añadido") : only ? t("Add its link", "Añadir su enlace") : t("Add this one", "Añadir este"), e => working(() => bringRows([r]), e?.currentTarget, t("Bringing it…", "Trayéndolo…")), false, { disabled: createState.busy || taken });
     addBtn.dataset.keep = "seek-item:" + (r.url || r.title);
+    const prevBtn = btn(t("Preview", "Vista previa"), e => openSourcePreview(r, key, e?.currentTarget), false);
+    prevBtn.dataset.keep = "seek-prev:" + (r.url || r.title);
     return el("li", "seek-item",
       el("div", "seek-item-copy",
         el("strong", "", r.title || r.url),
@@ -2763,7 +2976,7 @@ function topicCard(adding = false, next = null) {
         r.theme && !createState.theme ? el("small", "seek-theme", r.theme) : null,
         info([r.author, r.licence, r.date || r.year, r.why || r.note].filter(Boolean).join(" · ")),
         only && key !== "aside" ? el("small", "seek-only", t("Only its link is kept", "Solo se guarda su enlace")) : null),
-      addBtn);
+      el("div", "row seek-item-actions", addBtn, prevBtn));
   };
   const list = (rows, key) => {
     const more = rows.slice(8);
@@ -2828,6 +3041,7 @@ function topicCard(adding = false, next = null) {
       el("h2", "", adding ? t("Shall I look for more material?", "¿Busco más material?") : t("What should the course be about?", "¿De qué quieres el curso?")),
       info(adding ? t("Optional. Say what is missing and where I should look. You choose what goes in.", "Opcional. Di qué falta y dónde busco. Tú eliges lo que entra.") : t("Any subject, whether it is about computers or not. With your own material, with what I find, or with both.", "Cualquier tema, sea o no de informática. Con tu material, con lo que yo encuentre o con las dos cosas."))),
     el("div", "create-topic-bar", field, search),
+    examBar,
     ask,
     results,
     seekDock,
@@ -2836,8 +3050,8 @@ function topicCard(adding = false, next = null) {
 const hasOwnInput = () => !!(createState.links?.trim() || createState.notes?.trim() || createState.files?.length);
 const hasMaterial = () => hasOwnInput() || !!foldersInUse().length;
 const labName = key => ({
-  theory: t("Theory only", "Solo teoría"), ssh: "SSH", docker: "Docker",
-  kubernetes: "Kubernetes", openshift: "OpenShift", proxmox: "Proxmox",
+  theory: t("Theory only", "Solo teoría"), code: t("Code editor / terminal", "Editor / terminal de código"),
+  ssh: "SSH", docker: "Docker", kubernetes: "Kubernetes", openshift: "OpenShift", proxmox: "Proxmox",
 }[key] || key || t("Theory only", "Solo teoría"));
 const foldText = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const isAsideCourse = cid => (catalog.aside || []).some(c => c.id === cid);
@@ -2955,7 +3169,36 @@ function focusImportError() {
     alert.scrollIntoView({ block: "center" });
   }
 }
-function uploadLimit(files) {
+const isRecording = f => /\.(mp4|mov|webm|mkv)$/i.test(f.name);
+const isCaption = f => /\.(vtt|srt)$/i.test(f.name);
+function splitFiles(files, adding) {
+  const stems = new Set(adding ? [] : files.filter(isRecording).map(f => f.name.toLowerCase().replace(/\.[^.]+$/, "")));
+  const media = [], docs = [];
+  for (const f of files) {
+    const paired = isCaption(f) && stems.has(f.name.toLowerCase().replace(/(?:\.(?:es|en)(?:[-_]\w+)?)?\.[^.]+$/, ""));
+    (paired || (!adding && isRecording(f)) ? media : docs).push(f);
+  }
+  return { media, docs };
+}
+async function uploadMedia(media) {
+  const total = media.reduce((n, f) => n + f.size, 0);
+  let sent = 0;
+  const { batch, block } = await importApi("video", { files: media.map(({ name, size }) => ({ name, size })) });
+  for (const [index, file] of media.entries()) {
+    for (let offset = 0; offset < file.size; offset += block) {
+      syncWaiting(t("Keep this tab open · Uploading ", "Mantén esta pestaña abierta · Subiendo ") +
+        file.name + " · " + Math.floor(100 * sent / total) + "%");
+      const chunk = file.slice(offset, offset + block);
+      const { data } = await upload(chunk);
+      await importApi("video", { batch, index, offset, data });
+      sent += chunk.size;
+    }
+  }
+  return batch;
+}
+function uploadLimit(all, adding) {
+  const { media, docs: files } = splitFiles(all, adding);
+  if (media.some(f => !f.size || (isCaption(f) && f.size > 16000000))) return problem("Video limit");
   return files.length > 12 || files.reduce((n, f) => n + f.size, 0) > 16000000
     ? t("Maximum 12 files and 16 MB", "Máximo 12 archivos y 16 MB") : "";
 }
@@ -2981,15 +3224,17 @@ async function analyse(adding, ai, replaces) {
   }
   try {
     const selected = createState.files || [];
-    const limit = uploadLimit(selected);
+    const limit = uploadLimit(selected, adding);
     if (limit) throw Error(limit);
+    const { media, docs } = splitFiles(selected, adding);
+    const videoBatch = media.length ? await uploadMedia(media) : undefined;
     const { job } = await importApi("draft", {
-      append: adding,
+      videoBatch, append: adding,
       folder: folders[0] || "",
       ...(folders.length > 1 ? { also: folders.slice(1) } : {}),
       links: (createState.links || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean),
       notes: createState.notes || "",
-      files: await Promise.all(selected.map(upload)),
+      files: await Promise.all(docs.map(upload)),
       id: createState.id,
       title: createState.title.trim(),
       lang: createState.lang === "es" ? "es" : "en",
@@ -3125,7 +3370,9 @@ function create() {
       ),
     );
     pubCard.id = "create-published";
+    pubCard.className = "card stack pub-done";
     root.append(pubCard);
+    return;
   }
   if (!adding && !createState.revising) root.prepend(steps());
   // Only the material this draft was made from can make it again, not whatever is selected now.
@@ -3218,10 +3465,19 @@ function create() {
     { id: "create-folder", disabled: !(createState.folders.length + createState.free.length + createState.examples.length) || createState.busy },
   );
   const langSel = select(t("Course language", "Idioma del curso"), [["es", "Español (es)"], ["en", "English (en)"]], createState.lang, v => { createState.lang = v; }, { id: "create-lang" });
+  const labNote = el("small", "muted small");
+  const syncLabNote = () => {
+    labNote.textContent = createState.lab === "code"
+      ? t("No built-in IDE runs inside Study Lab yet. Practise in your own editor/terminal (e.g. VS Code) or connect a Docker/SSH machine to check exercises automatically.", "Study Lab todavía no incluye un IDE interno. Practica en tu editor/terminal (p. ej. VS Code) o conecta una máquina Docker/SSH para comprobar ejercicios automáticamente.")
+      : "";
+  };
+  syncLabNote();
   const labSel = select(t("Lab provider", "Proveedor de laboratorio"), [
-    ["theory", t("Theory only", "Solo teoría")], ["ssh", "SSH"], ["docker", "Docker"],
+    ["theory", t("Theory only", "Solo teoría")],
+    ["code", t("Code editor / terminal (local IDE)", "Editor / terminal de código (IDE local)")],
+    ["ssh", "SSH"], ["docker", "Docker"],
     ["kubernetes", "Kubernetes"], ["openshift", "OpenShift"], ["proxmox", "Proxmox"],
-  ], createState.lab, v => { createState.lab = v; }, { id: "create-lab" });
+  ], createState.lab, v => { createState.lab = v; syncLabNote(); }, { id: "create-lab" });
 
   const aiChk = el("input", ""); aiChk.type = "checkbox"; aiChk.id = "create-ai"; aiChk.checked = createState.ai;
   aiChk.onchange = () => { createState.ai = aiChk.checked; };
@@ -3235,34 +3491,128 @@ function create() {
   };
   const links = input("https://…", createState.links || "", true, {id:"source-links"});
   links.oninput = () => { createState.links = links.value; };
-  const queue = el("div", "stack");
+  const queue = el("div", "stack"), queueMsg = el("div", "stack-sm");
+  queueMsg.id = "dl-queue-msg";
   const jobKey = "study-download:" + (adding ? id : "new");
+  const getQueueMsg = () => document.getElementById("dl-queue-msg") || queueMsg;
+  const focusVideos = () => {
+    const inp = document.getElementById("source-videos");
+    if (inp) inp.click();
+    else { createState.mode = "own"; show("create"); requestAnimationFrame(() => document.getElementById("source-videos")?.click()); }
+  };
+  const focusDocs = () => {
+    const inp = document.getElementById("source-files");
+    if (inp) inp.click();
+    else { createState.mode = "own"; show("create"); requestAnimationFrame(() => document.getElementById("source-files")?.click()); }
+  };
+  const focusFolder = () => {
+    const sel = document.getElementById("create-folder");
+    if (sel) { sel.scrollIntoView({ behavior: "smooth", block: "center" }); sel.focus(); return; }
+    createState.mode = "own";
+    show("create");
+    requestAnimationFrame(() => {
+      const next = document.getElementById("create-folder");
+      if (next) { next.scrollIntoView({ behavior: "smooth", block: "center" }); next.focus(); }
+    });
+  };
+  const showConnectorNotice = (providerName, lead) => {
+    const nice = providerName ? providerName.charAt(0).toUpperCase() + providerName.slice(1) : t("this platform", "esta plataforma");
+    getQueueMsg().replaceChildren(el("div", "guide-dl-alert stack-sm",
+      p(lead || t(`${nice} has no connector installed in this container yet.`, `${nice} todavía no tiene un conector instalado en este contenedor.`)),
+      row(
+        btn(t("Upload videos", "Subir vídeos"), focusVideos, true),
+        btn(t("Upload documents", "Subir documentos"), focusDocs),
+        btn(t("Choose server folder", "Elegir carpeta"), focusFolder),
+        btn(t("How to configure connector", "Cómo configurar conector"), () => StudyGuide?.connectorHelp(providerName, { lang: () => lang, onUploadVideos: focusVideos, onUploadDocs: focusDocs, onFolder: focusFolder })))));
+  };
+  async function cancelJob() {
+    try {
+      const job = JSON.parse(read(jobKey) || "null");
+      if (!job?.job) { write(jobKey, ""); getQueueMsg().replaceChildren(); return; }
+      const r = await fetch("/api/import/jobs/" + encodeURIComponent(job.job) + "/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      if (r.status === 404) {
+        write(jobKey, "");
+        getQueueMsg().replaceChildren(info(t("The request was already removed.", "La solicitud ya no estaba en la cola.")));
+        return;
+      }
+      if (!r.ok) {
+        getQueueMsg().replaceChildren(info(t("Could not cancel the request right now. Check your session and try again.", "No se pudo cancelar la solicitud ahora mismo. Comprueba tu sesión e inténtalo de nuevo.")));
+        return;
+      }
+      const data = await r.json().catch(() => ({}));
+      if (!data.cancelled) {
+        getQueueMsg().replaceChildren(info(t("Could not cancel the request right now.", "No se pudo cancelar la solicitud ahora mismo.")));
+        return;
+      }
+      write(jobKey, "");
+      getQueueMsg().replaceChildren(info(t("Download request cancelled.", "Solicitud de descarga cancelada.")));
+    } catch {
+      getQueueMsg().replaceChildren(info(t("Could not cancel the request right now.", "No se pudo cancelar la solicitud ahora mismo.")));
+    }
+  }
   async function checkJob() {
     try {
       const job = JSON.parse(read(jobKey) || "null");
-      if (!job) return;
+      if (!job) { getQueueMsg().replaceChildren(); return; }
       const r = await fetch("/api/import/jobs/" + encodeURIComponent(job.job));
-      if (!r.ok) throw Error();
-      const {status} = await r.json();
-      if (status === "ready") {
-        Object.assign(createState, { folder: job.folder, picked: true });
+      if (!r.ok) {
+        if (r.status === 404) { write(jobKey, ""); getQueueMsg().replaceChildren(); return; }
+        throw Error();
+      }
+      const data = await r.json();
+      const name = data.provider || job.provider || "";
+      const nice = name ? name.charAt(0).toUpperCase() + name.slice(1) : "";
+      if (data.status === "ready") {
         write(jobKey, "");
         createState.links = "";
         await loadInbox();
-      } else queue.append(info(job.provider + " · " + (status === "pending" ? t("Pending", "Pendiente") : t("Failed", "Ha fallado"))));
-    } catch { queue.append(info(t("Job unavailable", "Solicitud no disponible"))); }
+        if (foldersInUse().includes(job.folder)) {
+          Object.assign(createState, { folder: job.folder, picked: true });
+          getQueueMsg().replaceChildren(info(t("Download ready. Folder selected.", "Descarga lista. Carpeta seleccionada.")));
+        } else {
+          getQueueMsg().replaceChildren(info(t("Download finished, but the folder is not visible in inbox/. Check your Docker volume mounts.", "La descarga terminó, pero la carpeta no aparece en inbox/. Revisa los volúmenes montados.")));
+        }
+      } else if (data.status === "pending" && data.adapterReady === false) {
+        showConnectorNotice(name, t(
+          `${nice} · Pending pickup, and this container has no connector installed for ${nice}. Resolve it directly below:`,
+          `${nice} · Pendiente de recogida, y este contenedor no tiene conector instalado para ${nice}. Puedes resolverlo aquí mismo:`
+        ));
+      } else {
+        getQueueMsg().replaceChildren(info(nice + " · " + (data.status === "pending" ? t("Pending", "Pendiente") : t("Failed", "Ha fallado"))));
+      }
+    } catch { getQueueMsg().replaceChildren(info(t("Job unavailable", "Solicitud no disponible"))); }
   }
   if (catalog.downloaders?.length) {
-    queue.append(info(catalog.downloaders.join(" · ")),row(btn(t("Request download", "Solicitar descarga"), async () => {
-      if (!confirm(t("Send one authorised link to your configured downloader?", "¿Enviar un enlace autorizado al descargador configurado?"))) return;
-      try {
-        const r = await fetch("/api/import/download", {method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({url:links.value.trim()})});
-        if (!r.ok) throw Error();
-        write(jobKey, JSON.stringify(await r.json()));
-        await checkJob();
-      } catch { queue.append(info(t("Unsupported link or missing adapter", "Enlace incompatible o conector ausente"))); }
-    }),btn(t("Check download","Consultar descarga"),checkJob)));
+    const dlStatus = catalog.downloaderStatus || {};
+    const summary = catalog.downloaders.map(n => {
+      const nice = n.charAt(0).toUpperCase() + n.slice(1);
+      return `${nice} (${dlStatus[n] ? t("ready", "listo") : t("no connector", "sin conector")})`;
+    }).join(" · ");
+    queue.append(
+      info(t("Downloaders: ", "Descargadores: ") + summary),
+      row(
+        btn(t("Request download", "Solicitar descarga"), async () => {
+          const url = links.value.trim();
+          if (!url) { getQueueMsg().replaceChildren(info(t("Paste a course link first.", "Pega primero un enlace de curso."))); return; }
+          try {
+            const r = await fetch("/api/import/download", {method:"POST",headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({url})});
+            if (r.status === 409) {
+              const j = await r.json().catch(() => ({}));
+              showConnectorNotice(j.provider || "");
+              return;
+            }
+            if (!r.ok) throw Error();
+            write(jobKey, JSON.stringify(await r.json()));
+            await checkJob();
+          } catch {
+            getQueueMsg().replaceChildren(info(t("Unsupported link or missing adapter.", "Enlace incompatible o conector ausente.")));
+          }
+        }),
+        btn(t("Check download", "Consultar descarga"), checkJob),
+        btn(t("Cancel request", "Cancelar solicitud"), cancelJob)),
+      queueMsg);
+    if (read(jobKey)) checkJob();
   }
   const notesField = input(t("Paste your notes", "Pega tus apuntes"), createState.notes || "", true, {id:"source-notes"});
   notesField.oninput = () => { createState.notes = notesField.value; };
@@ -3272,11 +3622,54 @@ function create() {
   files.id = "source-files";
   files.type = "file";
   files.multiple = true;
-  const names = info((createState.files || []).map(f => f.name).join(" · "));
+  const videoInput = el("input", "");
+  videoInput.type = "file";
+  videoInput.accept = ".mp4,.mov,.webm,.mkv,.srt,.vtt";
+  videoInput.multiple = true;
+  videoInput.hidden = true;
+  videoInput.id = "source-videos";
+  const names = info(""), videoNames = info("");
+  const clearVideos = btn(t("Remove selection", "Quitar selección"), () => {
+    createState.files = splitFiles(createState.files || [], adding).docs;
+    videoInput.value = "";
+    selection();
+  });
+  function selection() {
+    const { media, docs } = splitFiles(createState.files || [], adding);
+    names.textContent = docs.map(f => f.name).join(" · ");
+    videoNames.textContent = media.map(f => f.name).join(" · ");
+    clearVideos.hidden = !media.length;
+  }
+  selection();
   files.onchange = () => {
-    createState.files = [...files.files];
-    names.textContent = createState.files.map(f => f.name).join(" · ");
+    createState.files = [...splitFiles(createState.files || [], adding).media, ...files.files];
+    selection();
   };
+  videoInput.onchange = () => {
+    if (!videoInput.files.length) return;
+    const chosen = [...videoInput.files];
+    if (chosen.some(f => !isRecording(f) && !isCaption(f))) {
+      videoNames.textContent = problem("Invalid video");
+      return;
+    }
+    const { media, docs } = splitFiles(createState.files || [], adding);
+    const stemOf = f => f.name.toLowerCase().replace(isCaption(f) ? /(?:\.(?:es|en)(?:[-_]\w+)?)?\.[^.]+$/ : /\.[^.]+$/, "");
+    if (chosen.some(isRecording)) {
+      createState.files = [...docs, ...chosen];
+    } else {
+      const replaced = new Set(chosen.map(stemOf));
+      const keepSubs = media.filter(f => isCaption(f) && !replaced.has(stemOf(f)));
+      createState.files = [...docs, ...media.filter(isRecording), ...keepSubs, ...chosen];
+    }
+    selection();
+  };
+  const uploadField = () => el("div", "create-src-slot path-own-files",
+    !adding && el("div", "video-upload",
+      btn(t("Upload my video course", "Subir mi curso en vídeo"), () => videoInput.click(), true), videoInput,
+      info(t("MP4, WebM, MOV, MKV · Video size depends on available disk space.", "MP4, WebM, MOV, MKV · El tamaño del vídeo depende del espacio libre en el servidor.")),
+      info(t("Add matching subtitles for study material (Linux.mp4 + Linux.srt or .vtt, up to 16 MB).", "Añade subtítulos para estudiar el contenido (Linux.mp4 + Linux.srt o .vtt, hasta 16 MB).")),
+      videoNames, clearVideos),
+    field("source-files", t("Documents · 16 MB total", "Documentos · 16 MB en total"), files), names);
   const answers = !adding && createState.step === "answers", busy = createState.busy;
   const createOr = () => el("p", "create-or", t("Or choose a learning path", "O elige una ruta"));
   const modesBar = () => {
@@ -3341,7 +3734,7 @@ function create() {
       ? t("Bring free material above or add your own files, notes or links first.", "Trae antes material libre arriba o añade tus propios archivos, apuntes o enlaces.")
       : t("Add some material first: files, notes, links or a folder. Or approve a search result.", "Añade antes algo de material: archivos, apuntes, enlaces o una carpeta. O aprueba un resultado de la búsqueda."));
     const ownFiles = createState.files || [];
-    const limit = uploadLimit(ownFiles);
+    const limit = uploadLimit(ownFiles, adding);
     if (limit) return stop(limit);
     if (ownFiles.length && !foldersInUse().length && !createState.notes?.trim() && !createState.links?.trim()) {
       const emptyNames = [];
@@ -3434,7 +3827,7 @@ function create() {
         head(t("Your own material (optional if you bring free material)", "Tu propio material (opcional si traes material libre)")),
         inUse(),
         el("div", "create-sources path-own-sources",
-          el("div", "create-src-slot path-own-files", field("source-files", t("Files · 16 MB total", "Archivos · 16 MB en total"), files), names),
+          uploadField(),
           el("div", "create-src-slot", field("source-notes", t("Notes", "Apuntes"), notesField)),
           el("div", "create-src-slot", field("source-links", t("Links · one per line", "Enlaces · uno por línea"), links), queue)),
         info(t("Brought free material is combined with your files, notes and links. Nothing enters the course until you review the report.", "El material libre traído se combina con tus archivos, apuntes y enlaces. Nada entra en el curso hasta que revises el informe.")),
@@ -3681,17 +4074,17 @@ function create() {
         box(head(t("Your course", "Tu curso")), el("div", "create-grid",
           field("create-title", t("Course title", "Título del curso"), titleInput),
           field("create-lang", t("Course language", "Idioma del curso"), langSel),
-          field("create-lab", t("Where will you practise?", "¿Dónde vas a practicar?"), labSel),
+          el("div", "create-field", (() => { const l = el("label", "", t("Where will you practise?", "¿Dónde vas a practicar?")); l.htmlFor = "create-lab"; return l; })(), labSel, labNote),
           field("create-id", t("Short name for the address", "Nombre corto para la dirección"), idInput))),
         box(head(t("Material and help", "Material y ayuda")), survey.sourceQuestions(createState.plan, createState.scan), checks.length ? el("div", "create-checks", checks) : null)),
-      box(head(t("You and your time", "Tú y tu tiempo")), survey.planQuestions(createState.plan))),
+      box(head(t("You and your time", "Tú y tu tiempo")), survey.planQuestions(createState.plan, () => {}, { topic: createState.title || createState.topic || createState.selectedPath?.id || "" }))),
     el("div", "publish-bar row", btn(busy ? t("Reading your material…", "Leyendo tu material…") : t("Analyse the material", "Analizar el material"), null, true, { id: "create-draft-btn", type: "submit", disabled: busy }),
       btn(t("Back", "Volver"), () => { createState.step = "material"; show("create"); }, false, { id: "create-back", disabled: busy })),
   ) : el("form", "stack",
     adding ? head(courseMeta.title) : null,
     inUse(),
     el("div", "create-sources",
-      el("div", "create-src-slot", field("source-files", t("Files · 16 MB total", "Archivos · 16 MB en total"), files), names),
+      uploadField(),
       el("div", "create-src-slot", field("create-folder", t("Or a folder on the server, for books and videos", "O una carpeta del servidor, para libros y vídeos"), folderSel),
         info(t("A folder you choose here is added to your files, notes and links.", "Si eliges una carpeta aquí, se suma a tus archivos, apuntes y enlaces.")),
         row(btn(t("Refresh folders", "Actualizar carpetas"), loadInbox, false, { disabled: createState.loading || busy }),
@@ -3753,11 +4146,12 @@ function buildDeck() {
   const unique = new Map();
   const written = new Set((course.units || []).flatMap(u => (u.cards || []).map(c => JSON.stringify(["card", c.source, c.question]))));
   for (const c of [...(course.cards || []), ...(state.extra || [])]) {
+    if (!StudySession.usableCard(c)) continue;
     const k = JSON.stringify(["card", c.source, c.question]);
     unique.set(k, { ...c, key: k, written: written.has(k) });
   }
   cards = [...unique.values()];
-  exercises = (course.exercises || []).map(c => ({ ...c,
+  exercises = (course.exercises || []).filter(StudySession.usableCommand).map(c => ({ ...c,
     question: c.title + " · " + c.task,
     answer: c.answer,
     key: JSON.stringify(["exercise", c.title, c.task]),
@@ -3804,7 +4198,7 @@ async function boot() {
     if (!reqCourse && !reqView && /^#scenario=/.test(location.hash) && available.some(c => c.native)) return location.replace("../index.html?course=rhcsa" + location.hash);
     placeAdd = reqView === "add";
     const retired = (catalog.aside || []).find(c => c.id === reqCourse);
-    if (retired && !["create", "credits", "backup", "reports", "inbox", "updates", "ai"].includes(reqView)) {
+    if (retired && !["create", "credits", "faq", "backup", "reports", "inbox", "updates", "ai"].includes(reqView)) {
       id = retired.id;
       course = { title: retired.title, lang, lessons: [], cards: [], exercises: [], warnings: [] };
       state = freshState();
@@ -3828,7 +4222,7 @@ async function boot() {
       || available.find(c => c.id === savedCourse && c.id !== "rhcsa")?.id
       || available.find(c => c.id !== "rhcsa")?.id
       || available[0]?.id;
-    const general = ["credits", "backup", "reports", "inbox", "updates", "ai"].includes(reqView)
+    const general = ["credits", "faq", "backup", "reports", "inbox", "updates", "ai"].includes(reqView)
       || reqView === "target" && !available.some(c => c.id === reqCourse && !c.native);
     if (general || reqView === "create") id = undefined;
     if (available.find(c => c.id === id)?.native && !["create","add","ai"].includes(params.get("view"))) {

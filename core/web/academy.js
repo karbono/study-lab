@@ -282,7 +282,11 @@ window.StudyAcademy = (() => {
     }
     homeSig = sig;
     if (way) return node.replaceChildren(button("top-back", way.go, icon("back"), way.label));
-    if (document.body.dataset.page === "academy") return node.replaceChildren(el("span", "top-brand", ctx.brand()));
+    if (document.body.dataset.page === "academy") {
+      const name = ctx.brand();
+      const title = name === "Study Lab" ? ["Study ", el("span", "brand-lab", "Lab")] : [name];
+      return node.replaceChildren(el("span", "top-brand", el("span", "", ...title)));
+    }
     const a = plain("", "/portable/index.html", icon("back"), t("Academy", "Academia"));
     a.id = "academy-home";
     node.replaceChildren(a);
@@ -1122,6 +1126,8 @@ window.StudyAcademy = (() => {
     if (ctx.catalog().offline || ctx.catalog().updates === false) return;
     version ||= fetch("/api/update", { cache: "no-store" }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
     version.then(v => {
+      const current = node.querySelector('.foot-more a[href$="?view=updates"] .nav-label');
+      if (current && v.privateVersion) current.textContent = t("Updates", "Actualizaciones") + " · " + v.privateVersion;
       if (!v.latest || node.querySelector(".foot-news") || !node.firstChild) return;
       const x = row("updates", "updates", t("Version ", "Versión ") + v.latest.version + t(" is ready", " disponible"));
       x.classList.add("foot-news");
@@ -1189,7 +1195,12 @@ window.StudyAcademy = (() => {
     const received = row("inbox","archive",t("Received reports","Fallos recibidos"));
     received.className += " reports-inbox";
     received.hidden = !window.StudyReports?.inbox();
-    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("ai", "spark", t("Your AI", "Tu IA")), row("target", "practice", t("Machines", "Máquinas")), row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), row("reports","reference",t("Error reports","Avisos de fallos")), received, row("credits", "reference", t("Credits", "Créditos"))], slot, out);
+    const guideBtn = button("foot-row", () => {
+      if (window.StudyGuide?.open) window.StudyGuide.open({ lang: () => language, catalog: ctx.catalog() });
+      else location.assign("/portable/index.html?view=faq");
+    }, el("span", "nav-ic", icon("academy")), el("span", "nav-label", t("Welcome guide", "Guía de bienvenida")));
+    guideBtn.id = "btn-welcome-guide";
+    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("ai", "spark", t("Your AI", "Tu IA")), row("target", "practice", t("Machines", "Máquinas")), row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), guideBtn, row("faq", "howto", t("FAQ & guide", "FAQ y guía")), row("reports","reference",t("Error reports","Avisos de fallos")), received, row("credits", "reference", t("Credits", "Créditos"))], slot, out);
     node.replaceChildren(...[el("div", "foot-picks", themePick, langPick), extra, more].filter(Boolean));
     news(node, row);
     if (focusId) node.querySelector("#" + (window.CSS && CSS.escape ? CSS.escape(focusId) : focusId))?.focus({ preventScroll: true });

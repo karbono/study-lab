@@ -16,7 +16,7 @@ import importer
 import engine
 import survey
 
-PROVIDERS = ("theory","ssh","docker","kubernetes","openshift","proxmox")
+PROVIDERS = ("theory","code","ssh","docker","kubernetes","openshift","proxmox")
 FIELDS = ("chunks","lessons","cards","objectives","exercises")
 MAX_UPLOAD = 16_000_000
 MAX_COMBINE = 128_000_000
@@ -60,7 +60,7 @@ def _stored_name(name):
     return stem + suffix
 
 
-def prepare(inbox, body, known="", also=()):
+def prepare(inbox, body, known="", also=(), *, video_dir=None, clips=()):
     """Build a folder or an in-memory upload through the same importer. also: more folders, as (where, name)."""
     args = body.copy()
     links = args.pop("links", [])
@@ -76,7 +76,7 @@ def prepare(inbox, body, known="", also=()):
         raise ValueError("Invalid notes")
     if also and not args.get("folder"):
         (inbox,args["folder"]),also = also[0],also[1:]
-    if not (links or files or notes.strip() or also):
+    if not (links or files or notes.strip() or also or clips):
         return importer.draft(inbox,args,known)
     src_folder = args.get("folder") or ""
     with tempfile.TemporaryDirectory() as tmp:
@@ -131,7 +131,21 @@ def prepare(inbox, body, known="", also=()):
             listed = folder/"references"/"links.txt"
             before = listed.read_text(errors="replace").splitlines() if listed.is_file() else []
             listed.write_text("\n".join(dict.fromkeys([*before,*links])))
+        for clip in clips:
+            track = clip["track"] if args.get("videos",True) else ""
+            source = _free(folder,clip["title"]+(".vtt" if track else ".txt"))
+            if track:
+                shutil.copyfile(video_dir/track,source)
+            else:
+                source.write_text("Video · "+clip["title"])
+            clip["source"] = source.name
         pack = importer.draft(Path(tmp),args,known)
+        for clip in clips:
+            clip["refs"] = [c["id"] for c in pack["chunks"] if c["source"]==clip["source"]]
+        clips_only = {c["source"] for c in clips if not c["track"] or not args.get("videos",True)}
+        if clips_only:
+            ids = {c["id"] for c in pack["chunks"] if c["source"] in clips_only}
+            pack["cards"] = [c for c in pack["cards"] if c["source"] not in ids]
         # The temporary folder is not a name. The learner's own folder is.
         if pack["title"]==folder.name:
             pack["title"] = pack["meta"]["title"] = src_folder[:importer.MAX_TITLE] or args["id"]

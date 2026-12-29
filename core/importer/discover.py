@@ -246,18 +246,25 @@ def plan(tree,lang="es",topic="",ref="",limit=None,per_area=MAX_AREA):
     web_docs = [x for x in raw if x["path"].startswith("website/docs/")]
     if len(web_docs)>=10:
         raw = web_docs
-    spoken = {m[1][:2] for x in raw if (m := _LOCALE.search(x["path"]))}
-    if len(spoken)>1:
-        want = lang if lang in spoken else "en"
-        localized = [x for x in raw if (m := _LOCALE.search(x["path"])) and m[1][:2]==want]
-        newest = max((int(v[1]) for x in localized for p in x["path"].split("/") if (v := _VERSION.match(p))),default=0)
-        if newest:
-            localized = [x for x in localized if all(not (v := _VERSION.match(p)) or int(v[1])==newest for p in x["path"].split("/"))]
-        valid_loc = [x for x in localized if not off(x["path"])]
-        if len(valid_loc)>=10:
-            raw = localized
-        else:
-            raw = [x for x in raw if not (m := _LOCALE.search(x["path"])) or m[1][:2]==want]
+    spoken = {code for x in raw if (code := _file_lang(x["path"]))}
+    if spoken:
+        want = lang if lang in spoken else ("en" if "en" in spoken else "")
+        if want:
+            localized = [x for x in raw if _file_lang(x["path"])==want]
+            newest = max((int(v[1]) for x in localized for p in x["path"].split("/") if (v := _VERSION.match(p))),default=0)
+            if newest:
+                localized = [x for x in localized if all(not (v := _VERSION.match(p)) or int(v[1])==newest for p in x["path"].split("/"))]
+            valid_loc = [x for x in localized if not off(x["path"])]
+            if len(valid_loc)>=10:
+                raw = localized
+            else:
+                raw = [x for x in raw if not _file_lang(x["path"]) or _file_lang(x["path"])==want]
+        elif len(spoken)>1:
+            raw = [x for x in raw if not _file_lang(x["path"])] or raw
+    # Even with a single foreign top-level folder (e.g. fr/README.md next to root README.md), drop it when it differs from lang.
+    foreign_top = [x for x in raw if (c := _file_lang(x["path"])) and c != lang and c != "en"]
+    if foreign_top and len(raw) > len(foreign_top):
+        raw = [x for x in raw if x not in foreign_top]
     rich = sum(1 for x in raw if not x["path"].lower().endswith(".txt"))>=10
 
     def eligible(x,check_size=True):
@@ -421,6 +428,19 @@ def plan(tree,lang="es",topic="",ref="",limit=None,per_area=MAX_AREA):
 
 _SAMPLE = re.compile(r"\{\{[<%]\s*(?:code_sample|codenew|code)\s[^}]*?file=\"([\w./-]{1,200})\"[^}]*\}\}")
 _LOCALE = re.compile(r"(?:^|/)(?:content|docs|i18n|translations|locales?)/([a-z]{2}(?:[-_][A-Za-z]{2})?)/")
+_LANG_CODES = frozenset("ar bg ca cs da de el en es fa fi fr he hi hr hu id it ja ko nl no pl pt ro ru sk sl sr sv th tr uk vi zh".split())
+_TOP_LANG = re.compile(r"^([a-z]{2})(?:[-_][a-z]{2})?/", re.I)
+
+
+def _file_lang(path):
+    """Language code from a locale folder (docs/fr/...) or top-level language folder (fr/README.md), skipping technical dirs like go/io/ai."""
+    if m := _LOCALE.search(path):
+        code = m[1][:2].lower()
+        return code if code in _LANG_CODES else ""
+    if m := _TOP_LANG.match(path):
+        code = m[1].lower()
+        return code if code in _LANG_CODES else ""
+    return ""
 # Copies of paid courses are often uploaded with a free licence that is not theirs to give.
 _PAID = re.compile(r"(?i)\b(?:udemy|coursera|pluralsight|lynda\.com|linkedin learning|skillshare|packt(?:pub)?|cbt ?nuggets|a cloud guru|acloudguru|masterclass|domestika|platzi|kodekloud|whizlabs|crehana)\b")
 # Words that say what kind of thing it is, not what it is about.
@@ -569,6 +589,11 @@ def _wiki(site):
         # The recipes of the English cookbook are kept apart from the rest of its books.
         found = _wikimedia(f"https://{lang}.{site}.org/w/api.php",action="query",list="search",srsearch=" ".join(words) if site=="wikipedia" else "intitle:"+words[0],srlimit=50,format="json",
                            **({"srnamespace":"0|102"} if (site,lang)==("wikibooks","en") else {}))
+        if not isinstance(found.get("query"),dict):
+            code = str((found.get("error") or {}).get("code") or "")
+            if "ratelimit" in code or "maxlag" in code:
+                raise error.HTTPError(f"https://{lang}.{site}.org",429,code,{},None)
+            raise ValueError(code or "Unexpected answer")
         out,seen = [],set()
         for x in found["query"]["search"]:
             # The whole book when the book is about it. When only one page is, as a recipe of a cookbook, that page.
@@ -1033,7 +1058,7 @@ def collect(place,body,taken=()):
     with lock:
         if job and job["state"]=="working":
             raise ValueError("Already working")
-        job = dict(key=secrets.token_hex(8),state="working",done=0,total=len(picks),folder="",brought=[],failed=[],error="")
+        job = dict(key=secrets.token_hex(8),state="working",done=0,total=len(picks),folder="",brought=[],failed=[],reasons={},error="")
     threading.Thread(target=_work,args=(job,place,name,picks,lang,set(taken),body["text"]),daemon=True).start()
     return status()
 
@@ -1041,6 +1066,21 @@ def collect(place,body,taken=()):
 def status():
     with lock:
         return dict(job=dict(job) if job else None)
+
+
+def _failure_reason(problem):
+    if isinstance(problem,error.HTTPError):
+        return "rate_limit" if problem.code in (403,429,503) else "http"
+    msg = str(problem).lower()
+    if "no free licence" in msg:
+        return "licence"
+    if "too large" in msg:
+        return "too_large"
+    if "nothing to read" in msg or "incomplete book" in msg:
+        return "empty"
+    if isinstance(problem,(OSError,error.URLError)):
+        return "network"
+    return "error"
 
 
 def _work(mine,place,name,picks,lang,taken,text=""):
@@ -1077,9 +1117,13 @@ def _work(mine,place,name,picks,lang,taken,text=""):
                     room -= sum(f.stat().st_size for f in (root/label).rglob("*") if f.is_file())
                     tell(brought=[*mine["brought"],dict(title=row["title"],left=row.get("left",0),url=docs_url)])
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,StopIteration,error.URLError) as problem:
-                    logging.warning("Could not bring one source from %s: %s",site,type(problem).__name__)
+                    detail = f"HTTP {problem.code}" if isinstance(problem,error.HTTPError) else str(problem)[:60]
+                    logging.warning("Could not bring one source from %s: %s (%s)",site,type(problem).__name__,detail)
                     shutil.rmtree(part,ignore_errors=True)
-                    tell(failed=[*mine["failed"],ref.partition(":")[2] or ref])
+                    failed_ref = ref.partition(":")[2] or ref
+                    reasons = dict(mine.get("reasons") or {})
+                    reasons[failed_ref] = _failure_reason(problem)
+                    tell(failed=[*mine["failed"],failed_ref],reasons=reasons)
                 tell(done=n+1)
             if not declared:
                 end.update(state="failed",error="Nothing brought")

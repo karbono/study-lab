@@ -41,6 +41,46 @@
     return { ...sum, each, total: sum.reading + sum.videos + sum.practice + sum.review };
   }
   const DEFAULTS = { goal: "learn", target: "", date: null, hours: null, minutes: null, days: 5, level: "new", videos: null, search: "no", ai: "no", uses: [], parts: null, main: "" };
+  const EXAMS = [
+    { id: "ex200", label: "RHCSA (EX200)", re: /linux|red ?hat|rhel|rhcsa|ex200|alma|rocky|centos|fedora|sysadmin|sistemas/i, query: "RHCSA EX200 Red Hat Linux" },
+    { id: "ex294", label: "RHCE (EX294)", re: /ansible|red ?hat|rhel|rhce|ex294|automation|automatizaci/i, query: "RHCE EX294 Ansible" },
+    { id: "lpic1", label: "LPIC-1", re: /linux|lpic|debian|ubuntu|sysadmin|sistemas/i, query: "LPIC-1 Linux" },
+    { id: "lpic2", label: "LPIC-2", re: /linux|lpic|sysadmin|sistemas/i, query: "LPIC-2 Linux" },
+    { id: "lfcs", label: "LFCS (Linux Foundation)", re: /linux|lfcs|sysadmin|sistemas/i, query: "LFCS Linux Foundation" },
+    { id: "linux-plus", label: "CompTIA Linux+", re: /linux|comptia|sysadmin|sistemas/i, query: "CompTIA Linux+" },
+    { id: "cka", label: "CKA (Kubernetes Administrator)", re: /kubernetes|k8s|cka|container|contenedor/i, query: "CKA Kubernetes Administrator" },
+    { id: "ckad", label: "CKAD (Kubernetes App Developer)", re: /kubernetes|k8s|ckad|container|contenedor/i, query: "CKAD Kubernetes Developer" },
+    { id: "cks", label: "CKS (Kubernetes Security)", re: /kubernetes|k8s|cks|security|seguridad/i, query: "CKS Kubernetes Security" },
+    { id: "kcna", label: "KCNA (Kubernetes & Cloud Native)", re: /kubernetes|k8s|kcna|cloud|nube/i, query: "KCNA Kubernetes Cloud Native" },
+    { id: "ex280", label: "OpenShift Admin (EX280)", re: /openshift|ocp|ex280|kubernetes|k8s|red ?hat/i, query: "OpenShift EX280" },
+    { id: "dca", label: "Docker Certified Associate (DCA)", re: /docker|container|contenedor|dca/i, query: "Docker Certified Associate" },
+    { id: "terraform", label: "Terraform Associate", re: /terraform|opentofu|iac|infraestructura|cloud|devops/i, query: "Terraform Associate" },
+    { id: "pca", label: "Prometheus Certified Associate (PCA)", re: /prometheus|grafana|monitor|observab/i, query: "Prometheus Certified Associate" },
+    { id: "aws-clf", label: "AWS Cloud Practitioner (CLF-C02)", re: /aws|amazon|cloud|nube/i, query: "AWS Cloud Practitioner CLF-C02", pathId: "aws-architect" },
+    { id: "aws-saa", label: "AWS Solutions Architect (SAA-C03)", re: /aws|amazon|cloud|nube/i, query: "AWS Solutions Architect SAA-C03", pathId: "aws-architect" },
+    { id: "aws-soa", label: "AWS SysOps Administrator (SOA-C02)", re: /aws|amazon|cloud|nube|sysops/i, query: "AWS SysOps SOA-C02", pathId: "aws-architect" },
+    { id: "az-900", label: "Azure Fundamentals (AZ-900)", re: /azure|microsoft|cloud|nube/i, query: "Azure AZ-900" },
+    { id: "az-104", label: "Azure Administrator (AZ-104)", re: /azure|microsoft|cloud|nube/i, query: "Azure AZ-104" },
+    { id: "gcp-ace", label: "GCP Associate Cloud Engineer", re: /gcp|google cloud|cloud|nube/i, query: "GCP Associate Cloud Engineer", pathId: "gcp-cloud" },
+    { id: "ccna", label: "Cisco CCNA (200-301)", re: /cisco|ccna|red|redes|network|routing|switching|vlan|bgp|ospf/i, query: "Cisco CCNA 200-301" },
+    { id: "ccnp", label: "Cisco CCNP ENCOR (350-401)", re: /cisco|ccnp|red|redes|network|bgp|ospf/i, query: "Cisco CCNP ENCOR 350-401" },
+    { id: "net-plus", label: "CompTIA Network+", re: /red|redes|network|comptia/i, query: "CompTIA Network+" },
+    { id: "fcp", label: "Fortinet FCP / NSE 4", re: /forti|firewall|cortafuegos|nse|fcp/i, query: "Fortinet NSE 4 FortiGate" },
+    { id: "sec-plus", label: "CompTIA Security+", re: /seguridad|security|ciber|cyber|pentest|comptia/i, query: "CompTIA Security+" },
+    { id: "oscp", label: "OSCP", re: /seguridad|security|ciber|pentest|oscp|ethical/i, query: "OSCP penetration testing" },
+    { id: "pcep", label: "PCEP (Python Entry)", re: /python|programaci|coding|c[oó]digo|ia|ai/i, query: "PCEP Python certification" },
+    { id: "pcap", label: "PCAP (Python Associate)", re: /python|programaci|coding|c[oó]digo|ia|ai/i, query: "PCAP Python certification" },
+    { id: "dp-900", label: "Microsoft Azure Data (DP-900)", re: /sql|database|base de datos|postgres|mysql|data|datos/i, query: "Azure DP-900 SQL" },
+    { id: "dp-300", label: "Microsoft Azure DBA (DP-300)", re: /sql|database|base de datos|postgres|mysql|dba/i, query: "Azure DP-300 database" },
+  ];
+  function examsFor(topic) {
+    const q = String(topic || "").trim();
+    const matched = q ? EXAMS.filter(e => e.re.test(q)) : [];
+    const rest = EXAMS.filter(e => !matched.includes(e));
+    return { matched, all: [...matched, ...rest] };
+  }
+  const examById = id => EXAMS.find(e => e.id === id) || null;
+  const examByLabel = label => EXAMS.find(e => e.label.toLowerCase() === String(label || "").trim().toLowerCase()) || null;
 
   root.StudySurvey = ({ el, btn, row, info, box, head, icon, t, lang, catalog }) => {
     const nice = date => new Date(date + "T12:00").toLocaleDateString(lang(), { day: "numeric", month: "long", year: "numeric" });
@@ -84,7 +124,7 @@
     const numbers = (list, unit) => list.map(n => [String(n), n + unit]);
 
     // Questions about the learner. The same ones appear later in Settings.
-    function planQuestions(plan, changed = () => {}) {
+    function planQuestions(plan, changed = () => {}, opts = {}) {
       const set = (k, v) => { plan[k] = v; if (k !== "target") changed(); };
       const line = el("p", "plan-line"), say = () => {
         const p = pace(plan, 0, today());
@@ -93,13 +133,61 @@
           : time(plan.minutes * plan.days) + t(" a week", " a la semana") + (p.left === 0 ? " · " + t("Today is the date.", "Hoy es la fecha.") : p.have != null ? " · " + time(p.have) + (plan.date ? t(" until ", " hasta el ") + nice(plan.date) : t(" in total", " en total")) : "");
       };
       const target = field("target", TARGET[plan.goal](), "text", plan.target, v => set("target", v), { maxLength: 120 });
+      const targetInput = target.querySelector("input");
+      const { matched, all } = examsFor(opts.topic || "");
+      const examSel = el("select", "");
+      examSel.id = "q-exam";
+      examSel.setAttribute("aria-label", t("Exam", "Examen"));
+      const addOpt = (parent, value, label) => { const o = el("option", "", label); o.value = value; parent.append(o); };
+      addOpt(examSel, "", t("Choose an exam…", "Elige un examen…"));
+      if (matched.length) {
+        const g1 = el("optgroup", ""); g1.label = t("Suggested for this course", "Sugeridos para este curso");
+        for (const ex of matched) addOpt(g1, ex.id, ex.label);
+        examSel.append(g1);
+        const others = all.filter(e => !matched.includes(e));
+        if (others.length) {
+          const g2 = el("optgroup", ""); g2.label = t("Other exams", "Otros exámenes");
+          for (const ex of others) addOpt(g2, ex.id, ex.label);
+          examSel.append(g2);
+        }
+      } else {
+        for (const ex of all) addOpt(examSel, ex.id, ex.label);
+      }
+      addOpt(examSel, "other", t("Other exam (write it below)", "Otro examen (escríbelo abajo)"));
+      const known = examByLabel(plan.target);
+      examSel.value = known ? known.id : plan.target ? "other" : "";
+      const examHint = el("small", "muted small");
+      const syncExamHint = () => {
+        const ex = examById(examSel.value);
+        examHint.textContent = ex
+          ? t("Suggested focus: ", "Enfoque sugerido: ") + ex.query
+          : examSel.value === "other" ? t("Write the exam code or name below.", "Escribe el código o nombre del examen abajo.") : "";
+      };
+      syncExamHint();
+      examSel.onchange = () => {
+        const ex = examById(examSel.value);
+        if (ex) {
+          plan.target = ex.label;
+          if (targetInput) targetInput.value = ex.label;
+          opts.onExamPick?.(ex);
+        } else if (examSel.value === "other") {
+          targetInput?.focus?.();
+        }
+        syncExamHint();
+        changed();
+      };
+      const examLbl = el("label", "", t("Which exam are you preparing for?", "¿Qué examen quieres preparar?"));
+      examLbl.htmlFor = "q-exam";
+      const examBox = el("div", "create-field", examLbl, examSel, examHint);
+      examBox.classList.toggle("hidden", plan.goal !== "exam");
       const both = (k, v) => { set(k, v); say(); };
       say();
       const days = choice("days", t("How many days a week?", "¿Cuántos días a la semana?"), numbers([1, 2, 3, 4, 5, 6, 7], ""), String(plan.days), v => both("days", Number(v)));
       days.classList.toggle("hidden", !plan.minutes);
       return [
         choice("goal", t("What is it for?", "¿Para qué lo quieres?"), [["learn", t("Learn", "Aprender")], ["exam", t("Pass an exam", "Aprobar un examen")], ["work", t("Use it at work", "Usarlo en el trabajo")], ["refresh", t("Refresh it", "Refrescarlo")]],
-          plan.goal, v => { set("goal", v); target.firstChild.textContent = TARGET[v](); }),
+          plan.goal, v => { set("goal", v); target.firstChild.textContent = TARGET[v](); examBox.classList.toggle("hidden", v !== "exam"); }),
+        examBox,
         target,
         choice("level", t("How much do you know already?", "¿Cuánto sabes ya?"), [["new", t("Nothing yet", "Empiezo de cero")], ["some", t("Something", "Algo sé")], ["advanced", t("Quite a lot", "Bastante")]], plan.level, v => set("level", v)),
         choice("minutes", t("How long can you study each day?", "¿Cuánto puedes estudiar cada día?"), [["", t("I don't know, when I can", "No lo sé, cuando pueda")], ...numbers([...new Set([10, 15, 30, 60, 120, plan.minutes || 30])].sort((a, b) => a - b), " min")],
@@ -396,6 +484,21 @@
       };
       let when = null;
       const retime = () => { const now = timing(r, plan, edit); when?.replaceWith(now); when = now; };
+      const langGap = r.missing.find(x => x.id === "language");
+      if (langGap) {
+        const langName = { es: t("Spanish", "español"), en: t("English", "inglés"), fr: t("French", "francés"), de: t("German", "alemán"), pt: t("Portuguese", "portugués"), it: t("Italian", "italiano") }[r.language] || r.language || t("another language", "otro idioma");
+        const lTitle = t(`Material appears to be in ${langName}`, `El material parece estar en ${langName}`);
+        const lNote = (r.language === "es" || r.language === "en")
+          ? MISSING.language(langGap)[1]
+          : t("You can add a translated copy or look for material in your course language before publishing.", "Puedes añadir una copia traducida o buscar material en el idioma del curso antes de publicar.");
+        const switchBtn = back && (r.language === "es" || r.language === "en")
+          ? btn(t("Switch course language", "Cambiar el idioma del curso"), () => back("answers", r.language), true, { id: "report-lang-switch", disabled: busy })
+          : null;
+        root.append(el("div", "note warn stack tight lang-mismatch-banner",
+          el("strong", "", lTitle),
+          el("p", "plain", lNote),
+          row(switchBtn, add ? btn(t("Add material in course language", "Añadir material en el idioma del curso"), add, false, { disabled: busy }) : null)));
+      }
       root.append(...preview(r, plan, patch => keep(patch), retime, add, draft.review && next ? () => next("fill") : null), when);
       const fixableCount = files.problems.filter(x => FIXABLE.has(x.reason)).length;
       const hasLangGap = r.missing.some(x => x.id === "language");
@@ -460,8 +563,8 @@
     }
     return { planQuestions, sourceQuestions, formatChoice, report, status, nice };
   };
-  Object.assign(root.StudySurvey, { PARTS, FORMATS, wanted, formatOf, needs });
+  Object.assign(root.StudySurvey, { PARTS, FORMATS, wanted, formatOf, needs, EXAMS, examsFor });
   root.StudySurvey.pace = pace;
   root.StudySurvey.DEFAULTS = DEFAULTS;
-  if (typeof module !== "undefined") module.exports = { pace, DEFAULTS, PARTS, FORMATS, wanted, formatOf, needs };
+  if (typeof module !== "undefined") module.exports = { pace, DEFAULTS, PARTS, FORMATS, wanted, formatOf, needs, EXAMS, examsFor };
 })(typeof window === "undefined" ? globalThis : window);

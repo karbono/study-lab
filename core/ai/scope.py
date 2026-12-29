@@ -657,11 +657,15 @@ def strip(pack, gone):
     if "objectives" in pack:
         pack["objectives"] = [o for o in pack["objectives"] if o not in away]
     if "exercises" in pack:
-        # A command exercise does not say where it comes from. Its command has to be in what is left.
+        # Older exercises lack a source reference. Check their command against the remaining text.
         text = "\n".join(c.get("text") or "" for c in pack["chunks"])
         titles = {x.get("title") for x in lessons}
-        pack["exercises"] = [x for x in pack["exercises"] if x.get("title") in titles
-                             or x.get("title") not in away and (x.get("kind") != "command" or (x.get("answer") or "") in text)]
+        def keep(x):
+            if x.get("source"):
+                return x["source"] not in gone
+            return x.get("title") in titles or (x.get("title") not in away and
+                    (x.get("kind") != "command" or (x.get("answer") or "") in text))
+        pack["exercises"] = [x for x in pack["exercises"] if keep(x)]
     return pack
 
 

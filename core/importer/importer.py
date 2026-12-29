@@ -199,6 +199,9 @@ def _clean_pack(pack):
     exercises = pack.get("exercises", [])
     if not isinstance(exercises, list) or not all(strs(x, ("title", "task", "answer")) for x in exercises):
         raise ValueError("Invalid exercises")
+    refs = {c["id"] for c in clean_chunks}
+    if any("source" in x and (not isinstance(x["source"],str) or x["source"] not in refs) for x in exercises):
+        raise ValueError("Invalid exercise source")
     for row in cards+exercises:
         ideas,alt = row.get("ideas",[]),row.get("alt",[])
         def phrases(group):
@@ -220,7 +223,7 @@ def _clean_pack(pack):
         "lessons": [{k: x[k] for k in ("title", "summary", "sources", "module") if k in x} for x in lessons],
         "cards": [{k: x[k] for k in ("question", "answer", "source", "kind", "alt", "ideas") if k in x and (k!="kind" or isinstance(x[k],str))} for x in cards],
         "objectives": list(objectives),
-        "exercises": [{k: x[k] for k in ("title", "task", "answer", "kind", "alt", "ideas") if k in x and (k!="kind" or isinstance(x[k],str))}
+        "exercises": [{k: x[k] for k in ("title", "task", "answer", "kind", "alt", "ideas", "source") if k in x and (k!="kind" or isinstance(x[k],str))}
                       for x in exercises],
         "warnings": list(warnings),
         "meta": _meta(course_id, title, lang, lab, path_id),
@@ -259,7 +262,7 @@ def _dump(data, path):
         os.fsync(f.fileno())
 
 
-def publish(pack: dict, courses: Path) -> None:
+def publish(pack: dict, courses: Path, *, attach=None) -> None:
     clean = _clean_pack(pack)
     if engine.SECRET.search(json.dumps(clean["meta"], ensure_ascii=False)):
         raise ValueError("Check sensitive content in meta")
@@ -297,6 +300,8 @@ def publish(pack: dict, courses: Path) -> None:
             os.chmod(tmp, 0o700)
             if os.path.lexists(target):
                 raise FileExistsError("Course already exists")
+            if attach:
+                attach(tmp)
             os.rename(tmp, target)
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)

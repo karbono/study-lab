@@ -69,8 +69,8 @@ test("text, ideas, reversed roles and gap prompts",()=>{
     check("Una red con datos",x,v,{kind:"text",ideas});
   check("X envía e Y recibe","X recibe e Y envía","unsure",{question:"X frente a Y",ideas:[["envía"],["recibe"]]});
 });
-test("stable exam forms with unrelated distractors and a gap fallback",()=>{
-  const pool=["ventana","puerta","armario","alfombra"].map((answer,i)=>({question:i+" · Completa ____",answer}));
+test("stable exam forms with related distractors and a gap fallback",()=>{
+  const pool=["ventana","puerta","armario","alfombra"].map((answer,i)=>({question:i+" · Completa: En la habitación hay ____",answer}));
   const q=G.form(pool[0],pool,9);
   assert.deepEqual(q,G.form(pool[0],pool,9));
   assert.equal(q.type,"choice"); assert.equal(new Set(q.choices).size,4);
@@ -385,4 +385,19 @@ test("mobile command gaps distinguish invalid switches from equivalent options",
   assert.equal(A.assess({kind:"cmd",question:"List processes",answer:"ps -ef"},{type:"gap",whole:true,gap:"ps ____",answer:"-ef"},"aux").verdict,"unsure");
   assert.equal(A.assess({kind:"cmd",question:"Commit",answer:'git commit -m "msg"'},{type:"gap",whole:true,gap:'git commit ____ "msg"',answer:"-m"},"sandcastle").verdict,"wrong");
   assert.equal(A.assess({kind:"cmd",question:"Search",answer:"grep -i foo bar"},{type:"gap",whole:true,gap:"grep ____ foo bar",answer:"-i"},"patatas").verdict,"wrong");
+});
+
+test("imported gaps only offer distractors from the same passage and topic", () => {
+  const item = { source:"p3", question:"Completa: ____: [Concrete deliverable] WHERE: [File paths]", answer:"WHAT" };
+  const unrelated = ["TLS","EPUB","API"].map((answer,i) => ({answer,source:"p3",question:"Completa: ____ sirve para " + i}));
+  assert.equal(G.form(item,unrelated).type,"text");
+  const pool = ["TCP","UDP","SCTP"].map((answer,i) => ({answer,source:"p1",question:"Completa: El protocolo ____ permite " + i}));
+  assert.equal(G.form(pool[0],pool).type,"choice");
+  assert.equal(G.form({...pool[0],source:"p2"},pool).type,"text");
+});
+
+test("the model switch checks the requested model and supports a retry",()=>{
+  const ex = {kind:"command", task:"Switch to deep reasoning", answer:"/model opus"};
+  assert.equal(G.grade("/model sonnet",ex,"es").verdict,"almost");
+  assert.equal(G.grade("/model opus",ex,"es").verdict,"right");
 });

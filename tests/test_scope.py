@@ -89,6 +89,13 @@ def judge(files, topic="", **kw):
 
 
 class Cases(unittest.TestCase):
+    def test_removed_command_source_wins_over_duplicate_text(self):
+        pack = dict(chunks=[dict(id="other",text="docker ps")],
+                    exercises=[dict(source="gone",kind="command",answer="docker ps"),
+                               dict(source="other",kind="command",answer="docker ps")])
+        scope.strip(pack,["gone"])
+        self.assertEqual([x["source"] for x in pack["exercises"]],["other"])
+
     def test_the_name_of_a_file_is_not_cut(self):
         for given, want in (("C# guide.md", "C# guide.md"), ("book.epub#ch2.xhtml", "book.epub"), ("a/course_structure.json#Intro", "a/course_structure.json"), ("notes.md", "notes.md")):
             with self.subTest(given=given):

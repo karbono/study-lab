@@ -389,7 +389,14 @@ def bring(place, body, taken=()):
     if place.is_symlink():
         raise ValueError("Invalid folder")
     place.mkdir(mode=0o700, parents=True, exist_ok=True)
-    base = ("Libre - " if lang == "es" else "Free - ") + _slug(asked.short(topic) or "material")
+    kinds = {str(row.get("kind") or "") for row in rows}
+    if kinds == {"community"}:
+        prefix = "Foros - " if lang == "es" else "Forums - "
+    elif kinds == {"official"}:
+        prefix = "Oficial - " if lang == "es" else "Official - "
+    else:
+        prefix = "Libre - " if lang == "es" else "Free - "
+    base = prefix + _slug(asked.short(topic) or "material")
     folder, n = base, 2
     taken = set(taken)
     while folder in taken or (place / folder).exists():

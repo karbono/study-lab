@@ -442,6 +442,33 @@ class Course(Case):
         self.assertLess(paths.index("content/concepts/overview.md"), paths.index("content/engine/install/linux.md"))
         self.assertLess(paths.index("content/engine/install/linux.md"), paths.index("content/build/bake/introduction.md"))
 
+    def test_failed_collect_records_reason_and_wiki_ratelimit_is_busy(self):
+        with patch.dict(discover.TAKE,{"archive":lambda *a,**k: (_ for _ in ()).throw(ValueError("No free licence"))}):
+            j = self.collect([dict(site="archive",ref="xx")])
+        self.assertEqual((j["state"],j["failed"],j["reasons"]),("failed",["xx"],{"xx":"licence"}))
+        with patch.object(discover,"_wikimedia",return_value={"error":{"code":"ratelimited"}}):
+            found = discover.search("kubernetes","es")
+        self.assertIn("Wikibooks",found["busy"])
+        self.assertIn("Wikiversity",found["busy"])
+
+    def test_plan_filters_top_level_foreign_locale_dirs_without_dropping_tech_dirs(self):
+        blob = lambda path,size=2000: dict(type="blob",path=path,size=size)
+        tree = [
+            blob("README.md"),
+            blob("go/intro.md"),
+            blob("fr/guide.md"),
+            blob("de/guide.md"),
+            blob("ru/guide.md"),
+            blob("es/guide.md"),
+        ]
+        ch,_ = discover.plan(tree, lang="es", topic="Docker", ref="org/repo")
+        paths = [x["path"] for _,pages in ch for x in pages]
+        self.assertIn("es/guide.md", paths)
+        self.assertIn("go/intro.md", paths)
+        self.assertNotIn("fr/guide.md", paths)
+        self.assertNotIn("de/guide.md", paths)
+        self.assertNotIn("ru/guide.md", paths)
+
 
 if __name__=="__main__":
     unittest.main()

@@ -920,3 +920,17 @@ test("a failed VM recheck warns before reusing an earlier result",{skip:!fs.exis
   assert.equal(run.ticked.one,false);
   assert.equal(run.stale.length,0);
 });
+
+test("the hint button never cycles into the reference answer", () => {
+  const {ai,sandbox} = loadAI("es");
+  sandbox.StudyCoach = require("../core/web/coach.js");
+  const item = {question:"01 - cheatsheet · p. 3 · Completa: ____: [Concrete deliverable] WHERE: [File paths]",answer:"WHAT"};
+  const panel = ai.help(item);
+  panel.closest = () => null;
+  const hint = panel.querySelector("button");
+  for (let i=0; i<4; i++) {
+    hint.onclick();
+    assert.doesNotMatch(panel.querySelector(".ai-reply").textContent, /WHAT/i);
+  }
+  assert.ok(hint.disabled);
+});

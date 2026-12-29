@@ -24,6 +24,28 @@ import update
 TOKEN = "a-key-for-the-tests-0000"
 
 
+class PrivateVersion(unittest.TestCase):
+    def test_local_label_does_not_change_release_order(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(update,"CODE",Path(tmp)), patch.object(update,"BASE",Path(tmp)), patch.object(update,"PLACE",Path(tmp)/"progress"), patch.object(update,"version",return_value="1.0.5"):
+            label = Path(tmp)/"core"/"PRIVATE_VERSION"
+            label.parent.mkdir()
+            self.assertEqual(update.status()["privateVersion"],"")
+            for value in ("1.0.5.1","1.0.5.12","1.0.4.2","1.0.5.0","1.0.5.bad"):
+                label.write_text(value+"\n")
+                self.assertEqual(update.status()["privateVersion"],value if value in ("1.0.5.1","1.0.5.12") else "")
+            label.write_text("1.0.5.1")
+            update._write("latest.json",dict(version="1.0.6",runtime=2,notes={},date="2026-12-29",size=100))
+            state = update.status()
+            self.assertEqual((state["version"],state["privateVersion"],state["latest"]["version"]),("1.0.5","1.0.5.1","1.0.6"))
+            self.assertEqual(state["privateNotes"],{})
+            notes = Path(tmp)/"core"/"PRIVATE_NOTES.json"
+            notes.write_text('{"es":["Cambio privado"],"en":["Private change"],"extra":["x"]}')
+            self.assertEqual(update.status()["privateNotes"],{"es":["Cambio privado"],"en":["Private change"]})
+            notes.write_text('{"es":[{"title":"Vídeos","items":["Sin límite"]}],"en":[{"title":"Videos","items":["No cap"]}]}')
+            self.assertEqual(update.status()["privateNotes"],{"es":[{"title":"Vídeos","items":["Sin límite"]}],"en":[{"title":"Videos","items":["No cap"]}]})
+            self.assertEqual(update.number("1.0.5.1"),(0,0,0))
+
+
 @unittest.skipUnless(shutil.which("ssh-keygen"),"needs ssh-keygen")
 class Updates(unittest.TestCase):
     @classmethod

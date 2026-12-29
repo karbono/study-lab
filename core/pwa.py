@@ -1,10 +1,8 @@
 """Authenticated installation assets and read-only, per-course offline extracts."""
-from functools import lru_cache
+from pathlib import Path
 import json
 import os
 import re
-import struct
-import zlib
 from urllib.parse import urlencode
 
 import catalog
@@ -14,36 +12,6 @@ MANIFEST = "/portable/manifest.webmanifest"
 OFFLINE = "/api/offline"
 ICONS = {f"/portable/icon-{size}.png": size for size in (192,512)}
 PATHS = {MANIFEST,OFFLINE,*ICONS}
-# Four-by-seven glyphs for the monogram, independent of system fonts.
-GLYPHS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", (
-    "699f999","e99e99e","7888887","e99999e","f88e88f","f88e888",
-    "788b997","999f999","f66666f","3111996","99aca99","888888f",
-    "9ff9999","9ddbb99","6999996","e99e888","69999b7","e99ea99",
-    "788611e","f666666","9999996","9999966","9999ff9","9966699",
-    "9996666","f11248f","6999996","2622227","691248f","e11611e",
-    "999f111","f88e11e","688e996","f112444","6996996","6997116"
-)))
-
-
-@lru_cache(maxsize=32)
-def icon(size, color, label):
-    def block(tag,data):
-        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
-    bg = bytes.fromhex(color[1:])
-    ink = b"\x09\x18\x24" if sum(x*y for x,y in zip(bg,(299,587,114)))>148000 else b"\xff"*3
-    scale = size//16
-    pixels = bytearray((b"\x00"+bg*size)*size)
-    for n,letter in enumerate(label):
-        start = (size-(len(label)*5-1)*scale)//2 + n*5*scale
-        for line,bits in enumerate(GLYPHS[letter]):
-            for col in range(4):
-                if int(bits,16) & (8 >> col):
-                    for dy in range(scale):
-                        row = (size-7*scale)//2 + line*scale + dy
-                        offset = row*(1+3*size)+1+3*(start+col*scale)
-                        pixels[offset:offset+3*scale] = ink*scale
-    header = struct.pack(">IIBBBBB",size,size,8,2,0,0,0)
-    return b"\x89PNG\r\n\x1a\n"+block(b"IHDR",header)+block(b"IDAT",zlib.compress(pixels))+block(b"IEND",b"")
 
 
 def _offline(ident,meta):
@@ -86,10 +54,10 @@ def serve(handler,ident):
     title = meta.get("title") or os.getenv("STUDY_NAME") or "Study Lab"
     color = style.get("color","")
     if not re.fullmatch("#[0-9a-fA-F]{6}",color):
-        color = "#0d0e11"
-    label = re.sub("[^A-Z0-9]","",(style.get("icon") or title).upper())[:2] or "SL"
+        color = "#10151e"
     if handler.path in ICONS:
-        payload = icon(ICONS[handler.path],color,label)
+        size = ICONS[handler.path]
+        payload = (Path(__file__).parent/"web"/f"icon-{size}.png").read_bytes()
         mime = "image/png"
     else:
         suffix = "?"+urlencode({"course":ident}) if ident else ""

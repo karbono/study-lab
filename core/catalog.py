@@ -23,6 +23,7 @@ if importlib.util.find_spec("rhcsa"):
 else:  # the public edition does not carry the RHCSA course
     rhcsa = None
 import importer
+import recordings
 import library
 import covers
 import discover
@@ -88,6 +89,9 @@ def register(folder):
         library.merge(pack,batch)
     if not meta["native"]:
         _units(pack,folder)
+        index = folder/".recordings"/"index.json"
+        if index.is_file() and not index.is_symlink() and not index.parent.is_symlink():
+            pack["recordings"] = json.loads(index.read_text())
     counts = [engine.Counter(engine.search_terms(c["title"]+" "+c["text"])) for c in pack["chunks"]]
     pack["_counts"] = counts
     pack["_latent"] = semantic.index(counts)
@@ -172,14 +176,17 @@ def _keep(token,item):
         # Disk first: a decision that could not be saved must not look saved.
         try:
             store.mkdir(mode=0o700,parents=True,exist_ok=True)
-            engine._write(dict(token=token,plan=item.get("plan"),resumeFill=item.get("resumeFill"),**{k:item[k] for k in ("pack","update","state","base","included","until")},owners=item.get("owners"),fresh=item.get("fresh"),folder=item.get("folder"),credits=item.get("credits")),_file(token))
+            engine._write(dict(token=token,videoBatch=item.get("videoBatch"),recordings=item.get("recordings"),plan=item.get("plan"),resumeFill=item.get("resumeFill"),**{k:item[k] for k in ("pack","update","state","base","included","until")},owners=item.get("owners"),fresh=item.get("fresh"),folder=item.get("folder"),credits=item.get("credits")),_file(token))
         except OSError as error:
             raise ValueError("Draft not saved") from error
     drafts[token] = item
 
 
 def _forget(token):
-    drafts.pop(token,None)
+    key = (drafts.pop(token,None) or {}).get("videoBatch")
+    if key and not any(d.get("videoBatch")==key for d in drafts.values()):
+        with recordings.lock:
+            shutil.rmtree(recordings.folder(ROOT,key),ignore_errors=True)
     if store:
         try:
             _file(token).unlink(missing_ok=True)
@@ -683,7 +690,12 @@ def _publish(item):
         _trim(pack,item["units"])
     folder = ROOT/pack["id"]
     if not item["update"]:
-        importer.publish(dict(pack,synthesis=state) if state else pack,ROOT)
+        options = {}
+        excluded = {i["file"] for i in (pack.get("scope") or {}).get("items",[]) if not i["included"]}
+        clips = [c for c in item.get("recordings") or [] if c["source"] not in excluded]
+        if clips:
+            options["attach"] = lambda tmp: recordings.attach(ROOT,item["videoBatch"],clips,tmp)
+        importer.publish(dict(pack,synthesis=state) if state else pack,ROOT,**options)
         if item.get("plan"):
             try:
                 survey.store(folder,item["plan"])
@@ -751,6 +763,10 @@ def _empty_upload_names(body):
 def _draft(body):
     body = body.copy()
     update = body.pop("append",False)
+    key = body.pop("videoBatch",None)
+    clips = []
+    if key is not None and (update or "package" in body):
+        raise ValueError("Invalid upload")
     plan = body.pop("plan",None)
     if plan is not None:
         plan = survey.clean(plan)
@@ -791,7 +807,11 @@ def _draft(body):
             raise ValueError("Invalid folder")
         more = [(_root(x),x) for x in dict.fromkeys(more) if x!=body.get("folder")]
         # What the course already teaches says whether the new material belongs to it.
-        pack = library.prepare(root,body,"\n".join(c["text"] for c in courses[ident]["chunks"]) if update else "",more)
+        options = {}
+        if key is not None:
+            clips = recordings.prepare(ROOT,key,body.get("lang"),body.get("transcribe") is True)
+            options = dict(video_dir=recordings.folder(ROOT,key),clips=clips)
+        pack = library.prepare(root,body,"\n".join(c["text"] for c in courses[ident]["chunks"]) if update else "",more,**options)
         included = _included(root,body.get("folder"))
     if update and pack["chunks"]:
         known = {c["id"] for c in courses[ident]["chunks"]}
@@ -815,7 +835,7 @@ def _draft(body):
         if state and fresh:
             state = synthesis.decide(state,{"scope":fresh})
     return dict(pack=pack,update=update,state=state,base=base,included=included,plan=None if update else plan,owners=owners,fresh=alone if owners else None,
-                folder=folder,credits=discover.clean([x for place,name in [*([(root,folder)] if folder else []),*more] for x in discover.credits(place/name)]))
+                videoBatch=key,recordings=clips,folder=folder,credits=discover.clean([x for place,name in [*([(root,folder)] if folder else []),*more] for x in discover.credits(place/name)]))
 
 
 def _included(root,folder):
@@ -1126,6 +1146,11 @@ def _fill(key,item,body):
 
 
 def change(action,body):
+    if action=="video" and "files" not in body:
+        try:
+            return 200,recordings.part(ROOT,body)
+        except (ValueError,TypeError,KeyError,OSError) as exc:
+            return 400,{"error":str(exc) if str(exc) in recordings.ERRORS else "Invalid upload"}
     if action in FIND:
         return find(action,body)
     if action=="job":
@@ -1141,6 +1166,8 @@ def change(action,body):
         for key in list(drafts):
             if drafts[key]["until"] < time.time():
                 _forget(key)
+        if action=="video":
+            return 200,recordings.start(ROOT,body["files"],{d.get("videoBatch") for d in drafts.values()})
         if action=="drafts":
             return _listed()
         if action=="example":
@@ -1386,7 +1413,7 @@ def change(action,body):
                 return 400,{"error":"Empty file: "+", ".join(names)}
             if action=="draft" and body.get("files"):
                 return 400,{"error":"No usable content"}
-        if isinstance(error,ValueError) and (action in ("review","proposal") or str(error)=="Draft not saved"):
+        if isinstance(error,ValueError) and (action in ("review","proposal") or str(error) in recordings.ERRORS or str(error)=="Draft not saved"):
             return 400,{"error":str(error)[:200]}
         if str(error).startswith("Check sensitive content"):
             return 400,{"error":"Sensitive content"}
@@ -1425,6 +1452,7 @@ def respond(courses, body=None, *, embedded=False, lang=None):
         units = [u for u in course.get("units",[]) if not u["hidden"]]
         result = {k:course[k] for k in ("title","lang","status","lab","lessons","cards",
                                         "objectives","exercises","warnings")}
+        result["recordings"] = course.get("recordings",[])
         result["cards"] = deck(course)
         plan = metadata.get(body["course"],{}).get("plan") or survey.DEFAULTS
         spent = survey.effort(units,visible_labs(course),engine.Counter(c["source"] for c in course["cards"]),plan["level"],plan)

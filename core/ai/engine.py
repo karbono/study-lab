@@ -311,7 +311,8 @@ def _is_card_noise(text):
 def _card_from_chunk(c, es, allow_short=False, asked=(), lesson=""):
     """Build a non-leaking flashcard question and clean answer from a chunk, or None if noise."""
     text = _NAV_FOOTER.sub("", c["text"]).strip()
-    if not allow_short and _is_card_noise(text):
+    text = ask.prose(text)
+    if not text or text.startswith(("```","~~~")) or (not allow_short and _is_card_noise(text)):
         return None
     if allow_short and len(text) >= 40 and _is_card_noise(text) or allow_short and _BOILERPLATE_CHUNK.search(text[:260]):
         return None
@@ -634,7 +635,11 @@ def _records(path, transcribe, lang):
 def _chunk_text(source, title, text, sec=None, url=""):
     if SECRET.search(title + " " + text) or any(not _safe_url(u) for u in URL.findall(text)):
         raise ValueError("sensitive")
-    text = _clean(text)
+    # Preserve PDF paragraph boundaries for question generation without splitting a page into lessons.
+    if source.lower().endswith(".pdf"):
+        text = "\n\n".join(filter(None,(_clean(b) for b in re.split(r"\n[ \t]*\n+",text))))
+    else:
+        text = _clean(text)
     while text:
         end = 1100
         if len(text) > end:
@@ -1068,7 +1073,7 @@ def generate(course, lang="es"):
     except _ERRORS:
         cards = []
         for c in course["chunks"]:
-            text = c["text"][:450]
+            text = ask.prose(c["text"]).split("\n\n",1)[0][:450]
             words = [w for w in re.findall(r"\b\w{4,}\b",text) if w.lower() not in _STOP]
             if not words:
                 continue
@@ -1183,17 +1188,17 @@ def build(folder, lang="es", title="", *, use_ai=False, transcribe=False, transc
             continue
         covered_keys.add(((module_name or "").casefold(), lesson_title.casefold()))
         if decked:
-            raw_entries.append((lesson_title, "\n\n".join(raw for _,raw,_,_ in found)))
+            raw_entries.append((lesson_title, "\n\n".join(raw for _,raw,_,_ in found), group))
         elif ext in (".md", ".txt", ".rst"):
             try:
                 raw_text = path.read_text(encoding="utf-8-sig")
                 if ext == ".rst":
                     raw_text = webpage.rst(raw_text)[1]
-                raw_entries.append((lesson_title, raw_text))
+                raw_entries.append((lesson_title, raw_text, group))
             except (OSError, UnicodeError):
                 pass
         elif ext in office.DOCUMENTS:
-            raw_entries.append((lesson_title, "\n\n".join(f"# {name}\n{raw}" for name,raw,_,_ in found)))
+            raw_entries.append((lesson_title, "\n\n".join(f"# {name}\n{raw}" for name,raw,_,_ in found), group))
         if ext in BOOKS and any("[…]" in c["text"] for c in group):
             skipped[source] = "masked"
         chunks.extend(group)
