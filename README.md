@@ -40,7 +40,7 @@ The last command prints your access key, made on the first start. Open <http://1
 
 - If `docker info` fails, check your installation and start Docker. If `docker compose version` fails, install the Compose v2 plugin.
 - If the port is in use, add `STUDY_PORT=8011` to `.env` next to `compose.yml`. Use a text editor and save as UTF-8 without a `.txt` extension. Repeat the startup steps and open <http://127.0.0.1:8011>.
-- If the key is missing, wait a few seconds and repeat the last command. If you set `STUDY_API_TOKEN`, use that value. If startup still fails, check `docker compose ps -a` and `docker compose logs --tail 40 study`. Keep the logs private.
+- If the key is missing, wait a few seconds and repeat the last command. If you set `STUDY_API_TOKEN`, use that value. If startup still fails, check the service state with `docker compose ps -a` and the logs with `docker compose logs --tail 40 study`. Keep the logs private.
 - For help, run `.\study.cmd --help` in PowerShell or `sh study --help` on macOS and Linux. Replace `./study` in examples with `.\study.cmd` or `sh study`. Run `.\study.cmd report` or `sh study report` to create a local report without sending anything. Review the file before sharing it.
 
 [Backup and removal](docs/configuration.md#backup) · [Update from a ZIP](docs/configuration.md#update)
