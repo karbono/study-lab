@@ -40,7 +40,7 @@ La última orden enseña tu clave de acceso, creada en el primer arranque. Abre 
 
 - Si `docker info` falla, comprueba la instalación y arranca Docker. Si falla `docker compose version`, instala el complemento Compose v2.
 - Si el puerto está ocupado, añade `STUDY_PORT=8011` a `.env` junto a `compose.yml`. Usa un editor de texto y guarda en UTF-8, sin extensión `.txt`. Repite el arranque y abre <http://127.0.0.1:8011>.
-- Si no aparece la clave, espera unos segundos y repite la última orden. Si configuraste `STUDY_API_TOKEN`, usa ese valor. Si sigue sin arrancar, mira `docker compose ps -a` y `docker compose logs --tail 40 study`. No publiques el registro.
+- Si no aparece la clave, espera unos segundos y repite la última orden. Si configuraste `STUDY_API_TOKEN`, usa ese valor. Si sigue sin arrancar, comprueba el estado con `docker compose ps -a` y los registros con `docker compose logs --tail 40 study`. No publiques el registro.
 - Para ver la ayuda, usa `.\study.cmd --help` en PowerShell o `sh study --help` en macOS y Linux. En los ejemplos, sustituye `./study` por `.\study.cmd` o `sh study`. Para generar un informe local sin enviar nada, usa `.\study.cmd informe` o `sh study informe`. Revisa el archivo antes de compartirlo.
 
 [Copias y desinstalación](docs/configuracion.md#copias) · [Actualizar con otro ZIP](docs/configuracion.md#actualizar)
