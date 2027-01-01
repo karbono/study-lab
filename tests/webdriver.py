@@ -24,6 +24,10 @@ NAME = sys.argv[1] if len(sys.argv)>1 else ""
 SHOTS = Path(sys.argv[2]) if len(sys.argv)>2 else None
 
 
+# While a page opens, its menu has a size but is still hidden and cannot be pressed.
+SHOWN = "x=>x.getClientRects().length>0 && getComputedStyle(x).visibility==='visible'"
+
+
 class Browser:
     """The few orders of WebDriver that this needs."""
     def __init__(self):
@@ -74,12 +78,12 @@ class Browser:
         raise AssertionError(f"{text} {args} in {self.js('return location.href')}: {self.js('return document.body.innerText.slice(0,600)')}")
 
     def see(self,css):
-        return self.until("[...document.querySelectorAll(arguments[0])].some(x=>x.getClientRects().length)",css)
+        return self.until(f"[...document.querySelectorAll(arguments[0])].some({SHOWN})",css)
 
     def click(self,css):
         self.see(css)
         found = self.order("elements",using="css selector",value=css)
-        key = next(k for x in found if self.js("return !!arguments[0].getClientRects().length",x) for k in x.values())
+        key = next(k for x in found if self.js(f"return ({SHOWN})(arguments[0])",x) for k in x.values())
         self.order(f"element/{key}/click")
 
     def go(self,url):
