@@ -27,6 +27,9 @@ def vm(ref,name,power,ip="",template="false"):
     val = lambda k,v: f"<propSet><name>{k}</name><val>{v}</val></propSet>" if v else ""
     return f'<objects><obj type="VirtualMachine">{ref}</obj>{val("name",name)}{val("runtime.powerState",power)}{val("guest.ipAddress",ip)}{val("config.template",template)}<propSet><name>guest.net</name><val><GuestNicInfo><ipAddress>fe80::1</ipAddress><ipAddress>{ip or "169.254.1.1"}</ipAddress></GuestNicInfo></val></propSet></objects>'
 
+# These run the script of a Linux guest here, and it needs the GNU tools.
+GUEST = unittest.skipUnless(sys.platform.startswith("linux"),"needs a Linux shell")
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
@@ -271,6 +274,7 @@ class Inside(unittest.TestCase):
         with self.assertRaisesRegex(machines.MachineError,"^nobash$"):
             self.add("docker","web")
 
+    @GUEST
     def test_practice_ai_and_install_stay_in_container(self):
         import labs
         import provider
@@ -308,6 +312,7 @@ class Inside(unittest.TestCase):
         self.assertTrue(all("docker exec" in cmd for cmd in self.orders[-5:]))
         self.assertIn("-u 0 web",self.orders[-2])
 
+    @GUEST
     def test_all_engines_and_guest_tools(self):
         with tempfile.TemporaryDirectory() as d:
             scripts = {
@@ -337,6 +342,7 @@ class Inside(unittest.TestCase):
                     self.assertIn(item["kind"]+" ",self.orders[-1])
                     self.assertIn("exec",self.orders[-1])
 
+    @GUEST
     def test_the_script_reads_a_real_shell(self):
         with tempfile.TemporaryDirectory() as d:
             fake = Path(d)/"docker"

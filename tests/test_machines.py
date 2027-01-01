@@ -24,6 +24,9 @@ SSHD = shutil.which("sshd") or shutil.which("sshd",path="/usr/sbin:/sbin")
 def lab(ident="demo",**fields):
     return labs.validate(dict(dict(id=ident,kind="exercise",title="t",statement="s"),**fields))
 
+# These run the script of a Linux guest here, and it needs the GNU tools.
+GUEST = unittest.skipUnless(sys.platform.startswith("linux"),"needs a Linux shell")
+
 
 class Server:
     """sshd on a free port, with its own keys and a home of its own."""
@@ -370,6 +373,7 @@ class Containers(unittest.TestCase):
             (d/tool).symlink_to(shutil.which(tool))
         return str(d)
 
+    @GUEST
     def test_podman_skips_sudo_when_ssh_user_is_root(self):
         base_scripts = {
             "podman":"echo 'box|running|demo'",
@@ -387,6 +391,7 @@ class Containers(unittest.TestCase):
         done_user = subprocess.run([shutil.which("bash")],input=machines.INSIDE,capture_output=True,text=True,env={"PATH":path_user},timeout=20)
         self.assertEqual(done_user.stdout.splitlines(),["@@I|podman|box|running|user|demo","@@I|podman|box|running|root|demo","@@I end"])
 
+    @GUEST
     def test_incus_and_lxc_parse_multiline_csv(self):
         csv_body = 'printf \'%s\\n\' \'web,RUNNING,CONTAINER,"10.0.0.1 (eth0)\' \'172.17.0.1"\' \'db,STOPPED,CONTAINER,\''
         csv_body += " 'guest,RUNNING,VIRTUAL-MACHINE,192.0.2.3'"
@@ -398,6 +403,7 @@ class Containers(unittest.TestCase):
         for kind in ("incus","lxc"):
             self.assertEqual([(x["name"],x["on"],x["about"]) for x in rows if x["kind"]==kind],[("web",True,"10.0.0.1"),("db",False,"")])
 
+    @GUEST
     def test_container_root_preserves_default_user_home(self):
         for bad in ("relative","/tmp/a\nb"):
             with self.subTest(home=bad),self.assertRaisesRegex(machines.MachineError,"^host$"):
