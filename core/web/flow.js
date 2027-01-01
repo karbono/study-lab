@@ -3,11 +3,30 @@
 window.StudyFlow = (() => {
   const { el, button, icon, t, time } = StudyAcademy;
   const LIMITS = [0, 10, 25, 45], AWAY = 20 * 60000;
+  // One mini-mock. Long enough for a block in the terminal, and an overnight
+  // lab tab cannot add the whole night. Theory still uses AWAY.
+  const LAB_CAP = 90 * 60000;
+  const hands = () => document.body?.dataset?.clock === "lab";
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   let app = null, run = null, node = null, tick = 0, asked = false, ran = false;
 
   function get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
   function set(key, value) { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch {} }
+
+  // Only count an interval witnessed on this browser. Never infer study
+  // time from the gap between a crash and the next visit.
+  function pausedTimer(id, timer, time) {
+    let acc = Number.isFinite(timer?.acc) ? Math.max(0, timer.acc) : 0;
+    if (timer?.running && Number.isFinite(timer.start)) {
+      const mark = get("study-clock:" + id);
+      if (mark?.start === timer.start && Number.isFinite(mark.at) && mark.at > timer.start && mark.at <= Date.now()) {
+        const seconds = Math.min(14400, (mark.at - timer.start) / 1000);
+        StudyAcademy.spread(time, timer.start, seconds);
+        acc += seconds;
+      }
+    }
+    return { running: false, start: null, acc };
+  }
 
   // ---- how long ----
   // 0 is "at my own pace": no countdown and no end. It is where everybody starts.
@@ -497,9 +516,68 @@ window.StudyFlow = (() => {
     if (at) node.querySelector(`[data-flow="${at}"]`)?.focus({ preventScroll: true });
     if (fresh && !calm() && !document.body.classList.contains("still")) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
     face();
-    if (on) tick = setInterval(() => { face(); if (!document.hidden && !asked) { const last = get(beat()); if (!last || Date.now() - last < AWAY) { if (!last || Date.now() - last > 10000) set(beat(), Date.now()); } else away(); } }, 1000);
+    if (on) tick = setInterval(() => {
+      face();
+      // Hidden on purpose: a lab beat that kept moving would never hit the cap.
+      if (document.hidden || asked || !app.running()) return;
+      const last = get(beat()), now = Date.now();
+      // In sight next to the terminal: the beat waits, so a forgotten lab stops at the cap.
+      if (hands() && last && document.hasFocus?.() === false) {
+        if (now - last >= LAB_CAP) { settleLab(now); pauseClock(); }
+        else witness(now);
+        return;
+      }
+      if (hands()) settleLab(now);
+      else if (last && now - last >= AWAY) return away();
+      if (!last || now - last > 10000) set(beat(), now);
+      witness(now);
+    }, 1000);
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) away(); });
+  // Drop the part of a lab gap past LAB_CAP. The clock stays running.
+  function settleLab(now) {
+    if (!hands() || !app?.running() || !run || asked) return;
+    const last = get(beat());
+    const gap = last ? Math.min(now - last, Math.max(0, app.elapsed()) * 1000) : 0;
+    if (gap <= LAB_CAP) return;
+    asked = true;
+    // The mark moves with it: the same gap is never dropped twice.
+    try { app.later(gap - LAB_CAP); set(beat(), now - LAB_CAP); }
+    finally { asked = false; }
+  }
+  function witness(now) {
+    const start = app?.started?.();
+    if (app?.running() && Number.isFinite(start)) set("study-clock:" + app.id, { start, at: now });
+  }
+  function pauseClock() {
+    if (!app?.running()) return;
+    app.toggle();
+    paint();
+  }
+  // Theory pauses as soon as the window or the tab is left. A lab does not:
+  // the work is in the terminal. Closing the page always pauses, so time
+  // with the app gone is not study, and the mark stops at this moment.
+  window.addEventListener("blur", () => { if (!hands()) pauseClock(); });
+  window.addEventListener("focus", () => {
+    if (!hands() || !app?.running()) return;
+    const now = Date.now();
+    settleLab(now);
+    set(beat(), now);
+  });
+  window.addEventListener("pagehide", () => {
+    const now = Date.now();
+    settleLab(now);
+    witness(now);
+    pauseClock();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { if (!hands()) pauseClock(); return; }
+    if (!hands()) return;
+    const now = Date.now();
+    settleLab(now);
+    if (app?.running() && document.hasFocus?.() !== false) set(beat(), now);
+    witness(now);
+    face();
+  });
 
   // ---- quiet repaint ----
   let stillDepth = 0, stillSeq = 0, lastPressed = null, lastPressedAt = 0;
@@ -914,5 +992,5 @@ window.StudyFlow = (() => {
     back?.focus?.({ preventScroll: true });
     return done;
   }
-  return { copy, setup, start, open, forward, finish, paint, live, limit, pace, still, enter, burst, cheer, swipe, flip, slide, calm, round, dismiss };
+  return { pausedTimer, copy, setup, start, open, forward, finish, paint, live, limit, pace, still, enter, burst, cheer, swipe, flip, slide, calm, round, dismiss };
 })();

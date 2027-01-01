@@ -63,6 +63,12 @@ try {
     await p.waitForSelector("#machine-key",{state:"attached"});
     await p.locator("#machine-key").evaluate(x=>x.closest("details").open=true);
     await shot("ssh");
+    await p.fill("#machine-password","fixture");
+    await p.fill("#machine-phrase","fixture");
+    await p.fill("#machine-user","second");
+    assert.equal(await p.inputValue("#machine-password"),"");
+    assert.equal(await p.inputValue("#machine-phrase"),"");
+    assert.match(await p.innerText("#machine-password-connect"),/second/);
     await p.setInputFiles("#machine-key",{name:"fixture.pem",mimeType:"text/plain",buffer:Buffer.from("dummy")});
     await p.fill("#machine-phrase","demo");
     await click("#machine-key-connect");

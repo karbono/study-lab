@@ -379,6 +379,13 @@ class Confirm(unittest.TestCase):
         self.ok("publish", {"token": done["token"]}, 201)
         self.assertIn("harina", " ".join(c["text"] for c in catalog.courses["prom"]["chunks"]).casefold())
 
+    def test_show_the_link_for_a_doubtful_document(self):
+        for url in ("https://example.org/bread","https://example.org/?token=hidden"):
+            (self.box/"course.json").write_text(json.dumps({"sources":{"recetas.md":{"url":url}}}))
+            made = self.ok("draft", {"folder":"apuntes","id":"prom","title":"Prometheus","lang":"es"})
+            self.assertEqual(made["draft"]["doubts"][0]["url"],url if "?" not in url else "")
+            self.ok("discard",{"token":made["token"]})
+
     def test_asks_first_and_leaves_out_what_was_refused(self):
         made = self.ok("draft", {"folder": "apuntes", "id": "prom", "title": "Prometheus", "lang": "es"})
         (doubt,) = made["draft"]["doubts"]
@@ -664,6 +671,15 @@ class Search(unittest.TestCase):
         reply = SimpleNamespace(status=200, headers={"Content-Encoding": "gzip"}, read=lambda n: gzip.compress(b'{"items": [1]}'))
         with patch.object(community._opener, "open", return_value=contextlib.nullcontext(reply)):
             self.assertEqual(community._fetch("https://api.stackexchange.com/2.3/info"), (200, {"items": [1]}))
+
+    def test_eight_forum_links_keep_their_group_and_addresses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [dict(title=f"Pregunta {n}",kind="community",url=f"https://serverfault.com/a/{n}") for n in range(1,9)]
+            saved = gather.bring(tmp,dict(topic="Linux",lang="es",rows=rows))
+            self.assertTrue(saved["folder"].startswith("Foros - "))
+            sources = json.loads((Path(tmp)/saved["folder"]/"course.json").read_text())["sources"]
+            self.assertEqual({s["url"] for s in sources.values()},{r["url"] for r in rows})
+            self.assertEqual({s["kind"] for s in sources.values()},{"community"})
 
     def test_bring_keeps_credits_and_refuses_a_copied_foreign_host(self):
         with tempfile.TemporaryDirectory() as tmp:

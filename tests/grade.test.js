@@ -69,8 +69,10 @@ test("text, ideas, reversed roles and gap prompts",()=>{
     check("Una red con datos",x,v,{kind:"text",ideas});
   check("X envía e Y recibe","X recibe e Y envía","unsure",{question:"X frente a Y",ideas:[["envía"],["recibe"]]});
 });
-test("stable exam forms with related distractors and a gap fallback",()=>{
-  const pool=["ventana","puerta","armario","alfombra"].map((answer,i)=>({question:i+" · Completa: En la habitación hay ____",answer}));
+test("stable exam forms with unrelated distractors and a gap fallback",()=>{
+  const pool=["ventana","puerta","armario","alfombra"].map((answer,i)=>({question:i+" · Completa ____",answer}));
+  assert.equal(G.form(pool[0],pool,9).type,"text","unrelated gaps are not distractors");
+  pool.forEach((c,i)=>c.question="Completa habitación "+i+" ____");
   const q=G.form(pool[0],pool,9);
   assert.deepEqual(q,G.form(pool[0],pool,9));
   assert.equal(q.type,"choice"); assert.equal(new Set(q.choices).size,4);

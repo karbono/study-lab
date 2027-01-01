@@ -16,6 +16,7 @@ from collections import Counter, defaultdict
 import math
 
 import engine
+import transcripts
 import labs
 import practice
 
@@ -390,7 +391,52 @@ def _group(state,index):
             members[moved].append(s)
     for u in units:
         u["sections"] = members[u["id"]]
-    return [u for u in units if u["sections"] or u["id"] in declared or u["id"] in state["anchors"]]
+    res = [u for u in units if u["sections"] or u["id"] in declared or u["id"] in state["anchors"]]
+    return res if (state["objectives"] or state["anchors"]) else _natural_order(res)
+
+
+_CH_NUM = re.compile(r"^\s*(cap[ií]tulo|chapter|tema|unidad|unit|lecci[oó]n|lesson|module|m[oó]dulo|section|secci[oó]n|part|parte)\s+(\d+(?:\.\d+)*)\b", re.IGNORECASE)
+_CH_KIND = {
+    "capítulo": "chapter", "capitulo": "chapter", "chapter": "chapter",
+    "parte": "part", "part": "part",
+    "módulo": "module", "modulo": "module", "module": "module",
+    "unidad": "unit", "unit": "unit",
+    "lección": "lesson", "leccion": "lesson", "lesson": "lesson",
+    "sección": "section", "seccion": "section", "section": "section",
+    "tema": "topic",
+}
+
+
+def _natural_order(units):
+    """Sort contiguous homogeneous runs of numbered chapters without crossing part/kind boundaries or number resets."""
+    out = list(units)
+    run = []
+    run_kind = None
+    seen_nums = set()
+
+    def flush():
+        if len(run) >= 2:
+            positions = [i for i, _, _ in run]
+            ordered = [u for _, _, u in sorted(run, key=lambda x: (x[1], x[0]))]
+            for pos, u in zip(positions, ordered):
+                out[pos] = u
+
+    for i, u in enumerate(units):
+        m = _CH_NUM.match(u.get("title") or "")
+        if not m:
+            flush()
+            run, run_kind, seen_nums = [], None, set()
+            continue
+        kind = _CH_KIND.get(m.group(1).lower(), m.group(1).lower())
+        num = tuple(int(x) for x in m.group(2).split("."))
+        # Break run when hierarchy kind changes or chapter 1 repeats within the same run.
+        if kind != run_kind or (num == (1,) and (1,) in seen_nums):
+            flush()
+            run, run_kind, seen_nums = [], kind, set()
+        run.append((i, num, u))
+        seen_nums.add(num)
+    flush()
+    return out
 
 
 # ---- scoring ----
@@ -505,7 +551,7 @@ def _worth(lines):
     return later
 
 
-def _conflicts(unit,cells,decisions):
+def _conflicts(unit,cells,decisions,aloud=frozenset()):
     lines = []
     for key,rows in cells.items():
         mine = [(key,s["id"],line) for s in rows if s["role"]=="theory" for line in sentences(split(s["text"])[0])[:60]]
@@ -515,7 +561,8 @@ def _conflicts(unit,cells,decisions):
     for i,(src,sec,line,fact) in enumerate(lines):
         for j in worth(i):
             other,osec,oline,ofact = lines[j]
-            why = _clash(fact,ofact)
+            # Two people talking are not two statements to settle: a number or a "not" said in passing differs all the time.
+            why = "" if sec in aloud and osec in aloud else _clash(fact,ofact)
             if why:
                 # Sides sorted by text: "a" means the same sentence whatever the order of the sources.
                 a,b = sorted((dict(source=src,section=sec,text=line),dict(source=other,section=osec,text=oline)),
@@ -547,13 +594,17 @@ def _essence(title,text,most):
     if len(lines)<4:
         return ()  # it is already short
     named = set(_terms(title))
+    bare_title = re.sub(r"\W+"," ",title.lower()).strip()
     often = Counter(w for _,words in lines for w in words)
     rows = []
     for n,(line,words) in enumerate(lines):
         size = len(line.split())
         if not 6<=size<=45 or line[-1] in ":?;," or _LOOSE.match(line) or _CHAT.search(line) or line[0].islower() and re.search(r"\s--?\w",line) or not line[0].isalnum() and line[0] not in "`¡\"«*":
             continue
-        value = sum(often[w]>1 for w in words)/max(1,len(words))+1.2*len(words&named)/max(1,len(named))
+        bare_line = re.sub(r"\W+"," ",line.lower()).strip()
+        if bare_title and (bare_line==bare_title or (words and len(words)<=len(named)+1 and not (words-named))):
+            continue
+        value = sum(often[w]>1 for w in words)/max(1,len(words))+0.4*len(words&named)/max(1,len(named))
         value += 0.6*bool(_DEFINES.search(line))+0.4*bool(_WARNS.search(line))+0.3*bool(re.search(r"`|\*\*",line))+(0.4 if n==0 else 0.15 if n<4 else 0)
         rows.append((value-(0.3 if size>30 else 0),n,line,words))
     chosen = []
@@ -707,7 +758,7 @@ def synthesize(state,lang="es"):
                     if s["role"]=="talk":
                         s["role"] = "theory"
                         aloud.add(s["id"])
-        conflicts = _conflicts(g,cells,decisions)
+        conflicts = _conflicts(g,cells,decisions,aloud)
         lost = {(c[side]["section"],c[side]["text"]) for c in conflicts for side,win in (("a","b"),("b","a")) if c["choice"]==win}
         won = {(c[side]["section"],c[side]["text"]) for c in conflicts for side in ("a","b") if c["choice"] in (side,"both")}
         scores = {k:_score(rows,sources[k],state["year"]) for k,rows in cells.items()}
@@ -926,18 +977,24 @@ def extend(old,new):
         # Keep one unit per lesson. New material can still join them.
         old = dict(freeze(old,synthesize(old)[0]),revision=old["revision"])
         old.pop("legacy")
+    def heading(s):
+        # Courses read before transcripts were understood titled each section with its file name.
+        name = s["title"]
+        if s.get("file","").lower().endswith(".txt") and transcripts.named(s["file"][:-4]):
+            name = re.sub(r"^\d{1,3}(?!\.\d)\s*[-–_.)]+\s*","",transcripts.title(name))
+        return s["source"],s.get("file",""),name
     sections = list(old["sections"])
     place = {s["id"]:i for i,s in enumerate(sections)}
     same = {s["id"] for s in new["sections"]}&place.keys()
     free = defaultdict(list)
     for i,s in enumerate(sections):
         if s["id"] not in same and s["source"] not in ("pasted notes","apuntes pegados"):
-            free[s["source"],s["file"],s["title"]].append(i)
+            free[heading(s)].append(i)
     anchors = {k:dict(v,sections=list(v["sections"])) for k,v in old["anchors"].items()}
     move = dict(old["decisions"].get("move",{}))
     old_words = {i:set(_terms(sections[i]["text"])) for rows in free.values() for i in rows}
     for s in new["sections"]:
-        rows = free[s["source"],s["file"],s["title"]]
+        rows = free[heading(s)]
         # The ID comes from the first excerpt. The rest of the section may still have changed.
         if s["id"] in same:
             i = place[s["id"]]
@@ -964,6 +1021,10 @@ def extend(old,new):
             sources[key] = dict(old["sources"][key],date=meta["date"])
     rows = {x["id"]:x for x in [*old["labs"],*new["labs"]]}
     spine = sorted({*old.get("spine",[]),*new.get("spine",[])}) if not old["objectives"] else old.get("spine",[])
+    if old.get("removed"):
+        # Bringing a source back undoes its removal. The same file gives the same excerpt IDs.
+        back = {i for s in sections for i in s["chunks"]}
+        old = dict(old,removed=[i for i in old["removed"] if i not in back])
     return dict(old,**(dict(spine=spine) if spine else {}),sections=sections,sources=sources,decisions=decisions,labs=list(rows.values()),anchors=anchors,year=new["year"],
                 objectives=list(dict.fromkeys([*old["objectives"],*new["objectives"]])))
 
@@ -1186,18 +1247,24 @@ def weak_support(units,chunks):
 def validate(raw,chunks):
     """Strict copy of a stored or imported state. chunks: {id: text}"""
     if not isinstance(raw,dict) or set(raw)-{"sections","sources","objectives","labs","decisions","proposals",
-                                             "anchors","revision","year","legacy","spine"}:
+                                             "anchors","revision","year","legacy","spine","removed"}:
         raise ValueError("Invalid synthesis")
     sources = {}
     if not isinstance(raw.get("sources"),dict) or len(raw["sources"])>MAX_SECTIONS:
         raise ValueError("Invalid sources")
     for key,meta in raw["sources"].items():
-        if not isinstance(meta,dict) or set(meta)-{"title","kind","date"} or meta.get("kind","unknown") not in KINDS:
+        if not isinstance(meta,dict) or set(meta)-{"title","kind","date","use"} or meta.get("kind","unknown") not in KINDS:
             raise ValueError("Invalid source")
         date = meta.get("date","")
         if date and (not isinstance(date,str) or not re.fullmatch(r"\d{4}(?:-\d{2}(?:-\d{2})?)?",date)):
             raise ValueError("Invalid source date")
-        sources[_str(key,160)] = dict(title=_str(meta.get("title") or key,160),kind=meta.get("kind","unknown"),date=date)
+        use = meta.get("use") or ""
+        if use not in ("","study","test"):
+            raise ValueError("Invalid source")
+        row = dict(title=_str(meta.get("title") or key,160),kind=meta.get("kind","unknown"),date=date)
+        if use:
+            row["use"] = use
+        sources[_str(key,160)] = row
     rows,seen = [],set()
     if not isinstance(raw.get("sections"),list) or len(raw["sections"])>MAX_SECTIONS:
         raise ValueError("Invalid sections")
@@ -1214,6 +1281,8 @@ def validate(raw,chunks):
             if s.get("part","") not in PARTS:
                 raise ValueError("Invalid section")
             rows[-1].update(lesson=_str(s["lesson"],160),part=s.get("part",""))
+        elif s.get("part")=="talk":
+            rows[-1]["part"] = "talk"  # what a course that completes another one says aloud
     objectives = raw.get("objectives",[])
     if not isinstance(objectives,list) or len(objectives)>1000:
         raise ValueError("Invalid objectives")
@@ -1240,6 +1309,13 @@ def validate(raw,chunks):
                labs=[labs.validate(x) for x in raw.get("labs",[])],
                decisions=validate_decisions(raw.get("decisions",{}),sources),proposals=stored,anchors=anchors,
                revision=revision,year=year)
+    if raw.get("removed"):
+        removed = raw["removed"]
+        if (not isinstance(removed,list) or len(removed)>engine.MAX_CHUNKS
+                or any(not isinstance(i,str) or len(i)>128 for i in removed)
+                or set(removed).intersection(i for s in rows for i in s["chunks"])):
+            raise ValueError("Invalid removed material")
+        out["removed"] = sorted(set(removed))
     if raw.get("legacy"):
         out["legacy"] = True
     if raw.get("spine") is not None:

@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,6 +58,71 @@ class ImporterTest(unittest.TestCase):
         for key in importer.DATA:
             self.assertTrue((out / "data" / (key + ".json")).is_file())
         self.assertEqual([p.name for p in self.courses.iterdir() if p.name.startswith(".publish-")], [])
+
+    def test_multiple_practice_environments(self):
+        providers = ["ssh", "docker", "code", "kubernetes", "openshift", "proxmox"]
+        pack = importer.draft(self.inbox, self.body(lab="ssh", labProviders=providers))
+        self.assertEqual(importer.preview(pack)["labProviders"], providers)
+        importer.publish(pack, self.courses)
+        for filename, primary in [("pack.json", "lab"), ("course-meta.json", "labProvider")]:
+            saved = json.loads((self.courses / "linux" / filename).read_text())
+            self.assertEqual(saved[primary], "ssh")
+            self.assertEqual(saved["labProviders"], providers)
+
+    def test_invalid_practice_environments(self):
+        for values in [None, [], "ssh", ["ssh", "theory"], ["ssh", "ssh"],
+                       ["docker", "ssh"], ["ssh", "unknown"], ["ssh", {}]]:
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                importer.draft(self.inbox, self.body(lab="ssh", labProviders=values))
+        pack = importer.draft(self.inbox, self.body())
+        pack["labProviders"] = ["theory", "code"]
+        with self.assertRaises(ValueError):
+            importer.publish(pack, self.courses)
+
+    def test_excluded_shortcuts_do_not_return_as_references(self):
+        folder = self.inbox / "linux basics"
+        (folder / "02 extra").mkdir()
+        for path, key in [("02 extra/drop.url", "folder"), ("skip.url", "single"), ("keep.url", "kept")]:
+            (folder / path).write_text("[InternetShortcut]\nURL=https://example.org/" + key + "\n")
+        pack = importer.build.draft(folder, omit=["02 extra/", "skip.url"])
+        self.assertEqual([c["url"] for c in pack["chunks"] if c.get("url")], ["https://example.org/kept"])
+
+    def test_shortcuts_are_references_not_lessons(self):
+        folder = self.inbox / "linux basics"
+        link = "https://archive.org/details/fixture"
+        (folder / "enlace.URL").write_text("[InternetShortcut]\nURL="+link+"\n")
+        (folder / "links.yaml").write_text("- title: Manual\n  url: https://example.org/docs")
+        (folder / "guide.md").write_text("Use curl to check a response from https://example.org/test in the terminal.")
+        def smart(course, lang):
+            self.assertFalse(any(c["url"] for c in course["chunks"]))
+            self.assertIn("https://example.org/test", str(course["chunks"]))
+            course["embedding_model"] = "mock"
+            for c in course["chunks"]:
+                c["vector"] = [1, 0]
+        with patch.dict(os.environ, STUDY_EMBED_MODEL="mock"), patch.object(importer.engine, "smart", side_effect=smart) as model:
+            pack = importer.draft(self.inbox, self.body(ai=True))
+            model.assert_called_once()
+            importer.publish(pack, self.courses)
+        refs = {c["id"]:c["url"] for c in pack["chunks"] if c["url"]}
+        self.assertEqual(set(refs.values()), {link, "https://example.org/docs"})
+        self.assertTrue(pack["lessons"])
+        self.assertTrue(pack["cards"])
+        self.assertFalse(any(set(l["sources"]) & refs.keys() for l in pack["lessons"]))
+        self.assertFalse(any(c["source"] in refs for c in pack["cards"]))
+        self.assertNotIn("enlace.URL", json.dumps(pack["synthesis"]))
+        self.assertIn("references", str(pack["warnings"]))
+        # A later decision in the review can leave only the links behind.
+        importer.build.scope.strip(pack, [c["id"] for c in pack["chunks"] if not c["url"]])
+        self.assertEqual(pack["chunks"], [])
+
+    def test_shortcut_alone_cannot_create_a_course(self):
+        folder = self.inbox / "references"
+        folder.mkdir()
+        (folder / "enlace.url").write_text("[InternetShortcut]\nURL=https://archive.org/details/book\n")
+        with patch.object(importer.engine, "smart") as model:
+            with self.assertRaisesRegex(ValueError, "No usable content"):
+                importer.draft(self.inbox, self.body(folder=folder.name, ai=True))
+            model.assert_not_called()
 
     def test_publish_never_overwrites(self):
         pack = importer.draft(self.inbox, self.body())

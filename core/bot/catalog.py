@@ -105,7 +105,7 @@ def _normalize_pills_data(raw_pills):
     ]
 
 
-def load_course(course_dir):
+def load_course(course_dir, *, active_pack=None):
     """Load one course from courses/<id>/ using course-meta.json, pack.json and optional data/*.json."""
     cdir = Path(course_dir)
     if cdir.is_symlink() or not cdir.is_dir():
@@ -116,7 +116,7 @@ def load_course(course_dir):
 
     meta = _read_json(cdir / "course-meta.json")
     meta = meta if isinstance(meta, dict) else {}
-    pack = _read_json(cdir / "pack.json")
+    pack = active_pack if active_pack is not None else _read_json(cdir / "pack.json")
     pack = pack if isinstance(pack, dict) else None
 
     data_dir = cdir / "data"
@@ -163,7 +163,8 @@ def load_course(course_dir):
         recall = _normalize_pack_cards((pack or {}).get("cards") if pack else [], title)
 
     extra = cdir/".materials"
-    if extra.is_dir() and not extra.is_symlink():
+    # The active pack already includes reviewed batches, including any exclusions.
+    if active_pack is None and extra.is_dir() and not extra.is_symlink():
         for path in sorted(extra.glob("batch-*.json")):
             batch = _read_json(path)
             if isinstance(batch,dict) and batch.get("status") == "published":

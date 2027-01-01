@@ -50,7 +50,7 @@ def try_course(COURSE,machine):
     if not any(c["id"]==COURSE for c in call("/api/courses")["courses"]):
         call("/api/import/example",{"folder":COURSE})
     where = "/api/labs?course="+COURSE
-    env = call(where,{"action":"configure","config":{"mode":"machine","machine":machine["id"],"caps":[]}})
+    env = call(where,{"action":"configure","previous":call(where)["config"],"config":{"mode":"machine","machine":machine["id"],"caps":[]}})
     assert env["direct"] and env["machine"]["id"]==machine["id"],env
     with open(f"examples/{COURSE}/course.json") as source:
         rows = json.load(source)["labs"]
@@ -62,7 +62,7 @@ def try_course(COURSE,machine):
             print("-",lab["id"],"skipped" if lab["id"] in SKIP else "no solution" if state=="ready" else state)
             bad += state!="ready" and bool(os.getenv("ALL"))  # with ALL, everything must be possible
             continue
-        body = {"lab":lab["id"],"confirm":f"{COURSE}:{lab['id']}"}
+        body = {"lab":lab["id"],"selection":env["selection"][lab["id"]],"confirm":f"{COURSE}:{lab['id']}"}
         if lab.get("setup"):
             for _ in range(2):  # preparing twice is as good as once
                 ready = call(where,dict(body,action="prepare"))

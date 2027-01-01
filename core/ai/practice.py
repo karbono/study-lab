@@ -410,6 +410,33 @@ def _first(text,limit):
     return line if len(line)<=limit else line[:limit].rsplit(" ",1)[0]+"…"
 
 
+_LAB = re.compile(r"(?i)\b(?:lab|exercise|challenge|laboratorio|ejercicio|reto)\b")
+_SOLVED = re.compile(r"(?i)\s*[-–—:]?\s*\(?\b(?:solution|soluci[oó]n)\b\)?(?:\s+(?:del?|to|for)\b)?")
+
+
+def recorded(sections):
+    """[(title, task, walkthrough, [], section, section)] for a recorded lab and the recording that solves it."""
+    videos = {}
+    for s in sections:
+        if s.get("part")=="talk":
+            videos.setdefault((s["source"],s["file"]),[]).append(s)
+    asked,solved = {},{}
+    for (source,_),rows in videos.items():
+        title = rows[0]["title"].split(" · ")[0]
+        if not _LAB.search(title):
+            continue
+        box = solved if _SOLVED.search(title) else asked
+        # "Lab" and "Lab Solution" repeat in every chapter: they pair within their own folder.
+        key = (source,rows[0]["file"].rpartition("/")[0]," ".join(re.findall(r"\w+",_SOLVED.sub(" ",title).lower())))
+        box.setdefault(key,rows)
+    out = []
+    for key,rows in asked.items():
+        if key in solved:
+            task,answer = ("\n\n".join(s["text"] for s in part) for part in (rows,solved[key]))
+            out.append((rows[0]["title"],task,answer,[],rows[0],solved[key][0]))
+    return out
+
+
 def recipes(sections):
     """[(title, problem, solution, hints, section)] for a problem followed by its solution."""
     out = []
@@ -499,7 +526,7 @@ def find(units,sections,lang="es"):
         about[u["id"]] = count
     top = {k:max(count.values(),default=0) for k,count in about.items()}
     home = {s["id"]:u["id"] for u in shown for s in u["sections"]}
-    found = recipes(sections)
+    found = recipes(sections)+recorded(sections)
     # A program used everywhere (systemctl, mount) does not say what an exercise is about.
     uses = Counter(c for *_,t in found for c in set(commands(t["text"])))
     general = {c for c,n in uses.items() if n>max(3,0.06*len(found))}

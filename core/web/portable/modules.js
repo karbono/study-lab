@@ -136,26 +136,32 @@ window.StudyModules = ctx => {
     return parts.join(" · ");
   }
   function chapterRow(u) {
-    const at = units().indexOf(u), fresh = updated(u), ok = done(u) && !fresh, isNext = u === nextUnit();
+    const at = units().indexOf(u), fresh = updated(u), ok = done(u) && !fresh, isNext = u === nextUnit(), seen = !ok && !fresh && !!ctx.state().read?.["seen:" + u.id];
     const meta = unitMeta(u);
     const noteRow = (fresh || meta)
       ? el("span", "ch-meta",
           fresh ? pill(t("Updated since you read it", "Actualizado desde que lo leíste"), "warn") : null,
           meta ? el("span", "ch-meta-txt", meta) : null)
       : null;
-    const b = el("button", "chapter unit-tile" + (ok ? " done" : fresh ? " warn" : "") + (isNext ? " now" : ""),
+    const b = el("button", "chapter unit-tile" + (ok ? " done" : fresh ? " warn" : "") + (isNext ? " now" : "") + (seen ? " seen" : ""),
       el("span", "n", fresh ? "!" : ok ? "✓" : String(at + 1)),
       el("span", "ch-body", el("b", "", u.title), noteRow),
-      el("span", "ch-end", isNext ? pill(t("Next", "Siguiente"), "accent") : null, u.minutes ? el("span", "t", StudyAcademy.time(u.minutes)) : null, el("span", "ch-arrow", icon("chevron"))));
+      el("span", "ch-end", seen ? pill(t("Viewed", "Visto"), "quiet") : null, isNext ? pill(t("Next", "Siguiente"), "accent") : null, u.minutes ? el("span", "t", StudyAcademy.time(u.minutes)) : null, el("span", "ch-arrow", icon("chevron"))));
     b.type = "button";
     b.onclick = () => ctx.show("path", u.id);
     if (ok) b.setAttribute("aria-label", u.title + " · " + t("done", "hecho"));
     return b;
   }
-  function path(id) {
+  function settingsLink() {
+    const b = btn(t("Course settings", "Ajustes del curso"), () => ctx.show("settings"));
+    b.className = "btn stage-ghost chapter-settings";
+    b.prepend(icon("settings"));
+    return b;
+  }
+  function path(id, shell) {
     if (id !== undefined) { ui.unit = id; ui.tab = "first"; ui.sideLab = ""; }
     const u = units().find(x => x.id === ui.unit);
-    if (u) return unitView(u);
+    if (u) return unitView(u, shell);
     const all = units(), count = all.filter(done).length, next = nextUnit(), groups = themes();
     const go = next ? btn("", () => ctx.openChapterTransition ? ctx.openChapterTransition(next.id, null) : ctx.show("path", next.id), true, { id: "next-chapter" }) : null;
     if (go) { go.className = "btn"; go.append(icon("play"), count ? t("Continue", "Seguir") : t("Start", "Empezar")); }
@@ -176,7 +182,7 @@ window.StudyModules = ctx => {
       } : null,
       livingOverlay: true,
       title: t("Topics", "Temas"),
-      more: [go, sees("summary") ? btn(t("Download notes", "Descargar apuntes"), () => ctx.saveNotes(), false, { id: "save-notes" }) : null],
+      more: [go, sees("summary") ? btn(t("Download notes", "Descargar apuntes"), () => ctx.saveNotes(), false, { id: "save-notes" }) : null, settingsLink()],
       sub: [subText],
     });
     if (!groups) return ctx.view.append(el("div", "chapters", all.map(chapterRow)));
@@ -215,8 +221,16 @@ window.StudyModules = ctx => {
         el("span", "ch-idx-n", fresh ? "!" : ok ? "✓" : String(i + 1)),
         el("span", "ch-idx-t", x.title));
       b.type = "button";
+      b.dataset.unit = x.id;
       if (cur) b.setAttribute("aria-current", "page");
-      b.onclick = () => ctx.show("path", x.id);
+      b.onclick = () => {
+        if (b.hasAttribute("aria-current")) {
+          const menu = b.closest("details");
+          if (menu) menu.open = false;
+          return;
+        }
+        ctx.show("path", x.id);
+      };
       return b;
     };
     const bar = el("span", "bar", el("i"));
@@ -226,15 +240,19 @@ window.StudyModules = ctx => {
       el("div", "ch-idx-head", el("strong", "", t("Course index", "Índice del curso")), el("span", "muted small", doneCount + "/" + all.length)),
       bar, body);
   }
-  function unitView(u) {
+  function unitView(u, shell) {
+    if (ctx.state().read && !ctx.state().read["seen:" + u.id]) {
+      ctx.state().read["seen:" + u.id] = true;
+      ctx.save(false);
+    }
     const all = units(), at = all.indexOf(u), group = themeOf(u), mine = k => labs().filter(l => l.unit === u.id && l.kind === k), exam = ctx.meta()?.plan?.goal === "exam";
     const prev = all[at - 1], after = all[at + 1];
     stage({ size: "mid", picture: photo(u), vtClass: "stage-vt-chapter", title: u.title, back: { label: t("Topics", "Temas"), go: () => window.StudyLiving ? window.StudyLiving.transition(() => ctx.show("path", "")) : ctx.show("path", "") },
       sub: [[group ? name(group) : "", (group ? t("chapter ", "capítulo ") : t("Chapter ", "Capítulo ")) + (at + 1) + t(" of ", " de ") + all.length, u.minutes ? StudyAcademy.time(u.minutes) : "",
-        done(u) && !updated(u) ? t("Complete", "Completado") : "",
+        done(u) && !updated(u) ? t("Complete", "Completado") : updated(u) ? "" : t("Viewed", "Visto"),
         updated(u) ? t("Updated since you read it", "Actualizado desde que lo leíste") : "",
         u.required ? (exam ? t("On the exam", "Entra en el examen") : t("Essential", "Imprescindible")) : ""].filter(Boolean).join(" · ")],
-      more: [] });
+      more: [settingsLink()] });
     const before = (u.prereqs || []).map(id => all.find(x => x.id === id)).filter(Boolean);
     const prereqs = before.length ? el("div", "chip-row ch-prereqs", info(t("It helps to know", "Conviene saber antes")), before.map(x => {
       const b = btn(x.title, () => ctx.show("path", x.id));
@@ -252,17 +270,50 @@ window.StudyModules = ctx => {
     if (!tabs.some(x => x[0] === ui.tab)) ui.tab = "theory";
     // What the learner wants first goes first, also for whoever goes along the tabs.
     if (tabs.some(x => x[0] === lead)) tabs.unshift(tabs.splice(tabs.findIndex(x => x[0] === lead), 1)[0]);
-    const area = el("div", "lee"), row1 = el("div", "", tabs.map(([k, label]) => {
-      const b = btn(label, () => {
-        ui.tab = k;
-        paint();
-        b.scrollIntoView?.({ behavior: window.StudyFlow?.calm?.() ? "auto" : "smooth", block: "nearest", inline: "nearest" });
-        const top = area.getBoundingClientRect().top - bar.offsetHeight + scrollY - (innerWidth < 900 ? 0 : 68);
-        if (scrollY > top) scrollTo(0, top);
-      });
-      b.dataset.tab = k;
-      return b;
-    })), bar = el("div", "tab seg-tabs", row1);
+    const openQuestionsDialog = () => {
+      const dlg = el("dialog", "ch-q-dialog");
+      dlg.setAttribute("aria-labelledby", "ch-q-dialog-title");
+      const xBtn = el("button", "icon-btn", icon("close"));
+      xBtn.type = "button";
+      xBtn.setAttribute("aria-label", t("Close", "Cerrar"));
+      xBtn.onclick = () => dlg.close();
+      const cancelBtn = btn(t("Close", "Cerrar"), () => dlg.close(), false);
+      let cancelled = false;
+      const goBtn = btn(t("Open question creator", "Abrir creador de preguntas"), async () => {
+        goBtn.disabled = true;
+        try {
+          await ctx.revise("cards", u.id, () => cancelled);
+        } finally {
+          if (dlg.open) dlg.close();
+        }
+      }, true);
+      const heading = el("h2", "", t("Create questions", "Crear preguntas"));
+      heading.id = "ch-q-dialog-title";
+      dlg.append(
+        el("div", "row space", heading, xBtn),
+        p(t("Generate new flashcards and review questions for this chapter.", "Genera nuevas fichas y preguntas de repaso para este capítulo.")),
+        el("p", "muted small", u.title),
+        row(goBtn, cancelBtn),
+      );
+      dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
+      dlg.addEventListener("close", () => { cancelled = true; dlg.remove(); });
+      document.body.append(dlg);
+      dlg.showModal();
+    };
+    const area = el("div", "lee"), row1 = el("div", "", [
+      ...tabs.map(([k, label]) => {
+        const b = btn(label, () => {
+          ui.tab = k;
+          paint();
+          b.scrollIntoView?.({ behavior: window.StudyFlow?.calm?.() ? "auto" : "smooth", block: "nearest", inline: "nearest" });
+          const top = area.getBoundingClientRect().top - bar.offsetHeight + scrollY - (innerWidth < 900 ? 0 : 68);
+          if (scrollY > top) scrollTo(0, top);
+        });
+        b.dataset.tab = k;
+        return b;
+      }),
+      sees("tests") && !ctx.offline() ? Object.assign(btn(t("Create questions", "Crear preguntas"), openQuestionsDialog), { className: "tab-action" }) : null,
+    ].filter(Boolean)), bar = el("div", "tab seg-tabs", row1);
     const syncTabs = () => {
       const max = row1.scrollWidth - row1.clientWidth;
       bar.classList.toggle("can-left", max > 4 && row1.scrollLeft > 4);
@@ -276,6 +327,7 @@ window.StudyModules = ctx => {
     function paint() {
       const render = () => {
         for (const b of row1.children) {
+          if (!b.dataset.tab) continue;
           b.classList.toggle("on", b.dataset.tab === ui.tab);
           b.setAttribute("aria-pressed", String(b.dataset.tab === ui.tab));
         }
@@ -293,7 +345,14 @@ window.StudyModules = ctx => {
     if (!env) loadEnv().then(x => { if (x && area.isConnected) paint(); });
     const actions = row(
       btn(done(u) && !updated(u) ? t("Mark as pending", "Marcar pendiente") : t("Mark complete", "Completar"), () => {
-        ctx.state().units[u.id] = { rev: done(u) && !updated(u) ? 0 : u.rev, at: Date.now() };
+        const nextRev = done(u) && !updated(u) ? 0 : u.rev;
+        const now = Date.now();
+        ctx.state().units[u.id] = { rev: nextRev, at: now };
+        if (nextRev > 0 && Array.isArray(ctx.state().sessions)) {
+          const today = StudyAcademy.iso(new Date(now));
+          const already = ctx.state().sessions.some(x => x.date === today && x.kind === "chapter" && (x.unit ? x.unit === u.id : x.what === u.title));
+          if (!already) ctx.state().sessions.push({ id: now.toString(36), date: today, minutes: 0, what: u.title, kind: "chapter", unit: u.id });
+        }
         ctx.save();
         if (!done(u)) return ctx.show("path", u.id);
         const count = all.filter(done).length, whole = count === all.length;
@@ -310,17 +369,63 @@ window.StudyModules = ctx => {
       if (after) between.children[1].append(el("small", "muted", t("Next", "Siguiente") + " →"), el("b", "", after.title));
       between.setAttribute("aria-label", t("Chapter navigation", "Navegación de capítulos"));
     }
-    const indexRail = el("aside", "pan ch-index-rail", buildChapterIndex(all, u));
-    const indexMobile = el("details", "card ch-index-mobile", el("summary", "", t("Course index", "Índice del curso") + " · " + (at + 1) + "/" + all.length), buildChapterIndex(all, u));
     const foot = el("div", "ch-foot", actions, between, (prev || after) ? el("p", "muted small keys-hint ch-keys", t("Shortcuts: ", "Atajos: "), el("kbd", "", "←"), " / ", el("kbd", "", "→"), " " + t("to move between chapters", "para cambiar de capítulo")) : null);
-    ctx.view.append(el("div", "ch-shell", indexRail, el("div", "ch-main", indexMobile, prereqs, bar, area, foot)));
+    const label = t("Course index", "Índice del curso") + " · " + (at + 1) + "/" + all.length;
+    const content = el("div","chapter-content",prereqs,bar,area,foot);
+    if (shell) {
+      const mobile = shell.querySelector(".ch-index-mobile");
+      const wasOpen = mobile.open;
+      mobile.open = false;
+      const summary = mobile.querySelector("summary");
+      summary.textContent = label;
+      if (wasOpen) summary.focus({preventScroll:true});
+      const count = all.filter(done).length;
+      const byId = new Map(all.map((unit,i)=>[String(unit.id),{unit,i}]));
+      for (const index of shell.querySelectorAll(".ch-idx-inner")) {
+        const buttons = [...index.querySelectorAll(".ch-idx-item")];
+        if (buttons.length !== all.length || buttons.some(b => !byId.has(b.dataset.unit))) {
+          index.replaceWith(buildChapterIndex(all,u));
+          continue;
+        }
+        index.querySelector(".ch-idx-head span").textContent = count+"/"+all.length;
+        index.querySelector(".bar i").style.width = Math.round(count*100/all.length)+"%";
+        for (const button of buttons) {
+          const {unit,i} = byId.get(button.dataset.unit);
+          const fresh = updated(unit), ok = done(unit) && !fresh;
+          button.classList.toggle("now",unit===u);
+          button.classList.toggle("done",ok);
+          button.classList.toggle("warn",fresh);
+          if (unit===u) button.setAttribute("aria-current","page");
+          else button.removeAttribute("aria-current");
+          const number = button.firstChild, text = fresh ? "!" : ok ? "✓" : String(i+1);
+          if (number.textContent!==text) number.textContent=text;
+        }
+      }
+      shell.querySelector(".chapter-content").replaceWith(content);
+      const rail = shell.querySelector(".ch-index-rail"), current = rail.querySelector(".now");
+      if (current && rail.clientHeight) {
+        const rect = current.getBoundingClientRect(), bounds = rail.getBoundingClientRect();
+        rail.scrollTop += Math.min(0,rect.top-bounds.top)+Math.max(0,rect.bottom-bounds.bottom);
+      }
+    } else {
+      const rail = el("aside", "pan ch-index-rail", buildChapterIndex(all, u));
+      const mobile = el("details", "card ch-index-mobile", el("summary", "", label), buildChapterIndex(all, u));
+      mobile.addEventListener("toggle", () => {
+        if (mobile.open) mobile.querySelector(".now")?.scrollIntoView({block:"nearest"});
+      });
+      ctx.view.append(el("div", "ch-shell", rail, el("div", "ch-main", mobile, content)));
+    }
     if (chKey) document.removeEventListener("keydown", chKey);
     chKey = e => {
       if (!area.isConnected || ctx.page() !== "path") return document.removeEventListener("keydown", chKey);
       // Alt with an arrow is the way back of the browser. Alone, and with nothing else in use, it turns the page.
-      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.target !== document.body || document.body.classList.contains("session-on")) return;
-      if (e.key === "ArrowLeft" && prev) { e.preventDefault(); ctx.show("path", prev.id); }
-      else if (e.key === "ArrowRight" && after) { e.preventDefault(); ctx.show("path", after.id); }
+      const rail = e.target.closest?.(".ch-index-rail");
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (!rail && e.target !== document.body) || document.body.classList.contains("session-on")) return;
+      const target = e.key === "ArrowLeft" ? prev : e.key === "ArrowRight" ? after : null;
+      if (!target) return;
+      e.preventDefault();
+      ctx.show("path", target.id);
+      rail?.querySelector(".now")?.focus({preventScroll:true});
     };
     document.addEventListener("keydown", chKey);
   }
@@ -446,8 +551,7 @@ window.StudyModules = ctx => {
       row(ctx.offline() ? null : btn(t("Create", "Crear"), () => ctx.revise("labs", u.id)),
         btn(t("Add material", "Añadir material"), () => location.assign("index.html?course=" + encodeURIComponent(ctx.id()) + "&view=add"))));
     const sourcesCard = from.length ? el("details", "card ch-sources-fold", el("summary", "", t("Where it comes from", "De dónde sale") + " · " + from.length), el("ul", "fu", from.map(([k, main]) => el("li", main ? "main" : "", el("span", "", k))))) : null;
-    const questions = sees("tests") && !deck.length && !ctx.offline() ? row(btn(t("Create questions", "Crear preguntas"), () => ctx.revise("cards", u.id))) : null;
-    const all = [probe, workbench, deck.length && ctx.ask && sees("tests") ? quiz : questions, none, sourcesCard].filter(Boolean);
+    const all = [probe, workbench, deck.length && ctx.ask && sees("tests") ? quiz : null, none, sourcesCard].filter(Boolean);
     return all.length ? el("aside", "lat", all) : null;
   }
   // From here to the machine that answers, and what it said last. Without one, how to get it.
@@ -491,9 +595,12 @@ window.StudyModules = ctx => {
       ),
       btn(t("Create explanation", "Crear explicación"), () => ctx.revise("theory", u.id)),
     ) : null;
-    const whole = el("div", "stack reading", u.theory.text ? rich(u.theory.text) : noTheory,
+    const text = u.theory.text || "";
+    const lines = text.split("\n");
+    const fragmented = lines.length >= 10 && lines.filter(l => l.trim() && l.length < 45).length > lines.length/2;
+    const whole = el("div", "stack reading", text ? el("h2","",t("Chapter text","Texto del capítulo")) : null, text ? rich(text) : noTheory,
       u.theory.text ? info(origin(u.theory)) : null, u.theory.sources.length ? excerpt(u.theory.sources) : null);
-    const first = brief && plan()?.main === "summary";
+    const first = brief && (fragmented || plan()?.main === "summary");
     return [brief, first ? detail(t("Read the whole explanation", "Leer la explicación completa"), whole) : whole,
     u.nuances.length ? box(el("h3", "", t("Other sources add", "Otras fuentes añaden")), el("ul", "", u.nuances.map(n =>
       el("li", "", n.text, " ", el("span", "muted small", "· " + sourceName(n.source)))))) : null,
@@ -577,6 +684,7 @@ window.StudyModules = ctx => {
     return msg;
   };
   async function labApi(body) {
+    if (body.action === "configure" && env) body = { previous: env.config, ...body };
     let r;
     try {
       r = await fetch("/api/labs?course=" + encodeURIComponent(ctx.id()), { method: "POST",
@@ -805,6 +913,8 @@ window.StudyModules = ctx => {
     const fail = e => { ui.fault[l.id] = e.message === "Unexpected host"
       ? t("That output comes from another machine. Check the expected hostname.", "Esa salida viene de otra máquina. Revisa el hostname esperado.") : e.message === "Output belongs to another lab"
       ? t("That output is not from this exercise. Copy it from the @@STUDY lines.", "Esa salida no es de este ejercicio. Cópiala desde las líneas @@STUDY.")
+      : e.message === "Direct checks are disabled on this server" ? t("Direct checks are disabled. Reload and check the selected machine and permissions.", "Las comprobaciones directas están desactivadas. Recarga y revisa la máquina seleccionada y los permisos.")
+      : e.message === "machine-selection" ? t("The selected equipment changed. Reload and verify the destination.", "Han cambiado los equipos seleccionados. Recarga y comprueba el destino.")
       : e.message === "machine-driver" ? t("The connector is missing on this server.", "Falta el conector en este servidor.")
       : /^machine-/.test(e.message) ? t("The machine does not answer or does not let Study Lab in. Look at it in Machines.", "La máquina no responde o no deja entrar a Study Lab. Míralo en Máquinas.")
       : t("Could not check: ", "No se pudo comprobar: ") + e.message; redraw(); };
@@ -833,6 +943,7 @@ window.StudyModules = ctx => {
       const gear = l.checks.filter(c => c.type !== "manual").map(c => c.type === "look" || c.type === "query" ? env.devices?.[c.on]?.name : "");
       const onlyGear = gear.length > 0 && gear.every(Boolean), names = [...new Set(gear)];
       const where = onlyGear ? names.length === 1 ? names[0] : t("the equipment", "el equipo") : env.machine && machines.named(env.machine) || byHand && (env.config.guest || env.config.container) || t("the equipment", "el equipo");
+      const selection = env.selection?.[l.id];
       area.append(btn(t("Check on ", "Comprobar en ") + where, async e => {
         const button = e.currentTarget;
         // A machine or a piece of equipment connected for this needs no second question: the checks only read.
@@ -840,7 +951,7 @@ window.StudyModules = ctx => {
         button.disabled = true;
         status.textContent = t("Checking…", "Comprobando…");
         running.add(l.id);
-        try { await ask({ action: "run", lab: l.id, confirm: ctx.id() + ":" + l.id }, () => running.delete(l.id)); } finally { button.disabled = false; }
+        try { await ask({ action: "run", selection, lab: l.id, confirm: ctx.id() + ":" + l.id }, () => running.delete(l.id)); } finally { button.disabled = false; }
       }, true, { id: "run-" + l.id }));
       // A hint draws the button again, and the program is still running there.
       if (running.has(l.id)) { area.lastChild.disabled = true; status.textContent = t("Checking…", "Comprobando…"); }
@@ -1035,7 +1146,11 @@ window.StudyModules = ctx => {
         date.onchange = () => send({ dates: { [k]: date.value.trim() } });
         return el("div", "source-row" + (old ? " source-old" : ""),
           el("div", "row", el("strong", "", s.title), old ? pill(t("Older than 3 years · ", "Más de 3 años · ") + yr, "warn") : null),
-          row(kind, date));
+          row(kind, date, r.update && !draft.chunks?.length && Object.keys(r.sources).length > 1 ?
+            btn(t("Remove source", "Quitar fuente"), () => {
+              if (confirm(t("Remove from this draft? The original files stay intact. Publish to apply.", "¿Quitar del borrador? Los archivos originales se conservan. Publica para aplicar el cambio.") + "\n" + s.title))
+                send({removeSource:k});
+            }, false, {disabled:busy}) : null));
       }))));
 
     root.append(fillPanel(draft, send.token, busy));
@@ -1455,6 +1570,7 @@ window.StudyModules = ctx => {
       openFill(token); ctx.refresh();
     })));
     content.append(options, status, ways);
+    if (draft.review.spoken && !f.unit) content.append(notesBlock(draft, token, busy, panel));
     if (panel.open && f.preview) ways.append(...render(f.preview));
     const load = () => {
       if (!panel.open) { if (!ways.querySelector("#fill-stop")) sequence = 0; return; }
@@ -1466,6 +1582,43 @@ window.StudyModules = ctx => {
       if (f.focus && panel.isConnected) { f.focus = false; panel.scrollIntoView({ block: "start" }); }
     });
     return panel;
+  }
+  // Chapters that only carry what the teacher said: the AI turns them into notes, to be approved as the rest.
+  function notesBlock(draft, token, busy, panel) {
+    const box_ = el("div", "stack tight"), note = el("div", "small");
+    note.setAttribute("role", "status");
+    const go = btn(t("Write notes with your AI", "Redactar apuntes con tu IA"), () => run("start"), false, { disabled: true, id: "notes-start" });
+    const extra = el("div", "small muted");
+    box_.append(el("strong", "", t("Chapters that are only the class as spoken", "Capítulos que son la clase tal como se habló") + " · " + draft.review.spoken), extra, row(go), note);
+    const send = op => ctx.fillRequest({ token, op, clean: true });
+    async function run(op) {
+      try {
+        if (op === "start") go.disabled = true;
+        const data = await send(op);
+        if (!box_.isConnected) return;
+        if (data.running) {
+          go.disabled = true;
+          note.textContent = t("Chapters processed", "Capítulos procesados") + " · " + data.done + "/" + data.total;
+          if (!box_.querySelector("#notes-stop")) box_.append(btn(t("Stop", "Parar"), () => send("stop"), false, { id: "notes-stop" }));
+          setTimeout(() => { if (box_.isConnected) run("poll"); }, 1500);
+        } else if (op === "preview") {
+          go.disabled = busy || !data.connected || !data.remaining || !data.count;
+          extra.textContent = data.connected
+            ? t("Queries", "Consultas") + " · " + data.queries + " · " + t("Left today", "Quedan hoy") + " · " + data.remaining + ". " +
+              t("Sends the transcripts to your AI; free services may keep them to train their models.", "Envía las transcripciones a tu IA; los servicios gratuitos pueden guardarlas para entrenar sus modelos.")
+            : t("Connect an AI in More → Your AI. Gemini, Groq and OpenRouter have free keys, and Ollama runs on your own machine.",
+              "Conecta una IA en Más → Tu IA. Gemini, Groq y OpenRouter dan claves gratuitas, y Ollama funciona en tu propio equipo.");
+        } else {
+          if (data.error) ui.notesNote = ctx.ai.why(data.error);
+          ctx.refresh();
+        }
+      } catch (e) { note.textContent = e.message; }
+    }
+    if (ui.notesNote) { note.textContent = ui.notesNote; ui.notesNote = ""; }
+    const load = () => { if (panel.open && box_.isConnected && !box_.dataset.loaded) { box_.dataset.loaded = "1"; run("preview"); } };
+    panel.addEventListener("toggle", load);
+    if (panel.open) requestAnimationFrame(load);
+    return box_;
   }
   function aiPanel(draft, token, apply) {
     const status = info(ui.note || "");

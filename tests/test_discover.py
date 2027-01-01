@@ -128,6 +128,19 @@ class Discover(Case):
                 discover.search(bad)
         self.assertEqual(net.asked,[])
 
+    def test_five_free_materials_with_four_unavailable_then_retry(self):
+        meta = dict(metadata=dict(title="Libro",licenseurl=BY_SA,mediatype="texts",year="2025"),
+                    files=[dict(name="libro.pdf",size="4")])
+        picks = [dict(site="archive",ref=f"libro-{i}") for i in range(5)]
+        self.net(archive=lambda url,data: (meta if url.endswith("libro-0") else {}) if "/metadata/" in url else b"book")
+        first = self.collect(picks)
+        self.assertEqual((first["state"],len(first["brought"]),len(first["failed"])),("done",1,4))
+        self.assertEqual(set(first["failed"]),set(first["reasons"]))
+        self.net(archive=lambda url,data:meta if "/metadata/" in url else b"book")
+        second = self.collect([p for p in picks if p["ref"] in first["failed"]])
+        self.assertEqual(len(second["brought"]),4)
+        self.assertEqual(len(list((self.root/"free").rglob("*.pdf"))),5)
+
     def test_book_keeps_order_author_and_licence(self):
         self.net(wikibooks=wiki)
         j = self.collect([dict(site="wikibooks",ref="es:Libro")])

@@ -65,7 +65,9 @@ test("the course page records the address and lets Back close a layer first", ()
 test("removing a course asks with its title and the academy can bring it back", () => {
   const app = fs.readFileSync(path.join(__dirname, "../core/web/portable/app.js"), "utf8");
   const academy = fs.readFileSync(path.join(__dirname, "../core/web/academy.js"), "utf8");
-  assert.match(app, /id: "aside-course"/);
+  for (const id of ["aside-course", "delete-course"]) {
+    assert.equal(app.split('id: "' + id + '"').length - 1, 1);
+  }
   assert.match(app, /¿Quitar «\$\{title\}»\?/);
   assert.match(app, /id: "aside-restore"/);
   assert.match(academy, /Recuperar /);

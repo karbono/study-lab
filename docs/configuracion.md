@@ -13,6 +13,7 @@ Los ajustes van en un fichero `.env` junto a `compose.yml`. Después de cambiarl
 | `STUDY_LISTEN` | Dirección en la que escucha | `127.0.0.1` (solo este equipo) |
 | `STUDY_HOSTS` | Otros nombres o direcciones con los que la abres, separados por comas | Ninguno |
 | `STUDY_INBOX_PATH` | Carpeta con tu material | `./inbox` |
+| `STUDY_LIBRARY_PATH` | Biblioteca de cursos y libros, solo lectura. Vacía, el botón no aparece | `./library` |
 | `STUDY_DEFAULT_LAB` | Práctica sugerida: `theory`, `ssh`, `docker`, `kubernetes`, `openshift` o `proxmox` | `theory` |
 | `COMPOSE_PROFILES` | `lab` añade la máquina de prácticas | Ninguno |
 | `STUDY_ENABLE_CHECKS` | `0` prohíbe ejecutar nada en las máquinas. `1` lo permite también con los perfiles de [laboratorios](../providers/README.md#para-administradores-perfiles-y-línea-de-órdenes) | Solo en máquinas conectadas |
@@ -67,6 +68,8 @@ Para Kubernetes, OpenShift y otros perfiles, mira [los perfiles](../providers/RE
 
 Cada subcarpeta de `inbox/` aparece como opción en **Crear curso**. Para usar otro sitio, pon una ruta absoluta en `STUDY_INBOX_PATH`. Se monta en solo lectura y el usuario 10001 del contenedor tiene que poder leerla. Los originales no se tocan: solo se guarda el texto extraído.
 
+`STUDY_LIBRARY_PATH` es la biblioteca. También va en solo lectura. Si la carpeta no existe o no tiene cursos ni libros, **Desde mi biblioteca** no se muestra. Para un disco pequeño, copia antes solo el texto con `python3 core/importer/corpus.py mirror`, eligiendo carpetas (por ejemplo sin `books/archive`). El temario reunido se guarda en el volumen de progreso, no en la biblioteca ni en `inbox/`.
+
 ## Transcribir vídeo y audio
 
 Los subtítulos se usan tal cual. Para transcribir lo que no los tenga, construye con Whisper y marca la opción al crear el curso. Necesita memoria y tiempo, y descarga un modelo.
@@ -117,15 +120,11 @@ STUDY_GGUF=/models/model.gguf
 
 ## Conectores
 
-La app no descarga de plataformas de cursos ni trae herramientas para hacerlo. Si tienes un programa tuyo que puedas usar, puedes conectarlo: indica sus fuentes en `STUDY_DOWNLOADERS` (nombres admitidos: `github`, `youtube`, `udemy`, `oreilly`, `learnworlds`) y pon un ejecutable por nombre en una carpeta privada, fuera de la app y de la entrada.
+En **Crear curso → Tu material**, abre la biblioteca en [este equipo](http://127.0.0.1:8010/portable/index.html?view=create&mode=own&library=1). Ajusta el puerto si lo has cambiado.
 
-Cada ejecutable recibe una dirección HTTPS y una carpeta vacía. Debe comprobar la dirección y sus redirecciones, guardar ahí los archivos y terminar con código 0 solo si ha ido bien. La web solo apunta las peticiones. Un proceso aparte, sin privilegios, las hace:
-
-```sh
-python3 core/importer/downloads.py --queue /ruta/a/la/cola --inbox /ruta/a/inbox --adapters /ruta/a/los/conectores
-```
-
-La cola es la carpeta `.queue` del volumen de progreso, que pertenece al usuario 10001. Con Docker, ese proceso necesita acceso al volumen y una carpeta de entrada en la que pueda escribir.
+- **Udemy**. Carga `tools/udemy-extension` en Chrome desde `chrome://extensions` → Modo desarrollador → Cargar descomprimida. Recarga Study Lab en localhost o 127.0.0.1. Inicia sesión en www.udemy.com, pega el enlace del curso y pulsa **Solicitar descarga**. Confirma la dirección local y el curso. Solo se importan archivos descargables de tu matrícula, sin DRM. Los enlaces temporales se procesan en memoria. Si se interrumpe el servidor, vuelve a solicitar el curso.
+- **Nextcloud 29 o posterior**. Comparte únicamente la carpeta autorizada en modo lectura. En **Carpeta compartida** pega el enlace HTTPS de carpeta `https://dominio/s/…` y la contraseña del enlace si existe. La app la envía al servidor de Study Lab durante la consulta. Usa tu instalación local o una conexión HTTPS de confianza. Pulsa **Explorar** y **Añadir** para copiar un archivo o carpeta. Se admiten hasta 100 carpetas, 2000 archivos y 4 GiB por archivo. Para servidores privados o sin WebDAV público usa **Abrir para descargar** y sube los archivos, o sincroniza la carpeta en tu equipo.
+- **Biblioteca y solicitudes**. Define `STUDY_LIBRARY_PATH` en .env con una carpeta local o sincronizada de solo lectura (por defecto `./library`). Usa un índice de material autorizado `_catalogo/catalogo.json.gz` y, opcionalmente, un catálogo de metadatos `oreilly.json`. Los cambios se leen al buscar. Las solicitudes se guardan en este servidor y no se envían a terceros. Consulta [formatos y conectores](../adapters/README.md).
 
 ## Copias
 

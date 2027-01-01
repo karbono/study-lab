@@ -206,11 +206,16 @@ window.StudyAI = (t, request, source) => {
       out.replaceChildren(node("div","ai-reply",rich(text)));
       if (!pending.has(remote)) remote.replaceChildren();  // a question on its way keeps its Stop button
       const center = panel.closest(".session-center");
-      if (center) {
-        const q = center.querySelector(".session-q"), top = center.getBoundingClientRect().top;
-        if (q) center.scrollTop += q.getBoundingClientRect().top-top-8;
+      if (!center) out.scrollIntoView?.({block:"nearest"});
+      else {
+        const bounds = center.getBoundingClientRect(), reply = out.getBoundingClientRect();
+        if (panel.closest(".recall-card")) {
+          // Keep the controls in reach while revealing the beginning of a long reply.
+          const bottom = Math.min(reply.bottom, reply.top + 64);
+          center.scrollTop += Math.max(0, bottom - bounds.bottom);
+        } else if (reply.top < bounds.top || reply.bottom > bounds.bottom)
+          center.scrollTop += reply.top - bounds.top - 12;
       }
-      else out.scrollIntoView?.({block:"nearest"});
     }
     function hint() {
       if (index >= hints.length) return;
@@ -309,8 +314,7 @@ window.StudyAI = (t, request, source) => {
           extras=links;
           panel.refreshCheck();
         }};
-        const center = panel.closest(".session-center");
-        if (center) center.scrollTop=0;
+        if (panel.closest(".session-center")) buttons.scrollIntoView({ block: "nearest" });
       }
       panel.refreshCheck();
     };
@@ -357,7 +361,7 @@ window.StudyAI = (t, request, source) => {
       if (s.small) choices.push(["small",t("Included small model","Modelo pequeño incluido")]);
       const local = ["Ollama","LM Studio"];
       const preset = Object.keys(s.presets).find(k => s.presets[k] === s.url);
-      const kind = select(t("Connection","Conexión"),choices,s.lan || local.includes(preset) ? "lan" : s.kind,() => fields(),{id:"ai-kind"});
+      const kind = select(t("Connection","Conexión"),choices,s.lan || local.includes(preset) ? "lan" : s.kind,() => { output.replaceChildren(); fields(); },{id:"ai-kind"});
       const provider = params?.get("provider");
       if (!message && ["claude", "codex"].includes(provider)) kind.value = provider;
       const limit = input(t("Daily limit","Tope diario"),s.limit,false,{type:"number",id:"ai-limit"});
@@ -367,6 +371,10 @@ window.StudyAI = (t, request, source) => {
       const save = button(t("Save","Guardar"),() => send("save"),true);
       const disconnect = button(t("Disconnect","Desconectar"),() => send("disconnect"));
       disconnect.disabled = s.kind === "off";
+      const clearResult = () => output.replaceChildren();
+      form.addEventListener("input", clearResult);
+      form.addEventListener("change", clearResult);
+      limit.addEventListener("input", clearResult);
       function fields() {
         form.replaceChildren();
         const value = kind.value;

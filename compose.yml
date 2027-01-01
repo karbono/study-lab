@@ -17,7 +17,7 @@ services:
       - STUDY_UPDATE_SOURCE
       - STUDY_DEFAULT_LAB
       - STUDY_ENABLE_CHECKS
-      - STUDY_DOWNLOADERS
+      - STUDY_DOWNLOADERS=${STUDY_DOWNLOADERS-udemy}
       - STUDY_LLAMA
       - STUDY_GGUF
       - STUDY_AI_URL
@@ -28,10 +28,12 @@ services:
       - STUDY_TUTOR_PROMPT
       - STUDY_WHISPER_MODEL
       - STUDY_LINK_DIR=/app/link
+      - STUDY_LIBRARY=/app/library
     volumes:
       - link:/app/link
       - courses:/app/courses
       - progress:/app/progress
+      - ${STUDY_LIBRARY_PATH:-./library}:/app/library:ro
       - ./models:/models:ro
       - ${STUDY_INBOX_PATH:-./inbox}:/app/inbox:ro
     restart: unless-stopped
@@ -53,6 +55,7 @@ services:
     restart: unless-stopped
     pids_limit: 512
     mem_limit: 1g
+
 volumes:
   link:
   courses:

@@ -113,6 +113,28 @@ class DownloaderEndpoints(unittest.TestCase):
                 self._req(base + f"/api/import/jobs/{sub['job']}")
             self.assertEqual(ctx.exception.code, 403)
 
+    def test_external_queue_accepts_only_supported_enabled_providers(self):
+        bridge = self.root / "receive.py"
+        with (
+            patch.dict(os.environ, {"STUDY_DOWNLOADERS": "udemy,oreilly,youtube", "STUDY_DOWNLOADERS_DIR": str(self.adapters)}),
+            patch.object(downloads, "RECEIVER", bridge),
+            patch.multiple(server, PROGRESS=self.progress, API_MODE="auth"),
+            patch.object(server.Handler, "authorized", return_value=True),
+        ):
+            self.assertEqual(downloads.queued_providers(), [])
+            bridge.touch()
+            base = self.serve()
+            with self._req(base + "/api/downloaders") as r:
+                self.assertEqual({x["provider"] for x in json.load(r)["providers"] if x["ready"]}, {"udemy", "oreilly"})
+            for link in ("www.udemy.com/course/demo/", "learning.oreilly.com/library/view/demo/123456/"):
+                with self._req(base + "/api/import/download", "POST", {"url":"https://" + link}) as r:
+                    self.assertEqual(r.status, 202)
+                    job = json.load(r)["job"]
+                with self._req(base + "/api/import/jobs/" + job) as r:
+                    self.assertTrue(json.load(r)["adapterReady"])
+            with patch.dict(os.environ, {"STUDY_DOWNLOADERS": "oreilly"}):
+                self.assertEqual(downloads.queued_providers(), ["oreilly"])
+
     def test_api_downloaders_missing_409_and_cancel(self):
         with (
             patch.dict(os.environ, {"STUDY_DOWNLOADERS": "udemy,oreilly", "STUDY_DOWNLOADERS_DIR": str(self.adapters)}),

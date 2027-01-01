@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Study Lab · Udemy",
+  "description": "Importa los archivos descargables de un curso de tu cuenta de Udemy en tu Study Lab local.",
+  "version": "1.0.0",
+  "permissions": ["scripting"],
+  "host_permissions": ["https://www.udemy.com/*"],
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [{
+    "matches": ["http://localhost/portable/index.html*", "http://127.0.0.1/portable/index.html*",
+                "https://localhost/portable/index.html*", "https://127.0.0.1/portable/index.html*"],
+    "js": ["bridge.js"],
+    "run_at": "document_end"
+  }]
+}

@@ -1,36 +1,21 @@
-# Optional downloader sidecar for Study Lab.
-# Usage:
-#   docker compose -f compose.yml -f compose.downloaders.yml up -d
-# Mount your own executable adapters (udemy, oreilly, learnworlds, youtube, github)
-# into ./adapters. No credentials or cookies are ever baked into the image.
+# Optional private exports and trusted executable adapters.
 services:
   study:
     environment:
-      - STUDY_DOWNLOADERS_DIR=/app/adapters
+      - STUDY_UDEMY_DIR=/app/udemy
     volumes:
+      - ./udemy:/app/udemy:ro
       - ./adapters:/app/adapters:ro
-
   downloaders:
+    build: .
     restart: unless-stopped
-    build:
-      context: .
-    command:
-      - python
-      - core/importer/downloads.py
-      - --queue
-      - /app/progress/.queue
-      - --inbox
-      - /app/inbox
-      - --adapters
-      - /app/adapters
-      - --watch
-      - "15"
+    command: ["python", "core/importer/downloads.py", "--queue", "/app/progress/.queue", "--inbox", "/app/progress/.free", "--adapters", "/app/adapters", "--watch", "10"]
     environment:
-      - STUDY_DOWNLOADERS=${STUDY_DOWNLOADERS:-udemy,oreilly}
-      - STUDY_DOWNLOADERS_DIR=/app/adapters
+      - STUDY_DOWNLOADERS=${STUDY_DOWNLOADERS-udemy}
+      - STUDY_UDEMY_DIR=/app/udemy
     volumes:
       - progress:/app/progress
-      - ${STUDY_INBOX_PATH:-./inbox}:/app/inbox
+      - ./udemy:/app/udemy:ro
       - ./adapters:/app/adapters:ro
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

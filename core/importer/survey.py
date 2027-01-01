@@ -17,7 +17,7 @@ PARTS = ("summary","examples","videos","exercises","tests")  # what a course may
 USES = ("cards","examples","exercises","diagrams","search")
 DEFAULTS = dict(goal="learn",target="",date=None,hours=None,minutes=None,days=5,level="new",videos=None,search="no",ai="no",uses=[],parts=None,main="")
 KINDS = {"pdf":{".pdf"},"ebook":{".epub",".mobi",".azw3",".djvu",".cbz",".cbr"},"web":{".html",".htm",".url"},
-         "notes":{".md",".txt",".rst"},"subtitles":{".vtt",".srt"},"video":{".mp4",".webm",".mkv",".mov"},"audio":{".mp3",".wav",".m4a"},
+         "notes":{".md",".txt",".rst"},"subtitles":{".vtt",".srt"},"video":{".mp4",".webm",".mkv",".mov"},"audio":{".mp3",".wav",".m4a", ".m4b"},
          "image":{".jpg",".jpeg",".png",".webp",".tif",".tiff",".heic"},"office":{".docx",".doc",".odt",".pptx",".ppt",".odp",".xlsx"},"cards":{".apkg"},
          "archive":{".zip",".rar",".7z",".tar",".gz"}}
 MAX_FILES = 20000
@@ -33,7 +33,7 @@ COMMON = dict(
 )
 
 
-def clean(raw):
+def clean(raw,strict=False):
     """The questionnaire. Unknown fields are an error, missing ones take the default."""
     if not isinstance(raw,dict) or set(raw)-set(DEFAULTS):
         raise ValueError("Invalid plan")
@@ -43,6 +43,8 @@ def clean(raw):
             raise ValueError("Invalid plan")
     text = plan["target"]
     if not isinstance(text,str) or len(text)>120 or re.search(r"[\x00-\x1f\x7f]",text) or engine.SECRET.search(text):
+        raise ValueError("Invalid plan")
+    if strict and plan["goal"]=="exam" and not text.strip():
         raise ValueError("Invalid plan")
     if plan["date"] is not None:
         if not isinstance(plan["date"],str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",plan["date"]):

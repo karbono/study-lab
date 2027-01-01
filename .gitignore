@@ -24,3 +24,8 @@ node_modules/
 /vm/.vagrant/
 
 /study-report*
+
+/udemy/
+/library/
+/adapters/*
+!/adapters/README.md

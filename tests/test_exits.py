@@ -62,6 +62,21 @@ class ReloadSingleFileTest(unittest.TestCase):
         catalog.drafts.update(drafts)
         self.tmp.cleanup()
 
+    def test_reload_document_batch(self):
+        old = dict(name="base.md", data=_enc("# Permisos\n\nchmod 640 cambia permisos de lectura y escritura para el grupo."))
+        st, draft = catalog.change("draft", dict(files=[old], id="curso-mix", title="Linux permisos", lang="es", lab="theory", plan=dict(goal="learn")))
+        self.assertEqual(st, 200, draft)
+        raw = b"# Services\n\nUse systemctl enable --now nginx to start the web server and enable automatic startup."
+        st, upload = catalog.change("video", dict(documents=True, files=[dict(name="services.md", size=len(raw))]))
+        self.assertEqual(st, 200, upload)
+        st, part = catalog.change("video", dict(batch=upload["batch"], index=0, offset=0, data=_enc(raw)))
+        self.assertEqual(st, 200, part)
+        request = dict(token=draft["token"], replace="base.md", documentBatch=upload["batch"])
+        self.assertEqual(catalog.change("reload", dict(request, file=old))[0], 400)
+        st, result = catalog.change("reload", request)
+        self.assertEqual(st, 200, result)
+        self.assertEqual(result["added"]["file"], "services.md")
+
     def test_reload_endpoint_is_registered(self):
         self.assertIn("/api/import/reload", server.IMPORT)
         self.assertGreaterEqual(server.LIMITS["/api/import/reload"], 16_000_000)

@@ -10,7 +10,7 @@ let deletingCourse = false;
 let syncBase = null, syncOnline = false, syncTimer = null, syncBusy = false, syncPending = false, syncHeld = false, pendingNotice = "";
 const createState = {
   loaded: false, loading: false, folders: [], free: [], examples: [], saved: [], folder: "", id: "", idTouched: false,
-  title: "", lang: "", lab: "theory", ai: false, transcribe: false,
+  title: "", lang: "", labProviders: ["theory"], ai: false, transcribe: false,
   step: "material", scan: null, plan: null, stage: "review",
   busy: false, publishing: false, revising: false, error: "", draft: null, token: "", publishedId: "", publishedTitle: "",
   made: "", previous: null,
@@ -18,6 +18,8 @@ const createState = {
   selectedPath: null, objectives: [], pathId: "", brought: [], picked: false, none: false, usedFolders: [], kept: null, topicOf: "", publishingExample: "",
   topic: "", seek: [], found: null, keep: [], omit: [], answers: {}, later: [],
   publishedLab: "", publishedPath: "", readyLang: "", readyOpen: "",
+  library: null, libraryTopic: "", libraryPlan: null, libraryError: "", librarySpine: "",
+  libraryLoading: false, librarySig: "", libraryTimer: 0, libraryBusy: false,
 };
 const t = (en, es) => lang === "es" ? es : en;
 function el(tag, cls, ...children) {
@@ -40,7 +42,17 @@ const p = text => el("p", "plain", text);
 const put = (...rest) => view.append(...rest.flat(Infinity).filter(c => c != null && c !== false));
 const info = text => el("small", "muted small", text);
 const kicker = text => el("div", "kicker", text);
-const detail = (label, ...rest) => el("details", "card", el("summary", "", label), ...rest);
+const detail = (label, ...rest) => {
+  const summary = el("summary", "", label);
+  const panel = el("details", "card", summary, ...rest);
+  // Only an explicit opening should scroll, never restoring open panels on refresh.
+  if (page === "target" || page === "telegram") summary.onclick = () => {
+    if (!panel.open) requestAnimationFrame(() => {
+      if (panel.open && panel.isConnected) panel.scrollIntoView({ block: "start" });
+    });
+  };
+  return panel;
+};
 const ring = (n, total) => StudyAcademy.ring(n, total);
 function copyBox(text) {
   const b = btn(t("Copy", "Copiar"), async () => {
@@ -100,8 +112,8 @@ function read(k) {
   try { return localStorage.getItem(k); } catch { return null; }
 }
 function write(k, v) {
-  try { localStorage.setItem(k, v); }
-  catch { $("notice").textContent = t("Browser storage unavailable. Changes may be lost.", "Sin almacenamiento en el navegador. Puedes perder los cambios."); }
+  try { localStorage.setItem(k, v); return true; }
+  catch { $("notice").textContent = t("Browser storage unavailable. Changes may be lost.", "Sin almacenamiento en el navegador. Puedes perder los cambios."); return false; }
 }
 function isPlainObj(v) {
   return !!v && typeof v === "object" && !Array.isArray(v);
@@ -120,7 +132,7 @@ function normalizeState(raw) {
   base.scenarios = isPlainObj(src.scenarios) ? src.scenarios : {};
   base.sessions = Array.isArray(src.sessions) ? src.sessions.filter(x => isPlainObj(x) && /^\d{4}-\d\d-\d\d$/.test(x.date) && Number.isFinite(x.minutes)).slice(-400) : [];
   base.time = isPlainObj(src.time) ? Object.fromEntries(Object.entries(src.time).filter(([d, n]) => /^\d{4}-\d\d-\d\d$/.test(d) && Number.isFinite(n)).slice(-400)) : {};
-  base.timer = isPlainObj(src.timer) && Number.isFinite(src.timer.acc) && (!src.timer.running || Number.isFinite(src.timer.start)) ? { running: !!src.timer.running, start: src.timer.start ?? null, acc: src.timer.acc } : { running: false, start: null, acc: 0 };
+  base.timer = StudyFlow.pausedTimer(id, src.timer, base.time);
   for (const k of ["units", "labs"]) base[k] = isPlainObj(src[k]) ? Object.fromEntries(Object.entries(src[k]).filter(([, v]) => isPlainObj(v))) : {};
   base.hidden = Array.isArray(src.hidden) ? src.hidden.filter(x => typeof x === "string").slice(0, 30) : [];
   base.notes = typeof src.notes === "string" ? src.notes : "";
@@ -128,7 +140,11 @@ function normalizeState(raw) {
     typeof c.question === "string" && typeof c.answer === "string").slice(-100) : [];
   if (!isPlainObj(src.exam) || !Array.isArray(src.exam.items) || !isPlainObj(src.exam.answers) ||
       !isPlainObj(src.exam.marks) || !Number.isFinite(src.exam.end)) delete base.exam;
-  if (!isPlainObj(src.hands) || !Array.isArray(src.hands.items) || !Number.isFinite(src.hands.end)) delete base.hands;
+  if (!isPlainObj(src.hands) || !Array.isArray(src.hands.items) || !Number.isFinite(src.hands.end) ||
+      new Set(src.hands.items).size !== src.hands.items.length ||
+      src.hands.items.some(k => typeof k !== "string") ||
+      (src.hands.results != null && (!isPlainObj(src.hands.results) ||
+        Object.values(src.hands.results).some(r => !Array.isArray(r?.steps) || r.steps.some(step => !isPlainObj(step)))))) delete base.hands;
   base.minutes = slot(src.minutes);
   base.score = typeof src.score === "string" ? src.score : "";
   return base;
@@ -142,8 +158,8 @@ function stableJson(v) {
   if (isPlainObj(v)) return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stableJson(v[k])).join(",") + "}";
   return JSON.stringify(v);
 }
-const syncKey = () => key + "-sync";
-const backupKey = () => key + "-backup";
+const syncKey = () => key + ":sync";
+const backupKey = () => key + ":backup";
 function backups() {
   const raw = localStorage.getItem(backupKey());
   if (!raw) return [];
@@ -153,10 +169,10 @@ function backups() {
   if (!entries.every(e => isPlainObj(e) && isPlainObj(e.state))) throw Error("Invalid history");
   return entries;
 }
-function preserveLocal() {
+function preserveLocal(copy = state) {
   try {
     const history = backups();
-    history.unshift({ at: Date.now(), state });
+    history.unshift({ at: Date.now(), state: copy });
     localStorage.setItem(backupKey(), JSON.stringify(history.slice(0, 10)));
     return true;
   } catch {
@@ -172,15 +188,92 @@ function getSyncMeta() {
     return isPlainObj(m) ? m : {};
   } catch { return {}; }
 }
+// A tab can close after the server commits but before the hash arrives.
+// Only an exact match for our outstanding write permits advancing the base.
+function committedHere(meta, base, remote) {
+  return meta.dirty && (meta.base ?? null) === (base ?? null) && isPlainObj(meta.inFlight) &&
+    stableJson(meta.inFlight) === stableJson(remote);
+}
 function setSyncMeta(patch) {
-  write(syncKey(), JSON.stringify({ ...getSyncMeta(), ...patch }));
+  const meta = { ...getSyncMeta(), ...patch };
+  if (!meta.dirty || Object.hasOwn(patch, "base")) delete meta.inFlight;
+  const stored = write(syncKey(), JSON.stringify(meta));
   paintSync();
+  return stored;
 }
 // Same signal as the RHCSA course: where the progress is right now.
-let storageWarning = "";
+let flightWarning = "", storageWarning = "", retryTimer, pulling = false;
+function retryProgress() {
+  syncOnline = false;
+  paintSync();
+  clearTimeout(retryTimer);
+  if (!syncHeld && !deletingCourse && !catalog.offline)
+    retryTimer = setTimeout(refreshFromServer, 15000);
+}
+let lastStored = null, awaitingWriter = false;
+// A failed save must survive reopening even if only one of the two
+// storage keys is writable. "1" means the snapshot itself is already there.
+const pendingKey = () => key + ":pending";
+let localWarning = "", volatileEdit = false;
+function localSnapshot() {
+  const pending = read(pendingKey());
+  return pending && pending !== "1" ? pending : read(key);
+}
+function storeProgress() {
+  awaitingWriter = false;
+  const snapshot = JSON.stringify(state);
+  if (!write(key, snapshot)) return false;
+  lastStored = snapshot;
+  return true;
+}
+// The dirty flag is shared by tabs. Never submit an old in-memory copy
+// on focus while another tab is still waiting for its save timer.
+function adoptProgress() {
+  if (volatileEdit) return false;
+  const raw = localSnapshot();
+  if (!raw || raw === lastStored) return false;
+  let next;
+  try { next = JSON.parse(raw); } catch { return false; }
+  if (!isPlainObj(next)) return false;
+  state = normalizeState(next);
+  lastStored = raw;
+  syncBase = getSyncMeta().base ?? null;
+  buildDeck();
+  if (page !== "create") refresh();
+  return true;
+}
+async function refreshFromServer() {
+  if (syncBusy || pulling || syncHeld || deletingCourse || !id) return;
+  const adopted = adoptProgress();
+  if ((localWarning || read(pendingKey())) && !persistEdit()) return;
+  if ((adopted || awaitingWriter) && getSyncMeta().dirty) {
+    // Let the writer finish. If it closed, recover its pending save.
+    clearTimeout(retryTimer);
+    awaitingWriter = true;
+    retryTimer = setTimeout(() => {
+      awaitingWriter = false;
+      refreshFromServer();
+    }, 1600);
+    return;
+  }
+  if (syncOnline && getSyncMeta().dirty) {
+    await pushProgress();
+    return;
+  }
+  if (await pullProgress(false)) {
+    buildDeck();
+    if (page !== "create") refresh();
+  }
+}
 function paintSync() {
-  const dot = $("sync-dot"), dirty = !!getSyncMeta().dirty;
-  const [text, cls, title] = catalog.offline || !syncOnline ? [t("Only here", "Solo aquí"), "off", t("No server now. Progress stays in this browser and is sent later.", "Sin servidor ahora. El progreso queda en este navegador y se envía después.")]
+  const dot = $("sync-dot"), meta = getSyncMeta(), dirty = !!meta.dirty;
+  if (flightWarning && (!dirty || meta.inFlight)) {
+    if ($("notice").textContent === flightWarning) $("notice").textContent = "";
+    flightWarning = "";
+  }
+  const [text, cls, title] = localWarning ? [t("Pending", "Pendiente"), "off", localWarning]
+    : flightWarning ? [t("Pending", "Pendiente"), "off", flightWarning]
+    : catalog.offline || !syncOnline ? [t("Only here", "Solo aquí"), "off", t("No server now. Progress stays in this browser and is sent later.", "Sin servidor ahora. El progreso queda en este navegador y se envía después.")]
     : storageWarning ? [t("Disk full", "Disco lleno"), "off", storageWarning]
     : dirty ? [t("Saving…", "Guardando…"), "", t("Sending your progress.", "Enviando tu progreso.")] : [t("Synced", "Sincronizado"), "on", t("Progress is saved on the server.", "El progreso está guardado en el servidor.")];
   dot.textContent = text;
@@ -192,11 +285,91 @@ const conflictNotice = () => t(
   "Server progress loaded. Recover local changes in Notebook → Local copies.",
   "Se cargó la versión del servidor. Recupera tus cambios en Cuaderno → Copias locales.",
 );
+function warnPendingEdit() {
+  localWarning = t("Save pending. Free up browser space and keep this tab open. Export from Notebook before closing.",
+    "Guardado pendiente. Libera espacio en el navegador y mantén abierta esta pestaña. Exporta desde Cuaderno antes de cerrar.");
+  $("notice").textContent = localWarning;
+  paintSync();
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(refreshFromServer, 15000);
+}
+// Both tabs can edit before the first POST. Keep independent fields and
+// retain a recoverable copy whenever both edits touch the same field.
+function reconcileEdit() {
+  const raw = localSnapshot();
+  if (!raw || raw === lastStored) return true;
+  let previous, other;
+  try {
+    previous = normalizeState(JSON.parse(lastStored || "{}"));
+    other = normalizeState(JSON.parse(raw));
+  } catch { return false; }
+  const merged = { ...state };
+  let conflict = false;
+  for (const field of new Set([...Object.keys(previous), ...Object.keys(other)])) {
+    if (field === "__proto__") continue;
+    const was = stableJson(previous[field]), latest = stableJson(other[field]);
+    if (was === latest || stableJson(state[field]) === latest) continue;
+    if (stableJson(state[field]) !== was) {
+      conflict = true;
+    } else if (Object.hasOwn(other, field)) {
+      merged[field] = other[field];
+    } else delete merged[field];
+  }
+  if (conflict) {
+    if (!preserveLocal(other)) return false;
+    pendingNotice = t("Concurrent edits. The other tab's copy is in Notebook → Local copies.",
+      "Ediciones simultáneas. La otra versión está en Cuaderno → Copias locales.");
+    $("notice").textContent = pendingNotice;
+  }
+  const notesChanged = merged.notes !== state.notes;
+  const deckChanged = merged.extra !== state.extra || merged.hidden !== state.hidden;
+  const shownFields = ["read", "scenarios", "units", "labs", "score", "stats", "hidden", "extra", "minutes", "sessions", "reviews", "timer", "hands", "exam", "time"];
+  const paint = shownFields.some(field => stableJson(merged[field]) !== stableJson(state[field]));
+  Object.assign(state, merged);
+  for (const field of Object.keys(state)) if (!Object.hasOwn(merged, field)) delete state[field];
+  syncBase = getSyncMeta().base ?? null;
+  if (deckChanged) buildDeck();
+  // Repaint toggles and badges that still show the copy from before this merge.
+  // The notes field stays put: replacing the page would drop the cursor and the exam clock.
+  if (paint && page !== "create" && typeof refresh === "function" && !refresh.painting) {
+    refresh.painting = true;
+    try { refresh(); }
+    finally { refresh.painting = false; }
+  }
+  if (notesChanged) {
+    const area = document.querySelector('[data-keep="notes-area"]');
+    if (area && area.value !== state.notes) area.value = state.notes;
+  }
+  if (conflict && pendingNotice) $("notice").textContent = pendingNotice;
+  return true;
+}
+function persistEdit() {
+  if (!reconcileEdit()) {
+    volatileEdit = true;
+    warnPendingEdit();
+    return false;
+  }
+  const stored = storeProgress();
+  if (stored && setSyncMeta({ dirty: true })) {
+    if (!localWarning && !read(pendingKey())) return true;
+    if (read(pendingKey())) localStorage.removeItem(pendingKey());
+    if (localWarning && $("notice").textContent === localWarning) $("notice").textContent = "";
+    localWarning = "";
+    volatileEdit = false;
+    paintSync();
+    return true;
+  }
+  clearTimeout(syncTimer);
+  const snapshot = JSON.stringify(state);
+  volatileEdit = !write(pendingKey(), stored ? "1" : snapshot);
+  if (!volatileEdit) lastStored = snapshot;
+  warnPendingEdit();
+  return false;
+}
 // Settings are saved too, but only studying counts as a day of activity.
 function save(studied = true) {
   if (studied) state.time[StudyAcademy.iso()] ??= 0;
-  write(key, JSON.stringify(state));
-  setSyncMeta({ dirty: true });
+  if (!persistEdit()) return;
   if (syncOnline && id && !syncHeld) {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => { pushProgress(); }, 800);
@@ -204,8 +377,32 @@ function save(studied = true) {
 }
 // Before leaving the page, so the academy never shows old figures. Never blocks for long.
 async function leave() {
+  if (state?.timer.running) toggleTimer();
   if (!syncOnline || !id || !state || !getSyncMeta().dirty) return;
   await Promise.race([pushProgress(), new Promise(done => setTimeout(done, 1500))]);
+}
+// Publish the base only after its snapshot was saved. On failure keep the
+// old base so that the next read can retry without a false acknowledgement.
+function storeReceived(hash, dirty = false) {
+  if (!storeProgress() || !setSyncMeta({ base: hash, dirty })) {
+    retryProgress();
+    return false;
+  }
+  syncBase = hash;
+  return true;
+}
+function holdProgress(j) {
+  clearTimeout(retryTimer);
+  syncHeld = true;
+  syncOnline = false;
+  paintSync();
+  pendingNotice = j?.error === "This course no longer exists"
+    ? t("This course no longer exists. What you study here stays only on this device.",
+      "Este curso ya no existe. Lo que estudies aquí se queda solo en este dispositivo.")
+    : t("This course has been set aside. What you study now stays only on this device. You can bring it back from the academy.",
+      "Este curso está apartado. Lo que estudies ahora se queda solo en este dispositivo. Puedes recuperarlo desde la academia.");
+  $("notice").textContent = pendingNotice;
+  return false;
 }
 async function pushProgress() {
   if (deletingCourse || syncHeld || !syncOnline || !id) return false;
@@ -215,10 +412,64 @@ async function pushProgress() {
   }
   syncBusy = true;
   clearTimeout(syncTimer);
+  // Serialize tabs per course. Snapshot only after the previous writer
+  // has published its server hash, including when its response was delayed.
+  try {
+    return await (navigator.locks
+      ? navigator.locks.request(syncKey(), sendProgress)
+      : sendProgress());
+  } catch {
+    retryProgress();
+    return false;
+  } finally {
+    syncBusy = false;
+    if (!syncHeld && syncOnline && syncPending && getSyncMeta().dirty) {
+      syncTimer = setTimeout(() => { pushProgress(); }, 300);
+    }
+    syncPending = false;
+  }
+}
+async function sendProgress() {
+  if (deletingCourse || syncHeld || !syncOnline || localWarning || read(pendingKey())) return false;
+  adoptProgress();
+  const meta = getSyncMeta();
+  // The previous writer may have committed while this tab waited for the lock.
+  // normalizeState would pause its clock; posting that copy moves the server back.
+  if (!meta.dirty) {
+    if (Object.hasOwn(meta, "base")) syncBase = meta.base ?? null;
+    return true;
+  }
+  if (meta.parent === syncBase) syncBase = meta.base;
   const snapshot = JSON.stringify(state);
   const payload = JSON.parse(snapshot);
   const base = syncBase;
-  let held = false;
+  // A refused write must not stay as the snapshot. The next edit is what a
+  // lost response has to match, or this course looks unsynced forever.
+  const flightMatches = meta.inFlight != null && stableJson(meta.inFlight) === stableJson(payload);
+  if (meta.dirty && (meta.base ?? null) === (base ?? null) && !flightMatches &&
+      !setSyncMeta({ inFlight: payload })) {
+    // Without a durable snapshot a second tab cannot identify our commit.
+    flightWarning = t("Sync pending. Check browser storage space and keep this tab open. We will retry.",
+      "Sincronización pendiente. Comprueba el espacio del navegador y mantén abierta esta pestaña. Se reintentará.");
+    $("notice").textContent = flightWarning;
+    paintSync();
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(refreshFromServer, 15000);
+    return false;
+  }
+  function acknowledge(hash) {
+    const adopted = adoptProgress();
+    // normalizeState pauses a running clock in the receiving tab.
+    // Compare the original stored value so a new start stays dirty.
+    const dirty = (adopted ? lastStored : JSON.stringify(state)) !== snapshot;
+    if (!setSyncMeta({ base: hash, dirty, parent: dirty ? base : undefined })) {
+      retryProgress();
+      return false;
+    }
+    syncBase = hash;
+    if (dirty && !adopted) syncPending = true;
+    return true;
+  }
   try {
     const r = await fetch(`/api/progress?course=${encodeURIComponent(id)}`, {
       method: "POST",
@@ -226,7 +477,11 @@ async function pushProgress() {
       body: JSON.stringify({ state: payload, base }),
     });
     const j = await r.json().catch(() => null);
+    if (localWarning || read(pendingKey())) return false;
     if (r.status === 507) {
+      // Only clear our own rejected write, never a newer tab's snapshot.
+      const refused = getSyncMeta();
+      if (committedHere(refused, base, payload)) setSyncMeta({ inFlight: null });
       storageWarning = t("Progress could not be saved. Free up space on the server and keep this tab open.",
         "No se ha podido guardar el progreso. Libera espacio en el servidor y mantén abierta esta pestaña.");
       $("notice").textContent = storageWarning;
@@ -239,55 +494,66 @@ async function pushProgress() {
     }
     // A course set aside or deleted must not be written back into existence.
     if (r.status === 410) {
-      held = true;
-      syncHeld = true;
-      $("notice").textContent = j?.error === "This course no longer exists"
-        ? t("This course no longer exists. What you study here stays only on this device.",
-          "Este curso ya no existe. Lo que estudies aquí se queda solo en este dispositivo.")
-        : t("This course has been set aside. What you study now stays only on this device. You can bring it back from the academy.",
-          "Este curso está apartado. Lo que estudies ahora se queda solo en este dispositivo. Puedes recuperarlo desde la academia.");
-      return false;
+      return holdProgress(j);
     }
-    if (r.ok && j) {
-      syncBase = j.hash ?? syncBase;
-      const stillDirty = JSON.stringify(state) !== snapshot;
-      setSyncMeta({ base: syncBase, dirty: stillDirty });
-      if (stillDirty) syncPending = true;
-      return true;
+    // A faster tab may already have handled this write and saved again.
+    const current = getSyncMeta();
+    if ((r.ok || r.status === 409) && current.base && current.base !== base) {
+      adoptProgress();
+      syncBase = current.base;
+      syncPending = !!current.dirty;
+      paintSync();
+      return !current.dirty;
     }
-    if (r.status === 409 && j) {
+    if (r.ok && typeof j?.hash === "string") {
+      return acknowledge(j.hash);
+    }
+    if (r.status === 409 && isPlainObj(j?.state)) {
+      // The write may have succeeded even if the previous response was lost.
+      if (stableJson(j.state) === stableJson(payload)) {
+        return acknowledge(j.hash);
+      }
+      adoptProgress();
+      if (j.hash && committedHere(current, base, j.state)) {
+        syncBase = j.hash;
+        setSyncMeta({ base: syncBase, dirty: true, parent: base });
+        syncPending = true;
+        return false;
+      }
       if (!preserveLocal()) return false;
       state = normalizeState(j.state);
-      syncBase = j.hash ?? null;
-      write(key, JSON.stringify(state));
-      setSyncMeta({ base: syncBase, dirty: false });
+      storeReceived(j.hash ?? null);
       buildDeck();
       const msg = conflictNotice();
       if (page !== "create") refresh();
       $("notice").textContent = msg;
       return false;
     }
+    retryProgress();
   } catch (err) {
-    if (!navigator.onLine || err instanceof TypeError) {
-      syncOnline = false;
-      paintSync();
-    }
-  }
-  finally {
-    syncBusy = false;
-    if (!held && syncPending && getSyncMeta().dirty) {
-      syncPending = false;
-      syncTimer = setTimeout(() => { pushProgress(); }, 300);
-    }
+    retryProgress();
   }
   return false;
 }
 async function pullProgress(first = false) {
+  if (pulling || syncBusy || syncHeld || deletingCourse) return false;
+  pulling = true;
+  const before = syncBase, beforeRead = localSnapshot();
+  const stale = () => localWarning || read(pendingKey()) || beforeRead !== localSnapshot() || syncBusy || syncHeld || deletingCourse || before !== syncBase;
+  clearTimeout(retryTimer);
   try {
     const r = await fetch(`/api/progress?course=${encodeURIComponent(id)}`, { cache: "no-store" });
-    if (!r.ok) return false;
+    if (stale()) return false;
+    if (r.status === 410) {
+      const error = await r.json().catch(() => null);
+      return stale() ? false : holdProgress(error);
+    }
+    if (!r.ok) throw Error(r.status);
     const j = await r.json();
+    if (stale()) return false;
+    if (j?.state !== null && !isPlainObj(j?.state)) throw Error("Invalid progress");
     syncOnline = true;
+    paintSync();
     const meta = getSyncMeta();
     const prevBase = first ? (meta.base ?? null) : syncBase;
     const dirty = !!meta.dirty;
@@ -308,6 +574,12 @@ async function pullProgress(first = false) {
       return false;
     }
     if (dirty) {
+      if (srvHash && committedHere(meta, prevBase, srvState)) {
+        syncBase = srvHash;
+        setSyncMeta({ base: srvHash, dirty: true, parent: prevBase });
+        await pushProgress();
+        return false;
+      }
       const normalizedSrv = normalizeState(srvState);
       if (stableJson(normalizedSrv) === stableJson(state)) {
         syncBase = srvHash;
@@ -316,9 +588,7 @@ async function pullProgress(first = false) {
       }
       if (!preserveLocal()) return false;
       state = normalizedSrv;
-      syncBase = srvHash;
-      write(key, JSON.stringify(state));
-      setSyncMeta({ base: srvHash, dirty: false });
+      storeReceived(srvHash);
       pendingNotice = conflictNotice();
       return true;
     }
@@ -338,10 +608,7 @@ async function pullProgress(first = false) {
       if (state.score) merged.score = state.score;
       merged.minutes = state.minutes;
       state = merged;
-      syncBase = srvHash;
-      write(key, JSON.stringify(state));
-      setSyncMeta({ base: srvHash, dirty: true });
-      await pushProgress();
+      if (storeReceived(srvHash, true)) await pushProgress();
       return true;
     }
     if (prevBase == null && hasLocalProgress(state) && stableJson(state) !== stableJson(normalizedSrv)) {
@@ -349,12 +616,16 @@ async function pullProgress(first = false) {
       pendingNotice = conflictNotice();
     }
     state = normalizedSrv;
-    syncBase = srvHash;
-    write(key, JSON.stringify(state));
-    setSyncMeta({ base: srvHash, dirty: false });
+    storeReceived(srvHash);
     return true;
   } catch {
+    if (!stale()) retryProgress();
     return false;
+  } finally {
+    pulling = false;
+    // A local edit can invalidate a reconnect GET after its timer was cleared.
+    if (!syncOnline && !syncHeld && !deletingCourse && !localWarning &&
+        !read(pendingKey()) && getSyncMeta().dirty && beforeRead !== localSnapshot()) retryProgress();
   }
 }
 async function fetchScenarios(cid) {
@@ -421,6 +692,7 @@ async function fetchCourseOverview(cid) {
       title: meta.title || cid,
       lang: meta.lang || "en",
       lab: meta.labProvider || "theory",
+      labProviders: meta.labProviders,
       examCode: meta.examCode || "",
       lessons: Array.isArray(lessons) ? lessons : [],
       cards: Array.isArray(cardsData) ? cardsData : [],
@@ -551,10 +823,17 @@ function syncTheme() {
   let meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = theme === "dark" ? "#10151e" : "#eef4fc";
 }
+// Labs, scenarios and a hands-on exam stay on the clock while the terminal is in front.
+// A question mock and the rest of the pages pause when the window is left.
+function markClock() {
+  const practical = page === "labs" || page === "scenarios" || (page === "mock" && state && state.hands && !state.hands.results);
+  if (document.body) document.body.dataset.clock = practical ? "lab" : "theory";
+}
 function chrome() {
   let prefs;
   try { prefs = JSON.parse(read("cover:"+id)); } catch {}
   document.body.dataset.page = page;
+  markClock();
   document.body.classList.toggle("no-side", !inside());
   if (page !== "academy") appearance = studyStyle(id ? courseMeta : null, id ? prefs : null);
   document.documentElement.lang = lang;
@@ -619,13 +898,39 @@ function navigation(current) {
   let group = "";
   const add = [];
   if (courseMeta) {
-    const b = btn("", () => location.assign("index.html?course=" + encodeURIComponent(id) + "&view=add"), false, { id: "add-material" });
+    const b = btn("", () => {
+      if (createState.busy || createState.publishing || createState.waiting) {
+        $("notice").textContent = t("Wait for the current operation to finish.", "Espera a que termine la operación actual.");
+        return;
+      }
+      if (page === "create" && placeAdd) { setMenu(false); return; }
+      if (createState.draft || hasOwnInput() || createState.brought.length || createState.picked) {
+        if (!confirm(t("Leave the current selection and add material to this course?", "¿Dejar la selección actual y añadir material a este curso?"))) return;
+      }
+      placeAdd = true;
+      Object.assign(createState, {
+        revising: false, draft: null, token: "", error: "", touched: false,
+        files: [], notes: "", links: "", scan: null, found: null,
+        keep: [], omit: [], answers: {}, later: [], brought: [],
+        picked: false, none: false, previous: null, step: "material",
+        publishedId: "", publishedTitle: "", importFocused: false,
+        materialUse: "study", directAdd: false,
+      });
+      show("create", "", { top: true });
+      setMenu(false);
+    }, false, { id: "add-material" });
     const added = t("Add material", "Añadir material");
     b.append(el("span", "nav-ic", icon("create")), el("span", "nav-label", added));
     b.dataset.tip = added;
     b.style.setProperty("--c", "#2fbf88");
     if (current === "create" && placeAdd) b.setAttribute("aria-current", "true");
     add.push(b);
+    const manage = btn("", () => show("settings"), false, {id:"course-settings"});
+    const label = t("Course settings","Ajustes del curso");
+    manage.append(el("span","nav-ic",icon("settings")),el("span","nav-label",label));
+    manage.dataset.tip = label;
+    if (current === "settings") manage.setAttribute("aria-current","true");
+    add.push(manage);
   }
   // Settings and help open from «More», like the theme.
   for (const [g, k, ic, color, label] of visible) {
@@ -660,8 +965,10 @@ function academyMenu(current) {
   };
   const create = link(t("Create course", "Crear curso"), "create", "#2fbf88", "index.html?view=create", current === "create");
   create.id = "btn-create-course";
+  const importLink = link(t("Import course", "Importar curso"), "download", "#7db4ff", "index.html?view=create&import=1", false);
+  importLink.id = "btn-import-course-nav";
   const list = StudyAcademy.links();
-  $("nav").replaceChildren(link(t("Academy", "Academia"), "academy", "#4f9cf0", "index.html", current === "academy"), create,
+  $("nav").replaceChildren(link(t("Academy", "Academia"), "academy", "#4f9cf0", "index.html", current === "academy"), create, catalog.offline ? "" : importLink,
     ...(list.length ? [el("div", "nav-group", t("Courses", "Cursos")), ...list] : []));
 }
 function offlineFallback(host, retryFn) {
@@ -719,6 +1026,7 @@ const EXTRA = {
   faq: () => ["howto", t("FAQ & guide", "FAQ y guía"), t("Answers about courses, folders, downloaders, AI, machines, SSH, Proxmox, keys, cloud backups, and Telegram bots.", "Respuestas sobre cursos, carpetas, descargadores, IA, máquinas, SSH, Proxmox, claves, copia en la nube y bots de Telegram.")],
   ai: () => ["spark", t("Your AI", "Tu IA"), t("Choose who helps you study.", "Elige quién te ayuda a estudiar.")],
   updates: () => ["updates", t("Updates", "Actualizaciones"), t("Your version and what the new ones bring.", "Tu versión y lo que traen las nuevas.")],
+  telegram: () => ["chat", t("Telegram", "Telegram"), t("Connect a bot, choose topics per course, send notes or quizzes and set a schedule.", "Conecta un bot, elige temas por curso, envía apuntes o quizzes y programa un horario.")],
   backup: () => ["backup", t("Your private copy", "Tu copia privada"), t("Courses, progress and notes in a repository that is only yours.", "Cursos, progreso y notas en un repositorio solo tuyo.")],
 };
 // Each page has its photo. The ones without their own use the cover of the course.
@@ -740,7 +1048,7 @@ function destination(next, q) {
   const viewName = next === "create" && placeAdd ? "add" : next === "academy" ? "" : (next || "");
   const item = viewName === "path" ? (q === undefined ? placeItem : String(q || "")) : viewName === "labs" ? placeLab : "";
   const query = viewName === "find" ? (q === undefined ? placeQuery : String(q || "")) : "";
-  const loose = !id && ["create", "add", "credits", "faq", "backup", "reports", "inbox", "updates", "ai", "target", ""].includes(viewName);
+  const loose = !id && ["create", "add", "credits", "faq", "backup", "telegram", "reports", "inbox", "updates", "ai", "target", ""].includes(viewName);
   return StudyPlaces.place({ course: loose ? "" : (id || ""), view: viewName, item, q: query });
 }
 function hrefOf(dest) {
@@ -884,6 +1192,9 @@ function show(next, q, opts = false) {
     else vtActive = false;
     return;
   }
+  // Keep the index, focus and scroll position across chapters of the same course.
+  const chapter = page === "path" && next === "path" && q && course.units?.some(u=>u.id===q)
+    ? viewEl.querySelector(".ch-shell") : null;
   const myEpoch = ++epoch;
   clearInterval(timer);
   keyFn = null;
@@ -895,27 +1206,34 @@ function show(next, q, opts = false) {
   if (createState.busy && page !== "create") StudyAcademy.watch(() => page === "create");
   if (!stay || pendingNotice) $("notice").textContent = "";
   document.body.dataset.page = next;
+  markClock();
   navigation(next);
   const [, label, sub] = EXTRA[next]?.() || (([, k, , , name, text]) => [k, name, text])(NAV().find(x => x[1] === next) || ["", "", "", "",
-    createState.draft?.doubts?.length ? t("Confirm material", "Confirmar material") : createState.draft ? t("Review draft", "Revisar borrador") : placeAdd ? t("Add material", "Añadir material") : t("Create a course", "Crear un curso"),
+    createState.draft?.doubts?.length ? t("Confirm material", "Confirmar material") : placeAdd ? (createState.draft ? t("Add to course", "Añadir al curso") : t("Add material", "Añadir material")) : createState.draft ? t("Review draft", "Revisar borrador") : params.has("import") ? t("Import", "Importar") : t("Create a course", "Crear un curso"),
     t("Several sources in, one course out. You decide what is published.", "Entran varias fuentes y sale un curso. Tú decides qué se publica.")]);
   if ((!stay || opt.chrome) && !["plan", "path"].includes(next)) StudyAcademy.stage({ picture: scene(next), title: label, sub });
   document.title = label + " · " + (course?.title || "Study Lab");
   const handlers = {
-    plan, videos: () => videoLessons(q), path: () => modules.path(q !== undefined ? q : (stay || opt.quiet ? undefined : "")), lessons, scenarios: scenariosView, practice, recall: () => Array.isArray(q) ? drill(q) : q && Array.isArray(q.queue) ? drill(q.queue, false, q.seconds || 0) : drill(due()), mock, find: () => find(q || ""), notes, weak,
+    plan, videos: () => videoLessons(q), path: () => modules.path(q !== undefined ? q : (stay || opt.quiet ? undefined : ""), chapter), lessons, scenarios: scenariosView, practice, recall: () => Array.isArray(q) ? drill(q) : q && Array.isArray(q.queue) ? drill(q.queue, false, q.seconds || 0) : drill(due()), mock, find: () => find(q || ""), notes, weak,
     sessions, reference, settings, help, create, labs: modules.labs, target: modules.target, coverage: modules.coverage,
-    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()), faq: () => put(StudyGuide.faq({ lang: () => lang, catalog, openGuide: () => StudyGuide.open({ lang: () => lang, catalog }) })), ai: () => put(ai.settings({input,select,box,head,kicker,icon,lang:()=>lang,catalog,params})), reports: () => put(StudyReports.page()), inbox: () => put(StudyReports.page(true)), backup: () => put(backup()), updates: () => put(updates())
+    practise: () => put(StudyAcademy.doors(doors("practise"))), exams: () => put(StudyAcademy.doors(doors("exams"))), credits: () => put(StudyAcademy.credits()), faq: () => put(StudyGuide.faq({ lang: () => lang, catalog, openGuide: () => StudyGuide.open({ lang: () => lang, catalog }) })), ai: () => put(ai.settings({input,select,box,head,kicker,icon,lang:()=>lang,catalog,params})), reports: () => put(StudyReports.page()), inbox: () => put(StudyReports.page(true)), backup: () => put(backup()), telegram: () => put(telegram()), updates: () => put(updates())
   };
   const renderIntoFrag = () => {
     const frag = document.createDocumentFragment();
     const prevView = view;
     view = frag;
-    try { handlers[next](); }
+    try {
+      if (next === "labs" || next === "target" || next === "scenarios") practiceOptions();
+      handlers[next]();
+    }
     finally { view = prevView; }
     if (epoch !== myEpoch) return null;
     return frag;
   };
-  if (stay) {
+  if (chapter) {
+    handlers.path();
+    if (epoch !== myEpoch) return;
+  } else if (stay) {
     StudyFlow.still(viewEl, renderIntoFrag);
     if (epoch !== myEpoch) return;
   } else {
@@ -937,6 +1255,8 @@ function show(next, q, opts = false) {
     $("notice").textContent = pendingNotice;
     pendingNotice = "";
   }
+  if (localWarning) $("notice").textContent = localWarning;
+  if (flightWarning && !$("notice").textContent) $("notice").textContent = flightWarning;
   recordPlace(next, q, prevScrollY);
   if (!stay) {
     if (restoreScroll) {
@@ -944,10 +1264,13 @@ function show(next, q, opts = false) {
       restoreScroll = false;
       window.scrollTo(0, y);
       requestAnimationFrame(() => { if (!restoreScroll) window.scrollTo(0, y); });
+    } else if (chapter) {
+      const top = chapter.getBoundingClientRect().top;
+      if (top < 0) window.scrollBy(0, top - (innerWidth < 900 ? 0 : 76));
     } else window.scrollTo(0, 0);
   }
   StudyFlow.paint();
-  if (!stay && !opt.quiet) StudyFlow.enter(viewEl);
+  if (!chapter && !stay && !opt.quiet) StudyFlow.enter(viewEl);
 }
 // Ways to practise and to check yourself, each with where you are.
 function doors(place) {
@@ -994,25 +1317,45 @@ function weak() {
   for (const item of items) view.append(box(p(item.question), tutor(item)));
 }
 function sessions() {
-  const days = new Map(), at = d => days.get(d) || days.set(d, { log: [], count: 0, correct: 0 }).get(d);
-  for (const x of state.sessions) at(x.date).log.push(x);
+  const days = new Map(), at = d => days.get(d) || days.set(d, { log: [], count: 0, correct: 0, chapters: [], chapterKeys: new Set() }).get(d);
+  const byTitle = new Map();
+  for (const u of (course.units || [])) {
+    byTitle.set(u.title, byTitle.has(u.title) ? null : u.id);
+  }
+  const addChapter = (d, title, unitId) => {
+    const resolved = unitId || byTitle.get(title) || "";
+    const entry = at(d), key = resolved ? "id:" + resolved : "t:" + title;
+    if (title && !entry.chapterKeys.has(key)) { entry.chapterKeys.add(key); entry.chapters.push(title); }
+  };
+  for (const x of state.sessions) {
+    if (x.kind === "chapter") addChapter(x.date, x.what, x.unit);
+    at(x.date).log.push(x);
+  }
   for (const r of state.reviews) { const x = at(StudyAcademy.iso(new Date(r.start))); x.count += r.count; x.correct += r.correct; }
+  for (const u of (course.units || [])) {
+    const mark = state.units?.[u.id];
+    if (mark?.rev > 0 && mark?.at) addChapter(StudyAcademy.iso(new Date(mark.at)), u.title, u.id);
+  }
   const totalMin = state.sessions.reduce((n, y) => n + y.minutes, 0);
   const totalRev = state.reviews.reduce((n, r) => n + r.count, 0), totalOk = state.reviews.reduce((n, r) => n + r.correct, 0);
+  const totalCh = (course.units || []).filter(u => state.units?.[u.id]?.rev > 0 && state.units?.[u.id]?.at).length;
   const list = [...days].sort((a, b) => b[0].localeCompare(a[0])).map(([day, x]) => {
     const min = x.log.reduce((n, y) => n + y.minutes, 0);
     return box(el("div", "row space", head(new Date(day + "T12:00").toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" }).replace(/^./, x => x.toUpperCase())), min ? el("span", "pill", icon("clock"), min + " min") : null),
-      x.log.filter(y => y.what).map(y => p(y.what)), x.count ? info(t("Correct: ", "Aciertos: ") + x.correct + "/" + x.count) : null);
+      x.chapters.length ? el("div", "stack tight", el("strong", "small", t("Chapters reviewed", "Capítulos revisados")), el("ul", "cal-chapters", x.chapters.map(c => el("li", "", c)))) : null,
+      x.log.filter(y => y.kind !== "chapter" && y.what).map(y => p(y.what)),
+      x.count ? info(t("Tests / reviews: ", "Pruebas / repasos: ") + x.correct + "/" + x.count) : null);
   });
-  const stats = (totalMin || totalRev) ? box(head(t("Summary", "Resumen")), StudyAcademy.nums([
+  const stats = (totalMin || totalRev || totalCh) ? box(head(t("Summary", "Resumen")), StudyAcademy.nums([
     [days.size, t(days.size === 1 ? "day" : "days", days.size === 1 ? "día" : "días")],
     totalMin ? [StudyAcademy.time(totalMin), t("logged", "registrado")] : null,
+    totalCh ? [totalCh, t(totalCh === 1 ? "chapter" : "chapters", totalCh === 1 ? "capítulo" : "capítulos")] : null,
     totalRev ? [Math.round(100 * totalOk / totalRev) + " %", t("accuracy", "acierto")] : null,
   ])) : null;
   const side = el("div", "stack", stats, sessionCard());
   const timeline = list.length ? el("div", "stack", ...list) : box(
-    head(t("No sessions yet", "Aún no hay sesiones")),
-    p(t("Start a study session or review cards to build your log.", "Empieza una sesión o repasa tarjetas para ir creando tu registro.")),
+    head(t("No study days yet", "Aún no hay días registrados")),
+    p(t("Start a study session, mark a chapter complete or review cards to build your calendar.", "Empieza una sesión, completa un capítulo o repasa tarjetas para ir llenando tu calendario.")),
     row(
       shown("recall") && cards.length
         ? btn(t("Start a review", "Empezar un repaso"), () => show("recall"), true)
@@ -1034,6 +1377,11 @@ function planCard() {
   const plan = { ...StudySurvey.DEFAULTS, ...courseMeta.plan }, said = info("");
   said.setAttribute("role", "status");
   const card = detail(t("Your plan: goal, date and time", "Tu plan: objetivo, fecha y tiempo"), survey.planQuestions(plan), row(btn(t("Save plan", "Guardar plan"), async () => {
+    if (plan.goal === "exam" && !String(plan.target || "").trim()) {
+      said.textContent = t("Specify which exam you are preparing for. It cannot be empty or spaces only.", "Indica qué examen estás preparando. No puede quedar vacío ni con solo espacios.");
+      card.querySelector("#q-target")?.focus();
+      return;
+    }
     try {
       courseMeta.plan = (await importApi("plan", { id, plan })).plan;
       said.textContent = t("Saved.", "Guardado.");
@@ -1174,14 +1522,13 @@ function settings() {
         return el("label", "toggle mod-toggle", x, icon(ic), label);
       }))),
     course.units?.length ? box(head(t("Course content", "Contenido del curso")), info(t("Change sources, texts and decisions, or complete the course. Progress stays.", "Cambia fuentes, textos y decisiones, o completa el curso. El progreso se conserva.")),
-      btn(t("Review this course", "Revisar este curso"), revise, false, { id: "revise-from-settings" })) : null,
-    courseMeta && !courseMeta.native ? box(head(t("Remove or delete this course", "Quitar o borrar este curso")),
-      info(t("Setting it aside removes it from the front page while keeping progress and notes. Deleting permanently removes the course, its progress, notes and cover, and frees its ID. Original files in inbox/ are never deleted.",
-        "Apartarlo lo quita de la portada pero conserva el progreso y las notas. Borrarlo definitivamente elimina el curso, su progreso, sus notas y su portada, y libera su ID. Los archivos originales en inbox/ nunca se borran.")),
-      row(
-        btn(t("Set aside", "Apartar curso"), asideCourse, false, { id: "aside-course" }),
-        Object.assign(btn(t("Delete permanently", "Borrar definitivamente"), () => deleteCourse(id, course?.title || id), false, { id: "delete-course" }), { className: "danger" }),
-      )) : null,
+      btn(t("Review in the course editor", "Revisar en el editor del curso"), async event => {
+        const button = event.currentTarget, label = button.textContent;
+        button.disabled = true;
+        button.textContent = t("Opening the course editor…", "Abriendo el editor del curso…");
+        try { await revise(); }
+        finally { button.disabled = false; button.textContent = label; }
+      }, false, { id: "revise-from-settings" })) : null,
     box(head(t("Data & tutor", "Datos y tutor")),
       (() => {
         const expStatus = info("");
@@ -1189,17 +1536,34 @@ function settings() {
         return el("div", "settings-group",
           el("strong", "", t("Portable course", "Curso portable")),
           info(privacy()),
-          row(btn(t("Export course", "Exportar curso"), async () => {
-            expStatus.textContent = "";
+          row(btn(t("Export course", "Exportar curso"), async event => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            expStatus.textContent = t("Preparing the file…", "Preparando el archivo…");
             try {
               const r = await fetch("/api/package?course=" + encodeURIComponent(id));
-              if (!r.ok) throw Error();
+              if (!r.ok) {
+                const code = r.status === 400 ? (await r.json().catch(() => null))?.code : r.status;
+                const reason = new Map([
+                  [401, t("Sign in again and retry.", "Vuelve a iniciar sesión e inténtalo de nuevo.")],
+                  [403, t("You need export access. Contact the administrator.", "Falta permiso para exportar. Consulta al administrador.")],
+                  [404, t("Course unavailable. Reopen it from the academy.", "Curso no disponible. Ábrelo de nuevo desde la academia.")],
+                  ["size", t("The file exceeds 16 MB. Reduce the material.", "El archivo supera los 16 MB. Reduce el material del curso.")],
+                  ["url", t("Check sources for private or invalid links.", "Revisa las fuentes y sustituye los enlaces privados o inválidos.")],
+                  ["unpublished", t("Publish the course first.", "Publica el curso primero.")],
+                  ["references", t("Check missing references in the editor.", "Revisa las referencias incompletas en el editor.")],
+                  ["sensitive", t("Remove sensitive data or active content before sharing.", "Retira datos sensibles o contenido activo antes de compartir el curso.")],
+                  ["invalid", t("Invalid course data. Review the material in the editor.", "Datos de curso no válidos. Revisa el material en el editor.")],
+                ]).get(code);
+                expStatus.textContent = t("Export failed. ", "No se ha podido exportar. ") + (reason || t(`Server response HTTP ${r.status}. Retry or report this code.`, `El servidor respondió HTTP ${r.status}. Reintenta o comunica este código.`));
+                return;
+              }
               const a = link("", URL.createObjectURL(await r.blob()));
               a.download = id + ".study.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+              expStatus.textContent = t("Download requested.", "Descarga solicitada.");
             } catch {
-              expStatus.textContent = t("Could not export the course. Check access, sensitive content and size, or export your progress JSON from Notebook.",
-                "No se ha podido exportar el curso. Revisa el acceso, los datos sensibles y el tamaño, o exporta tu progreso JSON desde Cuaderno.");
-            }
+              expStatus.textContent = t("Could not download. Check the connection and retry.", "No se pudo descargar. Comprueba la conexión y vuelve a intentarlo.");
+            } finally { button.disabled = false; }
           }), btn(t("Export or import JSON", "Exportar o importar JSON"), () => show("notes"))),
           expStatus);
       })(),
@@ -1210,7 +1574,14 @@ function settings() {
           : catalog.ai === "local" ? t("Local model", "Modelo local")
           : t("Offline search. You can also use “Copy for a free AI” in Search & tutor and in every exercise.", "Búsqueda sin IA. También puedes usar «Copiar para una IA gratuita» en Buscar y tutor y en cada ejercicio.")),
         row(Object.assign(link(t("Configure Your AI", "Configurar Tu IA"), "/portable/index.html?view=ai"), { className: "btn" })))));
-  put(el("div", "settings-grid", left, right));
+  const management = courseMeta && !courseMeta.native ? box(head(t("Remove or delete this course", "Quitar o borrar este curso")),
+      info(t("Setting it aside removes it from the front page while keeping progress and notes. Deleting permanently removes the course, its progress, notes and cover, and frees its ID. Original files in inbox/ are never deleted.",
+        "Apartarlo lo quita de la portada pero conserva el progreso y las notas. Borrarlo definitivamente elimina el curso, su progreso, sus notas y su portada, y libera su ID. Los archivos originales en inbox/ nunca se borran.")),
+      row(
+        btn(t("Set aside", "Apartar curso"), asideCourse, false, { id: "aside-course" }),
+        Object.assign(btn(t("Delete permanently", "Borrar definitivamente"), () => deleteCourse(id, course?.title || id), false, { id: "delete-course" }), { className: "danger" }),
+      )) : null;
+  put(el("div", "stack", management, el("div", "settings-grid", left, right)));
 }
 function help() {
   const part = (name, text) => box(head(name), p(text));
@@ -1261,7 +1632,7 @@ const sessionCard = () => StudyFlow.live() ? null : box(head(t("Studying away fr
   row(btn(t("Start the clock", "Poner el reloj"), StudyFlow.open, true, { id: "session-open" })));
 // What a session of this course is made of.
 const flow = () => ({
-  id, elapsed, running: () => state.timer.running, toggle: toggleTimer, home: () => show("plan"), picture: cover,
+  id, elapsed, started: () => state.timer.start, running: () => state.timer.running, toggle: toggleTimer, home: () => show("plan"), picture: cover,
   focus: () => cover()?.focus || "", title: () => course?.title || "", color: () => appearance?.color || "", lang: () => lang, pieces: coursePieces,
   lights: () => Object.fromEntries(coursePieces().map(p => [p.id, { done: p.done, light: StudySession.light(p) }])),
   chapterOf: item => {
@@ -1485,6 +1856,16 @@ function coursePieces() {
     };
   });
 }
+function addedUses() {
+  const rows = Object.values(course?.sources || {});
+  const study = rows.filter(s => s.use === "study").length;
+  const tests = rows.filter(s => s.use === "test").length;
+  if (!study && !tests) return null;
+  return info([
+    study ? study + " " + t(study === 1 ? "study document" : "study documents", study === 1 ? "documento de estudio" : "documentos de estudio") : "",
+    tests ? tests + " " + t(tests === 1 ? "test" : "tests", tests === 1 ? "test" : "tests") : "",
+  ].filter(Boolean).join(" · "));
+}
 function plan() {
   const units = course.units || [], byUnit = units.length > 0;
   const total = byUnit ? units.length : course.lessons.length;
@@ -1515,12 +1896,18 @@ function plan() {
 
   const openPlanSettings = () => { openSettingsCard = "plan"; show("settings"); };
   const todaySteps = agenda(StudyFlow.limit());
-  const emptyMore = !todaySteps.length ? row(
-    !total && !catalog.offline ? btn(t("Add material", "Añadir material"), () => location.assign("index.html?course=" + encodeURIComponent(id) + "&view=add"), true) : null,
+  const addBox = catalog.offline ? null : box(
+    head(t("Add material", "Añadir material")),
+    p(t("Add a PDF, a document or a test. It joins this course. Progress, notes and what is already here stay.", "Añade un PDF, un documento o un test. Se suma a este curso. El progreso, las notas y lo que ya hay se conservan.")),
+    addedUses(),
+    row(btn(t("Add material", "Añadir material"), () => location.assign("index.html?course=" + encodeURIComponent(id) + "&view=add"), true, { id: "add-material-home" })),
+  );
+  const extraSteps = [
     total ? btn(t("Open topics", "Abrir temas"), () => show(byUnit ? "path" : "lessons"), true) : null,
     shown("recall") && cards.length ? btn(t("Review all cards", "Repasar todas las tarjetas"), () => show("recall", cards)) : null,
     shown("mock") ? btn(t("Take a mock", "Hacer un simulacro"), () => show("mock")) : null,
-  ) : null;
+  ].filter(Boolean);
+  const emptyMore = !todaySteps.length && extraSteps.length ? row(...extraSteps) : null;
   const seqNode = StudyAcademy.session({ steps: todaySteps, changed: refresh, more: emptyMore });
 
   // The session above already says what comes next. Only a date that went by needs a word.
@@ -1531,7 +1918,7 @@ function plan() {
     row(btn(t("Change date", "Cambiar fecha"), openPlanSettings, true))) : null;
 
   const themes = byUnit ? modules.themes() : null;
-  put(seqNode, nextStrip, themes ? StudyAcademy.section(t("Topics", "Temas"), StudyAcademy.topics(themes.map(modules.themeCard))) : null);
+  put(seqNode, nextStrip, addBox, themes ? StudyAcademy.section(t("Topics", "Temas"), StudyAcademy.topics(themes.map(modules.themeCard))) : null);
   const ways = inPlace("practise").length ? [...doors("practise"), ...doors("exams").filter(x => x.key === "mock")] : [];
   if (ways.length) put(StudyAcademy.section(t("Practise", "Practicar"), StudyAcademy.doors(ways)));
   if (!byUnit && course.objectives?.length) put(detail(t("Objectives", "Objetivos"), el("ul", "", course.objectives.map(o => el("li", "", o)))));
@@ -1604,6 +1991,21 @@ function lessons() {
       btn(t("Back to Today", "Volver a Hoy"), () => show("plan")),
     ),
   ));
+}
+function practiceSpace(provider) {
+  return ({
+    code: t("local editor or terminal", "editor o terminal local"),
+    docker: t("disposable container", "contenedor desechable"),
+    ssh: t("test VM", "VM de pruebas"),
+    proxmox: t("isolated VM clone", "clon aislado de VM"),
+    kubernetes: t("test namespace", "namespace de pruebas"),
+    openshift: t("test project", "proyecto de pruebas"),
+  })[provider] || t("paper simulation", "simulación sobre papel");
+}
+function practiceOptions() {
+  if (!course?.labProviders?.length) return;
+  view.append(detail(t("Where to practise", "Dónde practicar"), el("ul", "",
+    course.labProviders.map(k => el("li", "", labName(k) + " · " + practiceSpace(k))))));
 }
 function scenariosView() {
   if (!scenarios.length) {
@@ -1750,7 +2152,11 @@ function drill(queue, commands = false, seconds = 0) {
         const later=queue.findIndex((_,i)=>i>at && !outcomes[i]), left=later<0?queue.findIndex((_,i)=>!outcomes[i]):later;
         index=left<0?queue.length:left; next();
       },true);
-      result.replaceChildren(StudyAcademy.said(r.verdict,r.reason,c,raw),el("p","answer",StudyAcademy.solution(c.answer)),
+      result.replaceChildren(StudyAcademy.said(r.verdict,r.reason,c,raw),
+        ...(!first || r.verdict==="almost" ? [el("p","muted",t(
+          "Only your first attempt counts towards the score. You can try again for practice.",
+          "Solo cuenta el primer intento para la nota. Puedes volver a intentarlo para practicar."))] : []),
+        el("p","answer",StudyAcademy.solution(c.answer)),
         ...(c.source ? [excerpt([c.source])] : []),
         row(r.verdict==="almost"?btn(t("Try again","Volver a intentarlo"),()=>next(raw)):null,move));
       actions.remove();
@@ -1872,6 +2278,31 @@ function takeCard() {
   card.id = "take-card";
   return card;
 }
+function restoreProgress(src, imported, complete = false) {
+  const copy = normalizeState(src);
+  // Keep unrelated fields (including bot progress) and tolerate older partial exports.
+  const next = { ...state };
+  for (const field of ["notes","stats","read","reviews","scenarios","units","labs","hidden","score","minutes","extra","time","sessions","timer"]) {
+    if (Object.hasOwn(src, field)) next[field] = copy[field];
+  }
+  if (src.timer && next.timer.running) next.timer = { ...next.timer, running: false, start: null };
+  if (!imported || complete || copy.exam || copy.hands) {
+    delete next.exam;
+    delete next.hands;
+  }
+  if (copy.exam) {
+    next.exam = { ...copy.exam };
+    // Loading a file must not automatically send answers to a provider.
+    if (imported) next.exam.asked = true;
+  } else if (copy.hands) {
+    next.hands = { ...copy.hands, late: true };
+    // A file cannot authorize automatic checks on a connected machine.
+    if (imported) delete next.hands.selection;
+  }
+  if (!preserveLocal()) return;
+  state = next;
+  save(false); buildDeck(); show("notes");
+}
 function notes() {
   const area = input(t("Notes", "Notas"), state.notes, true);
   area.dataset.keep = "notes-area";
@@ -1901,17 +2332,10 @@ function notes() {
         $("notice").textContent = t("Backup belongs to another course.", "La copia pertenece a otro curso.");
         return;
       }
-      if ((state.notes || Object.keys(state.stats).length || Object.keys(state.read).length || Object.keys(state.scenarios).length || Object.keys(state.units).length || Object.keys(state.labs).length) &&
+      if (!isPlainObj(src.stats) || !isPlainObj(src.read)) throw Error();
+      if ((hasLocalProgress(state) || state.exam || state.hands || state.score || state.reviews.length) &&
           !confirm(t("Replace current progress and notes for this course?", "¿Sustituir el progreso y las notas actuales de este curso?"))) return;
-      const next = normalizeState({ ...state, stats: src.stats, read: src.read });
-      for (const k of ["scenarios", "units", "labs", "hidden"]) if (k in src) next[k] = normalizeState(src)[k];
-      if (typeof src.notes === "string") next.notes = src.notes;
-      if (Array.isArray(src.extra)) next.extra = normalizeState(src).extra;
-      if (Number.isFinite(src.minutes)) next.minutes = slot(src.minutes);
-      if (typeof src.score === "string") next.score = src.score;
-      if (!preserveLocal()) return;
-      state = next;
-      save(); buildDeck(); show("notes");
+      restoreProgress(src, true, parsed.course === id && typeof parsed.exported === "string" && src.kind === "portable" && Object.keys(freshState()).every(k => Object.hasOwn(src, k)));
     } catch { $("notice").textContent = t("Invalid backup file.", "Archivo de copia no válido."); }
     finally { file.value = ""; }
   };
@@ -1949,18 +2373,30 @@ function notes() {
     const date = entry.at ? new Date(entry.at).toLocaleString(lang) : t("Previous copy", "Copia anterior");
     const restore = btn(t("Restore", "Restaurar"), () => {
       if (!confirm(t("Restore this course’s notes and progress and sync them?", "¿Restaurar y sincronizar las notas y el progreso de este curso?"))) return;
-      if (!preserveLocal()) return;
-      for (const field of ["notes","stats","read","reviews","scenarios","units","labs","hidden","score","minutes","extra","exam","hands"]) {
-        if (field in copy) state[field] = copy[field];
-        else delete state[field];
-      }
-      save(); buildDeck(); show("notes");
+      restoreProgress(entry.state, false);
     });
     panel.append(box(info(date), p(copy.notes.slice(0, 140) || t("No notes", "Sin notas")),
-      info(many(Object.values(copy.units).filter(x => x.rev > 0).length, t("chapter", "capítulo"), t("chapters", "capítulos")) + " · " + many(Object.keys(copy.read).length, t("lesson", "lección"), t("lessons", "lecciones"))), restore));
+      info(many(Object.values(copy.units).filter(x => x.rev > 0).length, t("chapter", "capítulo"), t("chapters", "capítulos")) + " · " + many(Object.keys(copy.read).filter(k => !k.startsWith("seen:")).length, t("lesson", "lección"), t("lessons", "lecciones"))), restore));
   }
   panel.id = "local-copies";
   view.append(el("div", "notes-grid", el("div", "stack", editor, take || ""), panel));
+}
+function mockPool(pool) {
+  const pickPool = [], questions = new Map(), keys = new Set();
+  for (const ex of pool) {
+    if (keys.has(ex.key)) continue;
+    keys.add(ex.key);
+    const exAns = normalizeTextAnswer(ex.answer);
+    const exQ = normalizeTextAnswer(ex.question);
+    const seen = questions.get(exAns) || new Set();
+    if (seen.has(exQ) || (ex.task && seen.has(normalizeTextAnswer(ex.task))) ||
+        [...seen].some(q => q && exQ.endsWith(" · " + q))) continue;
+    pickPool.push(ex);
+    seen.add(exQ);
+    if (ex.task) seen.add(normalizeTextAnswer(ex.task));
+    questions.set(exAns, seen);
+  }
+  return pickPool;
 }
 function mock() {
   const pool = [...cards, ...exercises];
@@ -1983,17 +2419,7 @@ function mock() {
     return;
   }
   if (!state.exam) {
-    const pickPool = [...cards];
-    const cardEntries = cards.map(c => ({
-      ans: normalizeTextAnswer(c.answer),
-      q: normalizeTextAnswer(c.question),
-    }));
-    for (const ex of exercises) {
-      const exAns = normalizeTextAnswer(ex.answer);
-      const exQ = normalizeTextAnswer(ex.question);
-      const dup = cardEntries.some(ce => ce.ans && ce.ans === exAns && (exQ === ce.q || (ce.q && exQ.endsWith(ce.q))));
-      if (!dup) pickPool.push(ex);
-    }
+    const pickPool = mockPool(pool);
     const n = Math.min(10, pickPool.length);
     view.append(box(head(n + " " + t("questions", "preguntas") + " · " + n + " min"),
       p(t("The clock keeps running if you leave. Answers are auto-graded when you finish.", "El reloj sigue en marcha si sales. Al terminar se corrige automáticamente.")),
@@ -2002,13 +2428,18 @@ function mock() {
         while (items.length < n) items.push(pickPool.splice(Math.floor(Math.random() * pickPool.length), 1)[0].key);
         state.exam = { items, answers: {}, marks: {}, end: Date.now() + 60000 * n };
         state.exam.forms=items.map(k=>StudyGrade.form(pool.find(c=>c.key===k),pool,state.exam.end));
+        state.exam.references=items.map(k=>pool.find(c=>c.key===k).answer);
         save(); show("mock");
       }, true)));
     return;
   }
   const exam = state.exam;
-  const items = exam.items.map(k => pool.find(c => c.key === k));
-  if (items.some(c => !c)) {
+  const items = Array.isArray(exam.items) ? exam.items.map(k => pool.find(c => c.key === k)) : [];
+  if (!items.length || !exam.answers || items.some((c,i) => !c || typeof (exam.answers[i] ?? "") !== "string" || (exam.references && exam.references[i] !== c.answer)) ||
+      (exam.forms && (!Array.isArray(exam.forms) || exam.forms.length !== items.length ||
+        exam.forms.some(f => !f || !["gap","choice","command","text"].includes(f.type) ||
+          (f.type === "choice" && !Array.isArray(f.choices)) || (f.type === "gap" && typeof f.gap !== "string")))) ||
+      (exam.results && (!Array.isArray(exam.results) || exam.results.length !== items.length || exam.results.some(r => !r?.verdict)))) {
     view.append(box(p(t("Course content changed.", "Ha cambiado el contenido.")), btn(t("Reset mock", "Reiniciar simulacro"), () => {
       delete state.exam; save(); show("mock");
     })));
@@ -2311,11 +2742,18 @@ const problem = text => {
   "Two subjects": t("Those subjects do not belong together. Make one course of each.", "Esos temas no van juntos. Haz un curso de cada uno."),
   "Invalid search": t("Write a subject in a few words, without personal data.", "Escribe el tema en pocas palabras y sin datos personales."),
   "Already added": t("This material is already in the course.", "Ese material ya está en el curso."),
+  "Too large": t("The file exceeds 16 MB. Reduce the material.", "El archivo supera los 16 MB. Reduce el material."),
+  "Invalid upload": t("That file cannot be added. Use a PDF or a document.", "Ese archivo no se puede añadir. Usa un PDF o un documento."),
+  "Duplicate course title": t("Choose a different course title.", "Ya existe un curso con ese título. Elige otro."),
   "Course already exists": t("That course ID is taken.", "Ese ID de curso ya existe."),
   "No usable content": t("No readable text was found.", "No se ha encontrado texto legible."),
   "Interrupted": t("The server restarted while it was reading the material. Nothing was published. Try again.", "El servidor se reinició mientras leía el material. No se ha publicado nada. Inténtalo otra vez."),
   "Import failed": t("The material could not be read. Nothing was published. Try with fewer files.", "No se ha podido leer el material. No se ha publicado nada. Prueba con menos archivos."),
   "Import in progress": t("Another import is running. Try again in a moment.", "Hay otra importación en marcha. Prueba en un momento."),
+  "Library reading": t("The library is still being read. Try again in a moment.", "La biblioteca se está leyendo. Prueba en un momento."),
+  "Library failed": t("The library could not be read.", "No se ha podido leer la biblioteca."),
+  "Nothing on that subject": t("Nothing in the library is about that subject.", "No hay nada de ese tema en la biblioteca."),
+  "Unknown spine": t("That guide is not among the sources of this subject.", "Esa guía no está entre las fuentes del tema."),
   "Unknown or expired draft": t("The draft expired. Generate it again.", "El borrador ha caducado. Vuelve a generarlo."),
   "Review pending": t("There are decisions left before publishing.", "Quedan decisiones pendientes antes de publicar."),
   "The course changed meanwhile. Prepare the update again": t("The course changed meanwhile. Prepare the update again.", "El curso ha cambiado mientras tanto. Prepara la actualización otra vez."),
@@ -2348,8 +2786,7 @@ function savedDrafts(adding) {
     try { await fn(); } catch (e) { createState.error = e.message; await loadSaved(); }
     createState.busy = false; show("create");
   };
-  const card = box(head(t("Unfinished drafts", "Borradores sin terminar")), failed, here.map(d => el("div", "row", el("div", "grow", el("strong", "", d.title || d.id),
-    info(d.id + " · " + (d.update ? t("update", "actualización") : t("new course", "curso nuevo")) + " · " + (d.pending ? d.pending + t(" pending", d.pending === 1 ? " pendiente" : " pendientes") : t("ready to publish", "listo para publicar")))),
+  const card = box(head(t("Unfinished drafts", "Borradores sin terminar")), failed, here.map(d => el("div", "row", el("div", "grow", el("strong", "", d.title || d.id)),
     el("div", "row", btn(t("Continue", "Continuar"), () => {
       if (d.update && d.id !== id || d.update && !adding) return location.assign("index.html?course=" + encodeURIComponent(d.id) + "&view=add");
       act(async () => { await importApi("open", { token: d.token }); createState.made = ""; createState.previous = null; createState.revising = !!d.revising; createState.stage = "review"; });
@@ -2368,28 +2805,38 @@ function netError(e) {
   }
   return msg || t("Could not connect to the server.", "No se pudo conectar con el servidor.");
 }
-async function importApi(action, body) {
+async function importApi(action, body, isCancelled) {
   let r;
   try {
     r = await fetch("/api/import/" + action, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(120000) });
+      body: JSON.stringify(body), signal: AbortSignal.timeout(["reading/import","reading/choose"].includes(action) ? 7200000 : 120000) });
   } catch (e) { throw Error(netError(e)); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Error(problem(j.error) || `HTTP ${r.status}`);
+  if (isCancelled?.()) return j;
+  if (!r.ok) {
+    // A file that only held a secret comes back as "no usable content" plus a
+    // warning. Say to change the key. Never repeat the warning: it can name the file.
+    const warnings = Array.isArray(j && j.warnings) ? j.warnings : [];
+    const bare = !j || !j.error || j.error === "No usable content";
+    const secret = bare && warnings.some(w => typeof w === "string" && /posible secreto|possible secret/i.test(w));
+    throw Error(secret ? problem("Sensitive content") : (problem(j && j.error) || `HTTP ${r.status}`));
+  }
   if (["revise", "review", "proposal", "open"].includes(action) && (!j.draft || !j.token)) throw Error(t("Incomplete answer from the server.", "Respuesta incompleta del servidor."));
   if (action === "fill" && body.token === createState.token && (j.added || j.running)) createState.touched = true;
   // The answer for a draft that is no longer open does not bring it back.
   if (j.draft && !(["plan", "reload", "fill"].includes(action) && body.token && body.token !== createState.token)) { createState.draft = j.draft; createState.token = j.token; }
   return j;
 }
-async function revise(kind, unit) {
+async function revise(kind, unit, isCancelled) {
   if (catalog.offline) { $("notice").textContent = t("This needs the server. Try again when the connection is back.", "Esto necesita el servidor. Vuelve a probar cuando haya conexión."); return; }
   try {
-    await importApi("revise", { id });
+    await importApi("revise", { id }, isCancelled);
+    if (isCancelled?.()) return;
     if (typeof kind === "string") modules.openFill(createState.token, kind, unit);
+    placeAdd = false;
     Object.assign(createState, { revising: true, publishedId: "", publishedTitle: "", error: "" });
     show("create");
-  } catch (e) { $("notice").textContent = e.message; }
+  } catch (e) { if (!isCancelled?.()) $("notice").textContent = e.message; }
 }
 // Every decision is stored in the draft and recalculated by the server.
 async function change(action, body) {
@@ -2411,7 +2858,7 @@ async function publish() {
     createState.wanted = !!createState.draft.plan && createState.draft.plan.search !== "no" && !!createState.draft.report?.missing?.some(x => ["theory", "single", "official"].includes(x.id));
     const j = await importApi("publish", { token: createState.token });
     createState.saved = createState.saved.filter(d => d.token !== createState.token);
-    const pubLab = createState.draft?.lab || createState.lab || "theory";
+    const pubLab = createState.draft?.lab || createState.labProviders[0] || "theory";
     const pubPath = createState.draft?.path || createState.pathId || "";
     const pubTitle = createState.draft?.title || createState.title || j.id;
     Object.assign(createState, { publishedId: j.id, publishedTitle: pubTitle, publishedLab: pubLab, publishedPath: pubPath, links: "", notes: "", files: [], draft: null, token: "", revising: false, step: "material", plan: null, title: "", id: "", idTouched: false, stage: "review", made: "", previous: null, unsaved: j.plan === false, selectedPath: null, pathId: "", objectives: [], usedFolders: foldersInUse(), kept: createState.later?.length ? { files: createState.files, notes: createState.notes, links: createState.links } : null, seek: [], ...clean() });
@@ -2429,7 +2876,7 @@ function draftView(draft, adding) {
   root.id = "draft-preview";
   const stat = (n, name) => el("div", "draft-stat", el("strong", "", String(n)), info(name));
   const total = x => (draft[x] || []).length;
-  root.append(box(head(draft.title || draft.id), info(`${draft.id} · ${String(draft.lang || "").toUpperCase()}`), el("div", "draft-stats",
+  root.append(box(head(draft.title || draft.id), draft.labProviders ? info(draft.labProviders.map(labName).join(" · ")) : null, info(`${draft.id} · ${String(draft.lang || "").toUpperCase()}`), el("div", "draft-stats",
     draft.review ? [stat(Object.keys(draft.review.sources).length, t("Sources", "Fuentes")), stat(total("units"), t("Chapters", "Capítulos")), stat(total("labs"), "Labs")]
       : stat(total("lessons"), t("Lessons", "Lecciones")), createState.revising ? null : stat(total("cards"), t("Flashcards", "Tarjetas")))));
   if (total("warnings")) root.append(el("div", "note", el("strong", "", t("Import warnings", "Avisos de importación")), el("ul", "", draft.warnings.map(w => el("li", "", w)))));
@@ -2487,7 +2934,8 @@ function sourceInfoFor(raw, draft) {
       return kl === leaf || kl.endsWith("/" + leaf) || path.toLowerCase().endsWith("/" + kl) || (leaf && kl.includes(leaf));
     })?.[1] || null;
   }
-  const url = typeof match?.url === "string" && /^https:\/\//i.test(match.url) ? match.url : "";
+  const candidate = draft?.review_urls?.[cleanRaw] || match?.url;
+  const url = typeof candidate === "string" && /^https:\/\//i.test(candidate) ? candidate : "";
   let title = match?.title || "";
   if (!title) {
     const base = path === "/" ? t("All the lessons of the folder", "Todas las lecciones de la carpeta") : path.replace(/\/$/, "").split("/").pop();
@@ -2633,8 +3081,7 @@ async function bringRows(rows) {
     let { job } = await importApi("collect", { text: topic, lang: language, picks: whole.map(r => ({ site: r.site, ref: r.ref })) });
     for (let misses = 0; job?.state === "working";) {
       createState.bringing = job.total > 1 ? t(`Bringing ${job.done + 1} of ${job.total}…`, `Trayendo ${job.done + 1} de ${job.total}…`) : t("Bringing it…", "Trayéndolo…");
-      const line = $("seek-status");
-      if (line) line.textContent = createState.bringing;
+      updateBringStatus();
       await new Promise(go => setTimeout(go, 700));
       try { const now = (await importApi("found", {})).job; if (!now || now.key !== job.key) throw Error("Interrupted"); job = now; misses = 0; }
       catch (e) { if (e.message === "Interrupted" || ++misses > 20) throw Error(t("It stopped halfway. Try again.", "Se ha quedado a medias. Inténtalo otra vez.")); }
@@ -2672,6 +3119,7 @@ async function bringRows(rows) {
       })),
     });
     taken(loose, saved.folder);
+    createState.spare = (createState.spare || []).filter(r => !isTaken(r));
   }
   await loadInbox({ startPaint: false, endPaint: false });
   if (failed) throw failed;
@@ -2753,6 +3201,58 @@ function seekBasket() {
   basket.id = "create-in-use";
   return basket;
 }
+// The collector has one active job. Reserve URLs immediately and drain in click order.
+let materialQueue = null;
+const pendingSource = r => materialQueue?.urls.has(r.url);
+const unavailable = r => isTaken(r) || pendingSource(r);
+function enqueueMaterial(rows, trigger, pageTask = null) {
+  if (createState.busy && !materialQueue) return;
+  const q = materialQueue || { urls: new Set(), tasks: [], course: createState.topicOf };
+  const fresh = rows.filter(r => {
+    // q.urls also covers the repeats inside this first batch, before the queue exists.
+    if (isTaken(r) || q.urls.has(r.url)) return false;
+    q.urls.add(r.url);
+    return true;
+  });
+  if (!fresh.length) return;
+  materialQueue = q;
+  q.tasks.push(pageTask || (() => bringRows(fresh)));
+  for (const button of document.querySelectorAll(".seek-results button[data-keep]")) {
+    if (button.dataset.keep.startsWith("seek-item:") && q.urls.has(button.dataset.keep.slice(10))) {
+      button.disabled = true;
+      button.textContent = t("Queued", "En cola");
+    }
+  }
+  if (trigger) trigger.disabled = true;
+  if (q.tasks.length > 1) {
+    updateBringStatus();
+    return;
+  }
+  return working(async () => {
+    const failures = [], spare = [];
+    try {
+      while (q.tasks.length && q.course === createState.topicOf) {
+        createState.spare = [];
+        try { await q.tasks[0](); }
+        catch (err) { failures.push(netError(err)); }
+        spare.push(...createState.spare);
+        q.tasks.shift();
+        updateBringStatus();
+      }
+      createState.spare = spare.filter(r => !isTaken(r));
+      if (failures.length) {
+        createState.bad = true;
+        createState.told = failures.join(" ");
+      }
+    } finally { materialQueue = null; }
+  }, trigger, t("Bringing material…", "Trayendo material…"));
+}
+function updateBringStatus() {
+  const waiting = (materialQueue?.tasks.length || 0) - 1;
+  const line = $("seek-status");
+  if (line) line.textContent = (createState.bringing || t("Bringing material…", "Trayendo material…"))
+    + (waiting > 0 ? t(` · Queued: ${waiting}`, ` · En cola: ${waiting}`) : "");
+}
 async function working(fn, trigger, label) {
   if (createState.busy) return;
   Object.assign(createState, { busy: true, error: "", told: "", bad: false, spare: [] });
@@ -2794,24 +3294,55 @@ async function working(fn, trigger, label) {
 function ownPage(found) {
   const s = createState.paste ||= { url: "", text: "", title: "" };
   const url = input("https://…", s.url, false, { id: "page-url", type: "url" }), text = input(t("Paste here what helps you", "Pega aquí lo que te sirva"), s.text, true, { id: "page-text" });
-  url.maxLength = 1500; url.oninput = () => { s.url = url.value; };
-  text.rows = 4; text.oninput = () => { s.text = text.value; };
+  url.maxLength = 1500; url.oninput = () => { url.setCustomValidity(""); s.url = url.value; };
+  text.rows = 4; text.oninput = () => { url.setCustomValidity(""); s.text = text.value; };
   const label = (words, node) => { const l = el("label", "", words); l.htmlFor = node.id; return el("div", "stack tight", l, node); };
-  const go = btn(t("Bring that page", "Traer esa página"), e => working(async () => {
-    if (!s.url.trim()) throw Error(t("Paste the address of the page first.", "Pega antes la dirección de la página."));
-    const j = await importApi("page", { url: s.url, text: s.text, topic: (createState.topic || "").trim(), lang: createState.lang === "es" ? "es" : "en" });
-    if (createState.paste !== s) return;  // another course was opened meanwhile
-    bringFolder(j.folder);
-    createState.told = t("Brought: ", "Traída: ") + j.title;
-    createState.paste = null;
-    await loadInbox({ startPaint: false, endPaint: false });
-  }, e?.currentTarget, t("Bringing it…", "Trayéndolo…")), false, { id: "page-go", disabled: createState.busy });
+  const go = btn(t("Bring that page", "Traer esa página"), () => {
+    const source = { url: s.url.trim(), text: s.text, topic: (createState.topic || "").trim(), lang: createState.lang === "es" ? "es" : "en" };
+    if (!source.url) return url.focus();
+    if (createState.busy && !materialQueue) return;
+    // Its text adds to an address that was only kept as a link; without it there is nothing new to bring.
+    if (pendingSource(source) || (isTaken(source) && !source.text.trim())) {
+      url.setCustomValidity(pendingSource(source) ? t("This page is already in the queue.", "Esa página ya está en la cola.") : t("This page is already added. Paste its text to add it too.", "Esa página ya está añadida. Pega su texto para añadirlo también."));
+      return url.reportValidity();
+    }
+    const kept = createState.taken?.get(source.url);
+    createState.taken?.delete(source.url);
+    s.url = s.text = url.value = text.value = "";
+    enqueueMaterial([source], null, async () => {
+      try {
+        const j = await importApi("page", source);
+        if (createState.paste !== s) return;
+        bringFolder(j.folder);
+        (createState.taken ||= new Map()).set(source.url, j.folder);
+        createState.told = t("Brought: ", "Traída: ") + j.title;
+        await loadInbox({ startPaint: false, endPaint: false });
+      } catch (err) {
+        const failed = { url: source.url, text: source.text };
+        materialQueue?.urls.delete(source.url);
+        if (kept !== undefined && createState.paste === s) createState.taken?.set(source.url, kept);
+        if (!s.url && !s.text) Object.assign(s, failed);
+        else (s.failed ||= []).push(failed);
+        throw err;
+      }
+    });
+  }, false, { id: "page-go", disabled: createState.busy && !materialQueue });
   const card = el("details", "seek-own", el("summary", "", t("Have you found something yourself? Bring any page", "¿Has encontrado algo por tu cuenta? Trae cualquier página")),
     el("div", "stack",
       label(t("Address", "Dirección"), url),
       label(t("Its text, only if the page does not let it be read", "Su texto, solo si la página no deja leerlo"), text),
       el("div", "row", go, info(t("It is for you to study: do not share a course with texts of others.", "Es para que estudies tú: no compartas un curso con textos de otros.")))));
-  card.open = !!(s.url || s.text || createState.pasteOpen);
+  for (const failed of s.failed || []) {
+    const recover = btn(t("Recover ", "Recuperar ") + failed.url, () => {
+      s.failed = s.failed.filter(entry => entry !== failed);
+      if (s.url || s.text) s.failed.push({ url: s.url, text: s.text });
+      Object.assign(s, failed);
+      show("create", undefined, { stay: true });
+    });
+    recover.style.overflowWrap = "anywhere";
+    card.append(recover);
+  }
+  card.open = !!(s.url || s.text || s.failed?.length || createState.pasteOpen);
   card.ontoggle = () => { createState.pasteOpen = card.open; };
   return card;
 }
@@ -2836,8 +3367,9 @@ function redditCard(place) {
 // next: goes on with what is already chosen, where the form with its own button is not below.
 function topicCard(adding = false, next = null) {
   // Adding to a course: its subject is known, and looking for more is only an offer.
-  if (adding && createState.topicOf !== id) Object.assign(createState, clean(), { selectedPath: null, pathId: "", objectives: [], topicOf: id, topic: (courseMeta?.title || "").slice(0, 80) });
-  if (!adding && createState.topicOf) Object.assign(createState, clean(), { topicOf: "" });
+  if (materialQueue && materialQueue.course !== (adding ? id : "")) return info(t("Wait for the material queue to finish before changing courses.", "Espera a que termine la cola de materiales para cambiar de curso."));
+  if (adding && createState.topicOf !== id) Object.assign(createState, clean(), { paste: createState.paste, selectedPath: null, pathId: "", objectives: [], topicOf: id, topic: (courseMeta?.title || "").slice(0, 80) });
+  if (!adding && createState.topicOf) Object.assign(createState, clean(), { paste: createState.paste, topicOf: "" });
   const field = input(t("Prometheus, bread, Rome…", "Prometheus, pan, Roma…"), createState.topic || "", false, { id: "create-topic" });
   field.maxLength = 80;
   field.oninput = () => { createState.topic = field.value; createState.found = null; field.closest(".create-topic")?.querySelector(".seek-results")?.remove(); };
@@ -2933,10 +3465,10 @@ function openSourcePreview(r, key, trigger) {
     else dlg.remove();
   };
   const closeBtn = btn(t("Close", "Cerrar"), close, false, { id: "seek-preview-close" });
-  const addBtn = btn(taken ? t("Added", "Añadido") : only ? t("Add its link", "Añadir su enlace") : t("Add this one", "Añadir este"), () => {
+  const addBtn = btn(pendingSource(r) ? t("Queued", "En cola") : taken ? t("Added", "Añadido") : only ? t("Add its link", "Añadir su enlace") : t("Add this one", "Añadir este"), () => {
     close();
-    working(() => bringRows([r]), trigger, t("Bringing it…", "Trayéndolo…"));
-  }, true, { id: "seek-preview-add", disabled: createState.busy || taken });
+    enqueueMaterial([r], trigger);
+  }, true, { id: "seek-preview-add", disabled: (createState.busy && !materialQueue) || unavailable(r) });
   const body = el("div", "stack seek-preview-body",
     el("div", "seek-preview-head",
       el("div", "row path-meta-pills",
@@ -2965,7 +3497,7 @@ function openSourcePreview(r, key, trigger) {
 }
 const item = (r, key) => {
     const taken = isTaken(r), only = r.copy === false || !r.ref && !r.excerpt;
-    const addBtn = btn(taken ? t("Added", "Añadido") : only ? t("Add its link", "Añadir su enlace") : t("Add this one", "Añadir este"), e => working(() => bringRows([r]), e?.currentTarget, t("Bringing it…", "Trayéndolo…")), false, { disabled: createState.busy || taken });
+    const addBtn = btn(pendingSource(r) ? t("Queued", "En cola") : taken ? t("Added", "Añadido") : only ? t("Add its link", "Añadir su enlace") : t("Add this one", "Añadir este"), e => enqueueMaterial([r], e.currentTarget), false, { disabled: (createState.busy && !materialQueue) || unavailable(r) });
     addBtn.dataset.keep = "seek-item:" + (r.url || r.title);
     const prevBtn = btn(t("Preview", "Vista previa"), e => openSourcePreview(r, key, e?.currentTarget), false);
     prevBtn.dataset.keep = "seek-prev:" + (r.url || r.title);
@@ -2995,7 +3527,7 @@ const item = (r, key) => {
         el("div", "seek-group-head",
           el("h3", "", label + " · " + rows.length),
           rows.length > 1 && rows.length < 9 ? (() => {
-            const gb = btn(t("Add this group", "Añadir este grupo"), e => working(() => bringRows(rows.filter(r => !isTaken(r))), e?.currentTarget, t("Bringing them…", "Trayéndolos…")), false, { disabled: createState.busy || rows.every(isTaken) });
+            const gb = btn(t("Add this group", "Añadir este grupo"), e => enqueueMaterial(rows, e.currentTarget), false, { disabled: (createState.busy && !materialQueue) || rows.every(unavailable) });
             gb.dataset.keep = "seek-group:" + key;
             return gb;
           })() : null),
@@ -3033,7 +3565,9 @@ const item = (r, key) => {
   status.id = "seek-status";
   status.dataset.keepNode = "";
   status.setAttribute("role", "status");
-  const spareRow = spare?.length && !createState.busy ? el("div", "row seek-spare", btn(t("Keep only the link", "Guardar solo el enlace"), e => working(() => bringRows(spare.map(r => ({ ...r, copy: false }))), e?.currentTarget, t("Saving…", "Guardando…")))) : null;
+  const spareRow = spare?.length && !createState.busy ? el("div", "row seek-spare",
+    btn(t("Retry failed sources", "Reintentar las fuentes fallidas"), e => enqueueMaterial(spare, e.currentTarget)),
+    btn(t("Save links only", "Guardar solo los enlaces"), e => enqueueMaterial(spare.map(r => ({ ...r, copy: false })), e.currentTarget))) : null;
   const seekDock = el("div", "seek-dock", basket, status, spareRow, nextBtn);
   return el("section", "card create-topic",
     el("div", "topic-head",
@@ -3074,7 +3608,7 @@ function pickPath(item) {
     id: freeId(item.id),
     idTouched: true,
     lang: l,
-    lab: item.lab || "theory",
+    labProviders: [item.lab || "theory"],
     keep: [], omit: [], answers: {},
     error: "",
     publishedId: "",
@@ -3180,10 +3714,10 @@ function splitFiles(files, adding) {
   }
   return { media, docs };
 }
-async function uploadMedia(media) {
+async function uploadMedia(media, documents = false) {
   const total = media.reduce((n, f) => n + f.size, 0);
   let sent = 0;
-  const { batch, block } = await importApi("video", { files: media.map(({ name, size }) => ({ name, size })) });
+  const { batch, block } = await importApi("video", { documents, files: media.map(({ name, size }) => ({ name, size })) });
   for (const [index, file] of media.entries()) {
     for (let offset = 0; offset < file.size; offset += block) {
       syncWaiting(t("Keep this tab open · Uploading ", "Mantén esta pestaña abierta · Subiendo ") +
@@ -3199,9 +3733,24 @@ async function uploadMedia(media) {
 function uploadLimit(all, adding) {
   const { media, docs: files } = splitFiles(all, adding);
   if (media.some(f => !f.size || (isCaption(f) && f.size > 16000000))) return problem("Video limit");
-  return files.length > 12 || files.reduce((n, f) => n + f.size, 0) > 16000000
-    ? t("Maximum 12 files and 16 MB", "Máximo 12 archivos y 16 MB") : "";
+  const big = files.find(f => f.size > (/\.(pdf|epub|docx|odt|pptx|odp|apkg)$/i.test(f.name) ? 400000000 : 16000000));
+  return big ? big.name + " · " + t("Up to 400 MB per book or office document, 16 MB per text file.", "Hasta 400 MB por libro o documento de Office y 16 MB por archivo de texto.") : "";
 }
+// What the server reads (core/importer/library.py). Anything else is said before uploading.
+const DOC_TYPES = "pdf epub mobi azw3 djvu cbz cbr md txt rst html htm url docx odt pptx odp apkg vtt srt mp3 wav m4a mp4 webm mkv mov".split(" ");
+function materialKindError(list) {
+  if (!list?.length) return "";
+  const archives = list.filter(f => /\.(zip|rar|7z|tar|gz)$/i.test(f.name || ""));
+  if (archives.length) return t("Unpack ZIP, RAR or 7z and upload the documents inside.", "Descomprime ZIP, RAR o 7z y sube los documentos de dentro.");
+  const bad = list.filter(f => !DOC_TYPES.includes((f.name || "").split(".").pop().toLowerCase()));
+  if (bad.length) return t("That format is not supported. Use a PDF or a document.", "Ese formato no vale. Usa un PDF o un documento.") + " (" + bad.map(f => f.name).join(", ") + ")";
+  const empty = list.filter(f => !f.size);
+  if (empty.length) return problem("Empty file: " + empty.map(f => f.name).join(", "));
+  return uploadLimit(list, true);
+}
+// «Add to course» publishes on its own only when there is nothing to decide and nothing would be left out.
+const needsReview = d => !!(d.review?.blockers?.length || d.doubts?.length || d.warnings?.length
+  || d.scope?.items?.some(x => !x.included) || !d.chunks?.length);
 async function analyse(adding, ai, replaces) {
   if (createState.busy) return;
   const folders = foldersInUse();
@@ -3234,16 +3783,19 @@ async function analyse(adding, ai, replaces) {
       ...(folders.length > 1 ? { also: folders.slice(1) } : {}),
       links: (createState.links || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean),
       notes: createState.notes || "",
-      files: await Promise.all(docs.map(upload)),
+      ...(docs.length > 12 || docs.reduce((n, f) => n + f.size, 0) > 16000000
+        ? { documentBatch: await uploadMedia(docs, true) }
+        : { files: await Promise.all(docs.map(upload)) }),
       id: createState.id,
       title: createState.title.trim(),
       lang: createState.lang === "es" ? "es" : "en",
-      lab: createState.lab,
+      lab: createState.labProviders[0],
+      ...(!adding && createState.labProviders.length > 1 ? { labProviders: createState.labProviders } : {}),
       ai,
       background: true,
       ...(replaces ? { replaces } : {}),
       transcribe: !!createState.transcribe,
-      ...(adding ? {} : { plan: createState.plan, videos: createState.plan.videos !== false }),
+      ...(adding ? { use: createState.materialUse === "test" ? "test" : "study" } : { plan: createState.plan, videos: createState.plan.videos !== false }),
       ...(onPath && createState.pathId ? { path: createState.pathId } : {}),
       ...(cleanObjs.length ? { objectives: cleanObjs } : {}),
       ...(!adding && (createState.topic || "").trim() ? { topic: createState.topic.trim() } : {}),
@@ -3259,24 +3811,32 @@ async function analyse(adding, ai, replaces) {
     createState.previous = null;
   } catch (err) {
     createState.error = err.message || t("Could not generate draft.", "No se pudo generar el borrador.");
+    createState.directAdd = false;
   } finally {
     createState.busy = false;
     createState.waiting = "";
+    const direct = createState.directAdd && !createState.error && !!createState.draft;
+    createState.directAdd = false;
     if (page === "create") {
       show("create");
       if (createState.error) focusImportError();
+    }
+    if (direct && page === "create") {
+      if (!needsReview(createState.draft)) await publish();
+      else { createState.stage = "review"; show("create"); }
     }
   }
 }
 async function reloadDraftFile(replaceName, fileObj) {
   if (createState.busy || !createState.token) return;
-  if (fileObj.size > 16000000) throw Error(t("Maximum 16 MB per file.", "Máximo 16 MB por archivo."));
+  const limit = uploadLimit([fileObj], true);
+  if (limit) throw Error(limit);
   const token = createState.token;
   createState.busy = true;
   createState.error = "";
   try {
-    const uploaded = await upload(fileObj);
-    await importApi("reload", { token, file: uploaded, replace: replaceName || "" });
+    const data = fileObj.size > 16000000 ? { documentBatch: await uploadMedia([fileObj], true) } : { file: await upload(fileObj) };
+    await importApi("reload", { token, ...data, replace: replaceName || "" });
   } finally {
     createState.busy = false;
   }
@@ -3299,6 +3859,339 @@ function keepPlan(patch) {
   createState.keeping = sendPlan(plan).then(() => { if (createState.unkept?.token === token) createState.unkept = null; }, () => { createState.unkept = { token, plan }; })
     .then(() => { if (createState.wish?.plan === plan) createState.wish = null; });
 }
+function librarySignature(info) {
+  return info ? [info.present ? 1 : 0, info.phase, info.sources, info.checking ? 1 : 0].join(":") : "";
+}
+async function loadLibrary() {
+  if (createState.libraryLoading) return;
+  createState.libraryLoading = true;
+  try {
+    const r = await fetch("/api/import/library", { cache: "no-store" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error("Library failed");
+    const next = {
+      present: !!j.present,
+      phase: j.phase === "reading" || j.phase === "failed" || j.phase === "ready" ? j.phase : "absent",
+      sources: Number(j.sources) || 0,
+      checking: !!j.checking,
+    };
+    const sig = librarySignature(next);
+    const changed = sig !== createState.librarySig;
+    createState.library = next;
+    createState.librarySig = sig;
+    if (changed && page === "create" && createState.step === "material" && !createState.draft && !createState.busy && !createState.waiting) {
+      const focused = document.activeElement?.id;
+      show("create");
+      if (focused) document.getElementById(focused)?.focus();
+    }
+    if ((next.phase === "reading" || next.checking) && page === "create") {
+      clearTimeout(createState.libraryTimer);
+      createState.libraryTimer = setTimeout(() => { if (page === "create") loadLibrary(); }, 1500);
+    }
+  } catch {
+    if (createState.library?.present) {
+      createState.libraryError = problem("Library failed");
+      if (page === "create" && createState.step === "material") show("create");
+    }
+  } finally {
+    createState.libraryLoading = false;
+  }
+}
+async function askLibrary(spine) {
+  const topic = (createState.libraryTopic || "").trim();
+  if (!topic) {
+    createState.libraryError = problem("Invalid search");
+    show("create");
+    $("library-topic")?.focus();
+    return;
+  }
+  createState.libraryBusy = true;
+  createState.libraryError = "";
+  show("create");
+  try {
+    const body = { topic };
+    const guide = typeof spine === "string" ? spine : createState.librarySpine;
+    if (guide) body.spine = guide;
+    const plan = await importApi("library", body);
+    createState.libraryPlan = plan;
+    createState.librarySpine = (plan.sources || []).find(s => s.spine)?.title || "";
+  } catch (e) {
+    createState.libraryError = e.message || problem("Library failed");
+  } finally {
+    createState.libraryBusy = false;
+    if (page === "create") show("create");
+    $("library-topic")?.focus();
+  }
+}
+async function useLibrary() {
+  const topic = (createState.libraryTopic || "").trim().replace(/\s+/g, " ");
+  const plan = createState.libraryPlan;
+  if (!topic || !plan?.sources?.length || (plan.query || "") !== topic || createState.libraryBusy) return;
+  createState.libraryBusy = true;
+  createState.libraryError = "";
+  show("create");
+  try {
+    const body = { topic, use: true };
+    const guide = createState.librarySpine || (plan.sources.find(s => s.spine) || {}).title;
+    if (guide) body.spine = guide;
+    const made = await importApi("library", body);
+    if (!made || typeof made.folder !== "string" || !made.folder) throw Error(problem("Could not save"));
+    await loadInbox({ startPaint: false, endPaint: false });
+    if (!folderNames().includes(made.folder)) throw Error(problem("Could not save"));
+    createState.folder = made.folder;
+    createState.picked = true;
+    createState.none = false;
+    createState.brought = [made.folder];
+    createState.mode = "own";
+    createState.step = "answers";
+    if (!createState.title.trim()) createState.title = topic.replace(/^./, c => c.toUpperCase());
+    if (!createState.idTouched) createState.id = freeId(createState.title);
+    try {
+      const found = await importApi("scan", { folder: made.folder });
+      createState.scan = { kinds: found.kinds || {}, silent: found.silent || 0 };
+    } catch {
+      createState.scan = { kinds: {}, silent: 0 };
+    }
+    createState.error = "";
+  } catch (e) {
+    createState.libraryError = e.message || problem("Could not save");
+    createState.step = "material";
+  } finally {
+    createState.libraryBusy = false;
+    if (page === "create") show("create");
+  }
+}
+function libraryCard(adding) {
+  const lib = createState.library;
+  if (adding || createState.draft || createState.publishedId || createState.step !== "material" || !lib?.present) return null;
+  const busy = !!createState.libraryBusy;
+  const canAsk = lib.phase === "ready" || (lib.phase === "reading" && lib.sources > 0);
+  const topic = el("input", "");
+  topic.id = "library-topic";
+  topic.type = "text";
+  topic.maxLength = 200;
+  topic.value = createState.libraryTopic || "";
+  topic.placeholder = t("Ansible, Kubernetes, bread…", "Ansible, Kubernetes, pan…");
+  topic.autocomplete = "off";
+  topic.setAttribute("aria-label", t("Subject", "Tema"));
+  topic.oninput = () => {
+    createState.libraryTopic = topic.value;
+    const asked = topic.value.trim().replace(/\s+/g, " ");
+    if (!createState.libraryPlan || asked === (createState.libraryPlan.query || "")) return;
+    createState.libraryPlan = null;
+    createState.librarySpine = "";
+    createState.libraryError = "";
+    const pos = topic.selectionStart;
+    show("create");
+    const again = $("library-topic");
+    if (!again) return;
+    again.focus();
+    try { again.setSelectionRange(pos, pos); } catch { /* a rebuilt field still holds the text */ }
+  };
+  const showBtn = btn(busy ? t("Looking…", "Buscando…") : t("See the syllabus", "Ver el temario"), null, true, { id: "library-show", type: "submit", disabled: busy || !canAsk });
+  const note = lib.phase === "failed"
+    ? t("The library could not be read. Try again in a moment.", "No se ha podido leer la biblioteca. Prueba en un momento.")
+    : lib.phase === "reading" && !lib.sources
+      ? t("Reading the library…", "Leyendo la biblioteca…")
+      : lib.checking
+        ? t("Checking the library for changes…", "Comprobando si la biblioteca ha cambiado…")
+        : t("Write a subject. The syllabus comes from your courses and books, without AI.", "Escribe un tema. El temario sale de tus cursos y libros, sin IA.");
+  const ask = el("form", "library-ask", topic, showBtn);
+  ask.onsubmit = e => { e.preventDefault(); if (!busy && canAsk) askLibrary(); };
+  const retry = lib.phase === "failed" ? row(btn(t("Retry", "Reintentar"), () => {
+    createState.library = null;
+    createState.librarySig = "";
+    createState.libraryError = "";
+    loadLibrary();
+  }, false, { id: "library-retry", disabled: busy })) : null;
+  const parts = [head(t("From my library", "Desde mi biblioteca")), info(note), retry, canAsk ? ask : null];
+  if (createState.libraryError) parts.push(el("p", "note", createState.libraryError));
+  const plan = createState.libraryPlan;
+  const asked = (createState.libraryTopic || "").trim().replace(/\s+/g, " ");
+  if (canAsk && plan && (plan.query || "") === asked && Array.isArray(plan.sources)) {
+    const sources = plan.sources;
+    parts.push(el("fieldset", "library-sources",
+      el("legend", "", t("Guide", "Guía")),
+      ...sources.map(s => {
+        const radio = el("input", "");
+        radio.type = "radio";
+        radio.name = "library-spine";
+        radio.checked = !!s.spine;
+        radio.disabled = busy;
+        const kind = s.kind === "book" ? t("Book", "Libro") : t("Course", "Curso");
+        const bits = [s.title, kind];
+        if (s.chapters) bits.push(String(s.chapters));
+        const label = el("label", "library-source", radio, el("span", "", bits.join(" · ")));
+        radio.onchange = () => {
+          const current = (createState.libraryPlan?.sources || []).find(x => x.spine)?.title || "";
+          if (!radio.checked || s.title === current || busy) return;
+          askLibrary(s.title);
+        };
+        return label;
+      })));
+    const units = Array.isArray(plan.syllabus) ? plan.syllabus : [];
+    if (units.length) {
+      parts.push(el("ol", "library-syllabus", units.slice(0, 40).map(u => el("li", "",
+        el("strong", "", u.title || t("Chapter", "Capítulo")),
+        (u.videos || []).length ? el("span", "muted", " · " + u.videos.slice(0, 4).join(" · ")) : null))));
+    }
+    if (plan.beyond?.length) parts.push(el("p", "plain", t(plan.beyond.length + " more chapters sit outside the guide.", plan.beyond.length + " capítulos más quedan fuera de la guía.")));
+    if (plan.silent?.length) parts.push(el("p", "plain", t("Some courses on this subject have no transcript.", "Algunos cursos de este tema no tienen transcripción.")));
+    parts.push(row(btn(busy ? t("Preparing…", "Preparando…") : t("Create the course with this", "Crear curso con esto"), useLibrary, true, { id: "library-use", disabled: busy || !sources.length })));
+  }
+  const card = box(...parts);
+  card.id = "library-card";
+  card.classList.add("library-card");
+  return card;
+}
+function sharedPanel() {
+  const url = input(t("Nextcloud share link","Enlace compartido de Nextcloud"),"",false,{autocomplete:"off"});
+  const pass = input(t("Share password (optional)","Contraseña del enlace (opcional)"),"",false,{type:"password",autocomplete:"off"});
+  const filter = input(t("Filter this folder","Filtrar esta carpeta"),"",false,{type:"search"});
+  const list = el("div","stack-sm"), status = el("div","muted small");
+  status.setAttribute("role","status");
+  const open = outside(t("Open to download","Abrir para descargar"),"");
+  open.hidden = true;
+  let files = [], path = [], turn = 0;
+  function reset() {
+    turn++;
+    files = []; path = []; list.replaceChildren(); status.textContent = "";
+    open.hidden = true;
+    open.removeAttribute("href");
+    try {
+      const parsed = new URL(url.value.trim());
+      if (parsed.protocol==="https:" && !parsed.username && !parsed.password && /\/s\/[\w-]+\/?$/.test(parsed.pathname)) {
+        open.href = parsed.href;
+        open.hidden = false;
+      }
+    } catch {}
+  }
+  url.oninput = pass.oninput = reset;
+  function render() {
+    const query = filter.value.trim().toLocaleLowerCase();
+    list.replaceChildren(path.length ? btn(t("Up one level","Subir un nivel"),()=>load(path.slice(0,-1))) : "");
+    for (const file of files.filter(x=>x.name.toLocaleLowerCase().includes(query))) {
+      const next = [...path,file.name];
+      list.append(row(file.folder ? btn(t("Open ","Abrir ")+file.name,()=>load(next)) : el("span","grow",file.name),
+        btn(t("Add","Añadir"),()=>load(next,file))));
+    }
+  }
+  filter.oninput = render;
+  async function load(parts,file) {
+    const n = ++turn;
+    status.textContent = file ? t("Importing…","Importando…") : t("Opening…","Abriendo…");
+    list.replaceChildren();
+    try {
+      const data = await importApi("reading/"+(file?"import":"browse"),{
+        link:url.value.trim(),password:pass.value,parts,folder:file?.folder
+      });
+      if(n!==turn) return;
+      if(file) {
+        await loadInbox({endPaint:false});
+        if (!folderNames().includes(data.folder)) throw Error();
+        bringFolder(data.folder);
+        show("create");
+        return;
+      }
+      files = data.items;
+      path = parts;
+      filter.value = "";
+      status.textContent = "/"+path.join("/")+" · "+files.length;
+      render();
+    } catch {
+      if(n===turn) status.textContent = t("Check the link and permissions, or download the material and upload it manually.",
+        "Revisa el enlace y los permisos o descarga el material y súbelo manualmente.");
+    }
+  }
+  const panel = detail(t("Shared folder · Nextcloud","Carpeta compartida · Nextcloud"),
+    el("div","stack-sm",info(t("Use a trusted HTTPS folder link. Only enter its share password.",
+      "Usa un enlace HTTPS de confianza. Introduce solo la contraseña del enlace.")),url,pass,
+      row(btn(t("Browse","Explorar"),()=>load([]),true),open),status,filter,list));
+  panel.id = "shared-folder";
+  return panel;
+}
+
+function readingPanel() {
+  const title = input(t("Title, author, category or ISBN", "Título, autor, categoría o ISBN"), "", false, {type:"search",id:"reading-query"});
+  const kinds = [["",t("All formats","Todos los formatos")],["books",t("Book","Libro")],["cursos",t("Course","Curso")],["audiolibros",t("Audiobook","Audiolibro")]];
+  const labels = Object.fromEntries(kinds);
+  const type = select(t("Format","Formato"),kinds,"",()=>search());
+  const list = el("div","stack-sm");
+  const status = el("div","muted small");
+  status.setAttribute("role","status");
+  const official = outside(t("Search O’Reilly","Buscar en O’Reilly"),"https://learning.oreilly.com/search/");
+  title.oninput = () => { official.href = "https://learning.oreilly.com/search/?q="+encodeURIComponent(title.value.trim()); };
+  title.onkeydown = e => { if (e.key==="Enter") { e.preventDefault(); search(); } };
+  const request = async (query,kind) => {
+    try {
+      await importApi("reading/request",{query,kind});
+      status.textContent = t("Request saved on this server. See Requests.", "Solicitud guardada en este servidor. Puedes verla en Solicitudes.");
+    } catch { status.textContent = t("Enter a title, ISBN or clean course URL.", "Escribe un título, ISBN o enlace sin parámetros."); }
+  };
+  const choose = async item => {
+    status.textContent = t("Copying to your library…","Copiando a tu biblioteca…");
+    try {
+      const {folder} = await importApi("reading/choose",{id:item.id});
+      await loadInbox({endPaint:false});
+      if (!folderNames().includes(folder)) throw Error();
+      bringFolder(folder);
+      show("create");
+    } catch { status.textContent = t("Cannot import this format. Check access and space.", "No se pudo importar. Comprueba el formato, el acceso y el espacio disponible."); }
+  };
+  let round = 0;
+  async function search(offset=0) {
+    const current = ++round;
+    list.replaceChildren();
+    status.textContent = t("Searching…","Buscando…");
+    try {
+      const result = await importApi("reading/search",{query:title.value.trim(),kind:type.value,offset});
+      if (current!==round) return;
+      status.textContent = result.generated ? result.total+(result.total===1 ? t(" result · Index from "," resultado · Índice del ") : t(" results · Index from "," resultados · Índice del "))+new Date(result.generated*1000).toLocaleString(lang)
+        : t("No local index. Search O’Reilly or request a title.", "Sin índice local. Busca en O’Reilly o solicita un título.");
+      for (const item of result.items) {
+        list.append(el("div","stack-sm",el("strong","",item.title),
+          info([labels[item.kind],item.author,item.category,item.lang,...item.ids].filter(Boolean).join(" · ")),
+          row(item.available ? btn(t("Choose","Elegir"),()=>choose(item),true)
+            : btn(t("Request","Solicitar"),()=>request([item.title,item.ids[0]].filter(Boolean).join(" · "),item.kind)))));
+      }
+      list.append(row(offset ? btn(t("Previous","Anterior"),()=>search(offset-20)) : null,
+        offset+20<result.total ? btn(t("Next","Siguiente"),()=>search(offset+20)) : null));
+    } catch { if(current===round) status.textContent = t("Sign in to search this library.","Inicia sesión para consultar la biblioteca."); }
+  }
+  const panel = detail(t("O’Reilly · Library and requests","O’Reilly · Biblioteca y solicitudes"),
+    el("div","stack-sm",title,type,row(btn(t("Search","Buscar"),()=>search(),true),official),
+      row(btn(t("Request this title","Solicitar este título"),()=>request(title.value.trim(),type.value)),
+        btn(t("Requests","Solicitudes"),async()=>{
+          ++round;
+          try {
+            const data = await importApi("reading/requests",{});
+            status.textContent = t("Requests on this server","Solicitudes en este servidor")+" · "+data.items.length;
+            list.replaceChildren(...data.items.map(item=>p([labels[item.kind],item.title].join(" · "))));
+          } catch { status.textContent = t("Requests unavailable","Solicitudes no disponibles"); }
+        })),status,list));
+  panel.id = "reading-library";
+  panel.ontoggle = () => { if(panel.open && !round) search(); };
+  if (params.get("library")==="1") panel.open = true;
+  return panel;
+}
+
+function fromUdemy(url) {
+  return new Promise((resolve,reject)=>{
+    const stop = () => { clearTimeout(timer); document.removeEventListener("study-udemy-result",receive); };
+    const receive = event => {
+      let result;
+      try { result = JSON.parse(event.detail); } catch { return; }
+      if (result?.url!==url) return;
+      stop();
+      if (Array.isArray(result.items)) resolve({items:result.items,url});
+      else reject(Error(result.error));
+    };
+    const timer = setTimeout(()=>{stop(); reject(Error("timeout"));},120000);
+    document.addEventListener("study-udemy-result",receive);
+    document.dispatchEvent(new CustomEvent("study-udemy",{detail:url}));
+  });
+}
+
 function create() {
   const adding = !!id && placeAdd;
   if (catalog.offline) {
@@ -3313,11 +4206,14 @@ function create() {
   if (!createState.modeInit) {
     createState.modeInit = true;
     const reqMode = params.get("mode");
-    if (params.has("find") || reqMode === "own") createState.mode = "own";
+    if (params.has("find") || params.has("import") || reqMode === "own") createState.mode = "own";
     else if (reqMode === "ready") createState.mode = "ready";
-    else createState.mode = "path";
+    else createState.mode = reqMode === "path" ? "path" : "choose";
   }
   if (!createState.loaded && !createState.loading) loadInbox({ startPaint: false, endPaint: true });
+  // Also after leaving the page while it was reading: nothing else would ask again.
+  const reading = createState.library?.phase === "reading" || createState.library?.checking;
+  if (!adding && (createState.library == null || reading) && !createState.libraryLoading) { clearTimeout(createState.libraryTimer); createState.libraryTimer = setTimeout(loadLibrary, reading ? 1500 : 0); }
   // No form until the folders are known. Drawing it twice would lose what is typed in between.
   if (!createState.loaded) return void view.append(info(t("Loading…", "Cargando…")));
 
@@ -3330,7 +4226,7 @@ function create() {
     root.append(waitingEl);
   }
   if (createState.error) {
-    const emptyErr = /vacío|empty|no se ha encontrado texto|no readable text/i.test(createState.error);
+    const emptyErr = /archivo está vacío|file is empty|no se ha encontrado texto|no readable text/i.test(createState.error);
     const loadErr = /inbox|conexión|connection|cargar/i.test(createState.error);
     const alertBox = el("div", "note row", el("span", "grow", createState.error),
       emptyErr && !createState.draft ? btn(t("Choose other files", "Elegir otros archivos"), () => {
@@ -3391,7 +4287,7 @@ function create() {
     if (!sure()) return;
     // The material is read again with the new answers. This draft stays saved until the next one is ready.
     createState.previous = { token: createState.token, id: createState.draft.id };
-    Object.assign(createState, { plan: { ...StudySurvey.DEFAULTS, ...createState.draft.plan }, title: createState.draft.title, id: createState.draft.id, idTouched: true, lang: nextLang || createState.draft.lang, lab: createState.draft.lab, draft: null, token: "", step });
+    Object.assign(createState, { plan: { ...StudySurvey.DEFAULTS, ...createState.draft.plan }, title: createState.draft.title, id: createState.draft.id, idTouched: true, lang: nextLang || createState.draft.lang, labProviders: createState.draft.labProviders || [createState.draft.lab], draft: null, token: "", step });
     show("create");
   };
   if (createState.draft?.report && createState.stage === "report" && !createState.revising) return void root.append(...[scopeCard(createState.draft)].filter(Boolean), survey.report(createState.draft, {
@@ -3466,18 +4362,34 @@ function create() {
   );
   const langSel = select(t("Course language", "Idioma del curso"), [["es", "Español (es)"], ["en", "English (en)"]], createState.lang, v => { createState.lang = v; }, { id: "create-lang" });
   const labNote = el("small", "muted small");
-  const syncLabNote = () => {
-    labNote.textContent = createState.lab === "code"
-      ? t("No built-in IDE runs inside Study Lab yet. Practise in your own editor/terminal (e.g. VS Code) or connect a Docker/SSH machine to check exercises automatically.", "Study Lab todavía no incluye un IDE interno. Practica en tu editor/terminal (p. ej. VS Code) o conecta una máquina Docker/SSH para comprobar ejercicios automáticamente.")
+  labNote.setAttribute("aria-live", "polite");
+  const labSel = el("fieldset", "create-labs",
+    el("legend", "", t("Where will you practise?", "¿Dónde vas a practicar?")),
+    el("small", "muted", t("Pick several. Theory only clears the others.", "Puedes elegir varias. Solo teoría desmarca el resto.")));
+  labSel.id = "create-lab";
+  const choices = el("div", "create-checks");
+  const syncLabs = () => {
+    const selected = createState.labProviders;
+    for (const input of choices.querySelectorAll("input")) {
+      input.checked = selected.includes(input.value);
+      input.disabled = createState.busy;
+    }
+    labNote.textContent = selected.includes("code")
+      ? t("Use your own editor or terminal. Study Lab has no built-in IDE.", "Usa tu editor o terminal. Study Lab no incluye un IDE.")
       : "";
   };
-  syncLabNote();
-  const labSel = select(t("Lab provider", "Proveedor de laboratorio"), [
-    ["theory", t("Theory only", "Solo teoría")],
-    ["code", t("Code editor / terminal (local IDE)", "Editor / terminal de código (IDE local)")],
-    ["ssh", "SSH"], ["docker", "Docker"],
-    ["kubernetes", "Kubernetes"], ["openshift", "OpenShift"], ["proxmox", "Proxmox"],
-  ], createState.lab, v => { createState.lab = v; syncLabNote(); }, { id: "create-lab" });
+  for (const key of ["theory", "code", "ssh", "docker", "kubernetes", "openshift", "proxmox"]) {
+    const check = Object.assign(el("input", ""), { type: "checkbox", value: key, id: "create-lab-" + key });
+    check.onchange = () => {
+      const selected = createState.labProviders.filter(k => k !== "theory" && k !== key);
+      if (check.checked) selected.push(key);
+      createState.labProviders = key === "theory" || !selected.length ? ["theory"] : selected;
+      syncLabs();
+    };
+    choices.append(el("label", "", check, labName(key)));
+  }
+  labSel.append(choices, labNote);
+  syncLabs();
 
   const aiChk = el("input", ""); aiChk.type = "checkbox"; aiChk.id = "create-ai"; aiChk.checked = createState.ai;
   aiChk.onchange = () => { createState.ai = aiChk.checked; };
@@ -3553,21 +4465,24 @@ function create() {
   async function checkJob() {
     try {
       const job = JSON.parse(read(jobKey) || "null");
-      if (!job) { getQueueMsg().replaceChildren(); return; }
+      if (!job?.job) { getQueueMsg().replaceChildren(); return; }
       const r = await fetch("/api/import/jobs/" + encodeURIComponent(job.job));
       if (!r.ok) {
         if (r.status === 404) { write(jobKey, ""); getQueueMsg().replaceChildren(); return; }
         throw Error();
       }
       const data = await r.json();
+      if (JSON.parse(read(jobKey) || "null")?.job !== job.job) return;
       const name = data.provider || job.provider || "";
-      const nice = name ? name.charAt(0).toUpperCase() + name.slice(1) : "";
+      const nice = name === "oreilly" ? "O’Reilly" : name ? name.charAt(0).toUpperCase() + name.slice(1) : "";
       if (data.status === "ready") {
+        await loadInbox({ endPaint: false });
+        if (JSON.parse(read(jobKey) || "null")?.job !== job.job) return;
         write(jobKey, "");
-        createState.links = "";
-        await loadInbox();
-        if (foldersInUse().includes(job.folder)) {
-          Object.assign(createState, { folder: job.folder, picked: true });
+        if (folderNames().includes(job.folder)) {
+          if (createState.requestedLink?.job === job.job && createState.links?.trim() === createState.requestedLink.url) createState.links = "";
+          bringFolder(job.folder);
+          if (page === "create") show("create");
           getQueueMsg().replaceChildren(info(t("Download ready. Folder selected.", "Descarga lista. Carpeta seleccionada.")));
         } else {
           getQueueMsg().replaceChildren(info(t("Download finished, but the folder is not visible in inbox/. Check your Docker volume mounts.", "La descarga terminó, pero la carpeta no aparece en inbox/. Revisa los volúmenes montados.")));
@@ -3577,23 +4492,49 @@ function create() {
           `${nice} · Pending pickup, and this container has no connector installed for ${nice}. Resolve it directly below:`,
           `${nice} · Pendiente de recogida, y este contenedor no tiene conector instalado para ${nice}. Puedes resolverlo aquí mismo:`
         ));
+      } else if (data.status === "failed") {
+        write(jobKey, "");
+        const requested = createState.requestedLink?.job === job.job;
+        getQueueMsg().replaceChildren(...(requested || links.value.trim() ? [info(nice + " · " + t("Failed", "Ha fallado"))] : []));
       } else {
-        getQueueMsg().replaceChildren(info(nice + " · " + (data.status === "pending" ? t("Pending", "Pendiente") : t("Failed", "Ha fallado"))));
+        getQueueMsg().replaceChildren(info(nice + " · " + t("Pending", "Pendiente")));
       }
     } catch { getQueueMsg().replaceChildren(info(t("Job unavailable", "Solicitud no disponible"))); }
   }
+  queue.append(readingPanel(),sharedPanel());
   if (catalog.downloaders?.length) {
+    const browser = document.documentElement.dataset.studyUdemy==="1" && catalog.downloaders.includes("udemy");
     const dlStatus = catalog.downloaderStatus || {};
     const summary = catalog.downloaders.map(n => {
-      const nice = n.charAt(0).toUpperCase() + n.slice(1);
-      return `${nice} (${dlStatus[n] ? t("ready", "listo") : t("no connector", "sin conector")})`;
+      const nice = n === "oreilly" ? "O’Reilly" : n.charAt(0).toUpperCase() + n.slice(1);
+      if (n==="udemy" && browser) return "Udemy ("+t("Ready","Preparado")+")";
+      if (catalog.queuedProviders?.includes(n)) return nice + t(" (queue enabled)", " (cola activa)");
+      return `${nice} (${dlStatus[n] ? t("Ready", "Preparado") : t("no connector", "sin conector")})`;
     }).join(" · ");
     queue.append(
       info(t("Downloaders: ", "Descargadores: ") + summary),
+      catalog.downloaders.includes("udemy") && !browser && !dlStatus.udemy ?
+        detail(t("Connect Udemy","Conectar Udemy"),
+          p(t("In Chrome, open chrome://extensions, enable developer mode and load tools/udemy-extension as an unpacked extension. Reload Study Lab on localhost or 127.0.0.1. Sign in to Udemy, paste the course link and approve the download.",
+            "En Chrome abre chrome://extensions, activa el modo desarrollador y carga tools/udemy-extension con «Cargar descomprimida». Recarga Study Lab en localhost o 127.0.0.1. Inicia sesión en Udemy, pega el enlace del curso y confirma la descarga.")),
+          outside(t("Sign in to Udemy","Iniciar sesión en Udemy"),"https://www.udemy.com/")) : "",
       row(
         btn(t("Request download", "Solicitar descarga"), async () => {
           const url = links.value.trim();
           if (!url) { getQueueMsg().replaceChildren(info(t("Paste a course link first.", "Pega primero un enlace de curso."))); return; }
+          if (browser && /^https:\/\/(www\.)?udemy\.com\/course\//i.test(url)) {
+            getQueueMsg().replaceChildren(info(t("Confirm in your browser…","Confirma en el navegador…")));
+            try {
+              const result = await importApi("udemy",await fromUdemy(url));
+              createState.requestedLink = {job:result.job,url};
+              write(jobKey,JSON.stringify(result));
+              await checkJob();
+            } catch (e) {
+              getQueueMsg().replaceChildren(info(e.message==="login" ? t("Sign in to Udemy and retry.","Inicia sesión en Udemy y vuelve a intentarlo.") :
+                e.message==="cancelled" ? t("Cancelled","Cancelado") : t("Check enrollment, downloadable files and active downloads.","Comprueba tu matrícula, los archivos descargables y si hay otra descarga en curso.")));
+            }
+            return;
+          }
           try {
             const r = await fetch("/api/import/download", {method:"POST",headers:{"Content-Type":"application/json"},
               body:JSON.stringify({url})});
@@ -3603,7 +4544,9 @@ function create() {
               return;
             }
             if (!r.ok) throw Error();
-            write(jobKey, JSON.stringify(await r.json()));
+            const request = await r.json();
+            createState.requestedLink = { job: request.job, url };
+            write(jobKey, JSON.stringify(request));
             await checkJob();
           } catch {
             getQueueMsg().replaceChildren(info(t("Unsupported link or missing adapter.", "Enlace incompatible o conector ausente.")));
@@ -3622,28 +4565,46 @@ function create() {
   files.id = "source-files";
   files.type = "file";
   files.multiple = true;
+  if (adding) Object.assign(files, { hidden: true, accept: DOC_TYPES.map(x => "." + x).join(",") });
   const videoInput = el("input", "");
   videoInput.type = "file";
   videoInput.accept = ".mp4,.mov,.webm,.mkv,.srt,.vtt";
   videoInput.multiple = true;
   videoInput.hidden = true;
   videoInput.id = "source-videos";
-  const names = info(""), videoNames = info("");
-  const clearVideos = btn(t("Remove selection", "Quitar selección"), () => {
-    createState.files = splitFiles(createState.files || [], adding).docs;
-    videoInput.value = "";
-    selection();
-  });
+  const names = el("div", "stack-sm"), videoNames = info("");
   function selection() {
-    const { media, docs } = splitFiles(createState.files || [], adding);
-    names.textContent = docs.map(f => f.name).join(" · ");
-    videoNames.textContent = media.map(f => f.name).join(" · ");
-    clearVideos.hidden = !media.length;
+    const selected = createState.files || [];
+    // A redraw creates a new native picker. Keep its file count in sync with the list.
+    if (selected.length && typeof DataTransfer === "function") {
+      const transfer = new DataTransfer();
+      for (const file of splitFiles(selected, adding).docs) transfer.items.add(file);
+      files.files = transfer.files;
+    }
+    const remove = file => {
+      createState.files = file ? selected.filter(f => f !== file) : [];
+      createState.error = "";
+      show("create", undefined, { stay: true });
+    };
+    names.replaceChildren(...selected.map(file => {
+      const label = el("small", "grow", file.name);
+      label.style.overflowWrap = "anywhere";
+      const drop = btn(t("Remove", "Quitar"), () => remove(file));
+      drop.setAttribute("aria-label", t("Remove ", "Quitar ") + file.name);
+      return row(label, drop);
+    }));
+    if (selected.length) names.append(btn(t("Remove all files", "Quitar todos los archivos"), () => remove(), false, { id: "clear-files" }));
   }
   selection();
   files.onchange = () => {
-    createState.files = [...splitFiles(createState.files || [], adding).media, ...files.files];
-    selection();
+    const picked = [...files.files];
+    const kindError = adding ? materialKindError(picked) : "";
+    if (kindError) {
+      return stop(kindError);
+    }
+    createState.error = "";
+    createState.files = [...splitFiles(createState.files || [], adding).media, ...picked];
+    show("create", undefined, { stay: true });
   };
   videoInput.onchange = () => {
     if (!videoInput.files.length) return;
@@ -3661,22 +4622,23 @@ function create() {
       const keepSubs = media.filter(f => isCaption(f) && !replaced.has(stemOf(f)));
       createState.files = [...docs, ...media.filter(isRecording), ...keepSubs, ...chosen];
     }
-    selection();
+    show("create", undefined, { stay: true });
   };
-  const uploadField = () => el("div", "create-src-slot path-own-files",
-    !adding && el("div", "video-upload",
+  // Adding picks its files from the card above: the hidden input stays, without leaving an empty column.
+  const uploadField = () => adding ? Object.assign(files, { hidden: true }) : el("div", "create-src-slot path-own-files",
+    el("div", "video-upload",
       btn(t("Upload my video course", "Subir mi curso en vídeo"), () => videoInput.click(), true), videoInput,
       info(t("MP4, WebM, MOV, MKV · Video size depends on available disk space.", "MP4, WebM, MOV, MKV · El tamaño del vídeo depende del espacio libre en el servidor.")),
       info(t("Add matching subtitles for study material (Linux.mp4 + Linux.srt or .vtt, up to 16 MB).", "Añade subtítulos para estudiar el contenido (Linux.mp4 + Linux.srt o .vtt, hasta 16 MB).")),
-      videoNames, clearVideos),
-    field("source-files", t("Documents · 16 MB total", "Documentos · 16 MB en total"), files), names);
+      videoNames),
+    field("source-files", t("Documents", "Documentos"), files), names);
   const answers = !adding && createState.step === "answers", busy = createState.busy;
   const createOr = () => el("p", "create-or", t("Or choose a learning path", "O elige una ruta"));
   const modesBar = () => {
     const data = createState.pathsData;
     const tabs = [
-      ["path", "compass", t("Topic or path", "Tema o ruta"), data ? String(data.paths.length) : ""],
-      ["own", "folder", t("Your material", "Tu material"), ""],
+      ["own", "folder", t("Library or local files", "Biblioteca o archivos locales"), ""],
+      ["path", "compass", t("External sources and paths", "Fuentes externas y rutas"), data ? String(data.paths.length) : ""],
       ["ready", "check", t("A ready-made course", "Un curso ya hecho"), data ? String(data.examples.length) : ""],
     ];
     const bar = el("div", "create-modes", tabs.map(([key, ic, label, count]) => {
@@ -3716,12 +4678,14 @@ function create() {
     return out;
   };
   const stop = text => {
+    createState.directAdd = false;
     createState.error = text;
     show("create");
     focusImportError();
   };
   const submitStep1 = async e => {
     e.preventDefault();
+    if (createState.busy) return;
     if (!adding && createState.mode !== "own") {
       if (!adding && !createState.selectedPath && !(createState.seek || []).length) return stop(t("Say whether I should look for more material.", "Di si busco más material."));
       if (!activePath() && seekKinds().length && (createState.topic || "").trim() && !createState.found) {
@@ -3751,7 +4715,11 @@ function create() {
       if (allEmpty && emptyNames.length) return stop(problem("Empty file: " + emptyNames.join(", ")));
     }
     if (!createState.title && (createState.topic || "").trim()) createState.title = createState.topic.trim().replace(/^./, x => x.toUpperCase());
-    if (adding) return analyse(true, !!createState.ai);
+    if (adding) {
+      const kindError = materialKindError(ownFiles);
+      if (kindError) return stop(kindError);
+      return analyse(true, !!createState.ai);
+    }
     const direct = hasOwnInput(), folders = foldersInUse();
     createState.error = "";
     const kind = name => /\.(vtt|srt)$/i.test(name) ? "subtitles" : /\.(mp4|webm|mkv|mov)$/i.test(name) ? "video" : /\.(mp3|wav|m4a)$/i.test(name) ? "audio" : "other";
@@ -3783,6 +4751,10 @@ function create() {
     createState.step = "answers";
     return show("create");
   };
+  if (!adding && !answers && createState.mode === "choose") {
+    root.append(...[savedDrafts(false), head(t("Where is your material?", "¿Dónde está tu material?")), modesBar()].filter(Boolean));
+    return;
+  }
   if (!adding && !answers && createState.mode === "path") {
     root.append(...[savedDrafts(false), modesBar()].filter(Boolean));
     if (!createState.selectedPath) root.append(topicCard(false, submitStep1), createOr());
@@ -3835,7 +4807,8 @@ function create() {
       );
       ownForm.id = "create-course-form";
       ownForm.className = "card stack";
-      ownForm.onsubmit = submitStep1;
+      // Only its own button adds without a review: a mark left behind by a busy page must not.
+      ownForm.onsubmit = e => { createState.directAdd = false; return submitStep1(e); };
       const qList = item.queries?.[l] || item.queries?.en || [];
       const finderNode = finder.view(qList[0] || item.title[l] || "", true, { flat: true });
       const leftCol = el("div", "stack", finderNode, ownForm);
@@ -4068,14 +5041,55 @@ function create() {
   }
   const checks = [adding && catalog.ai !== "offline" ? el("label", "", aiChk, catalog.ai === "api" ? t("Send excerpts to the configured AI API", "Enviar fragmentos a la API de IA configurada") : t("Use local AI", "Usar IA local")) : null,
     catalog.transcribe && (adding || createState.scan?.silent) ? el("label", "", trChk, t("Transcribe audio/video", "Transcribir audio/vídeo")) : null].filter(Boolean);
+  const langWarn = el("div", "create-lang-warn");
+  const guessTextLang = text => {
+    const sample = String(text || "").slice(0, 12000).toLowerCase();
+    if (sample.length < 80) return "";
+    const esHits = (sample.match(/\b(el|la|los|las|de|del|que|en|un|una|para|con|por|como|pero|sin|sobre|esta|este|son|puede)\b/g) || []).length;
+    const enHits = (sample.match(/\b(the|and|for|with|that|this|from|you|your|are|have|will|can|not|into|when|what|which)\b/g) || []).length;
+    if (esHits >= 6 && esHits > enHits * 1.4) return "es";
+    if (enHits >= 6 && enHits > esHits * 1.4) return "en";
+    return "";
+  };
+  const refreshLangWarn = async () => {
+    let sample = createState.notes || "";
+    if (sample.length < 120 && (createState.files || []).length) {
+      for (const f of createState.files) {
+        if (/\.(md|txt|rst|vtt|srt|csv|log|html?)$/i.test(f.name || "")) {
+          const part = await f.slice(0, 6000).text().catch(() => "");
+          sample += "\n" + part;
+          if (sample.length >= 2000) break;
+        }
+      }
+    }
+    const detected = guessTextLang(sample);
+    if (!langWarn.isConnected) return;
+    if (detected && detected !== createState.lang) {
+      const label = detected === "es" ? t("Spanish", "español") : t("English", "inglés");
+      langWarn.replaceChildren(
+        info(t(`The uploaded material appears to be in ${label}, which differs from the selected course language.`,
+               `El material parece estar en ${label}, que no coincide con el idioma del curso seleccionado.`)),
+        row(btn(t(`Switch to ${label}`, `Cambiar a ${label}`), () => {
+          createState.lang = detected;
+          langSel.value = detected;
+          langWarn.replaceChildren();
+        })),
+      );
+    } else {
+      langWarn.replaceChildren();
+    }
+  };
   const form = answers ? el("form", "stack",
     el("div", "create-answers-grid",
       el("div", "stack",
-        box(head(t("Your course", "Tu curso")), el("div", "create-grid",
-          field("create-title", t("Course title", "Título del curso"), titleInput),
-          field("create-lang", t("Course language", "Idioma del curso"), langSel),
-          el("div", "create-field", (() => { const l = el("label", "", t("Where will you practise?", "¿Dónde vas a practicar?")); l.htmlFor = "create-lab"; return l; })(), labSel, labNote),
-          field("create-id", t("Short name for the address", "Nombre corto para la dirección"), idInput))),
+        box(head(t("Your course", "Tu curso")),
+          info(t("Fields marked with * are required.", "Los campos marcados con * son obligatorios.")),
+          el("div", "create-grid",
+            field("create-title", t("Course title *", "Título del curso *"), Object.assign(titleInput, { required: true })),
+            field("create-lang", t("Course language *", "Idioma del curso *"), langSel),
+            field("create-id", t("Short name for the address (optional)", "Nombre corto para la dirección (opcional)"), idInput)),
+          labSel,
+          langWarn),
         box(head(t("Material and help", "Material y ayuda")), survey.sourceQuestions(createState.plan, createState.scan), checks.length ? el("div", "create-checks", checks) : null)),
       box(head(t("You and your time", "Tú y tu tiempo")), survey.planQuestions(createState.plan, () => {}, { topic: createState.title || createState.topic || createState.selectedPath?.id || "" }))),
     el("div", "publish-bar row", btn(busy ? t("Reading your material…", "Leyendo tu material…") : t("Analyse the material", "Analizar el material"), null, true, { id: "create-draft-btn", type: "submit", disabled: busy }),
@@ -4096,11 +5110,11 @@ function create() {
           }, false, { id: "free-delete", disabled: busy, hidden: !createState.free.includes(createState.folder) }) : null)),
       el("div", "create-src-slot", field("source-notes", t("Notes", "Apuntes"), notesField)),
       el("div", "create-src-slot", field("source-links", t("Links · one per line", "Enlaces · uno por línea"), links),
-        info(t("Links are references. Upload the document to study its contents.", "Los enlaces son referencias. Sube el documento para estudiar su contenido.")),
+        info(t("Paste a Udemy course URL to request a download. Other links are references.", "Pega el enlace de un curso de Udemy para solicitar su descarga. Los demás enlaces son referencias.")),
         queue)),
     checks.length ? el("div", "create-checks", checks) : null,
     createState.examples.includes(createState.folder) ? info(t("Invented material to try the whole flow. It contains no real courses.", "Material inventado para probar el recorrido completo. No contiene cursos reales.")) : null,
-    row(btn(busy ? t("Reading your material…", "Leyendo tu material…") : adding ? t("Generate draft", "Generar borrador") : t("Next", "Siguiente"), null, true, {
+    row(btn(busy ? t("Reading your material…", "Leyendo tu material…") : adding ? t("Review before adding", "Revisar antes de añadir") : t("Next", "Siguiente"), null, true, {
       id: adding ? "create-draft-btn" : "create-next", type: "submit", disabled: busy,
     })),
   );
@@ -4109,20 +5123,71 @@ function create() {
     if (!answers) return submitStep1(e);
     e.preventDefault();
     if (!hasMaterial()) return stop(t("Add some material first: files, notes, links or a folder.", "Añade antes algo de material: archivos, apuntes, enlaces o una carpeta."));
-    createState.id = (createState.id.trim() || slugifyFolder(createState.title)).toLowerCase();
+    const cleanTitle = createState.title.trim();
+    if (!cleanTitle) {
+      titleInput.focus();
+      return stop(t("Give the course a title.", "Escribe un título para el curso."));
+    }
+    if (!adding) {
+      const takenTitle = [...(catalog.courses || []), ...(catalog.aside || [])]
+        .some(c => String(c.title || "").trim().toLocaleLowerCase() === cleanTitle.toLocaleLowerCase());
+      if (takenTitle) {
+        titleInput.focus();
+        return stop(t("A course with that title already exists. Choose a different title.", "Ya existe un curso con ese título. Elige un nombre diferente."));
+      }
+    }
+    if (createState.plan.goal === "exam" && !String(createState.plan.target || "").trim()) {
+      document.getElementById("q-target")?.focus();
+      return stop(t("Specify which exam you are preparing for. It cannot be empty or spaces only.", "Indica qué examen estás preparando. No puede quedar vacío ni con solo espacios."));
+    }
+    createState.id = (createState.id.trim() || slugifyFolder(cleanTitle)).toLowerCase();
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(createState.id)) return stop(t("Give the course a title and a short name with lowercase letters, numbers and hyphens.", "Pon un título y un nombre corto con minúsculas, números y guiones."));
     const old = createState.previous;
     analyse(false, false, old?.id === createState.id ? old.token : "");
   };
-  if (answers) return void root.append(form);
+  if (answers) {
+    root.append(form);
+    langSel.addEventListener("change", () => refreshLangWarn());
+    queueMicrotask(refreshLangWarn);
+    return;
+  }
+  const addCard = !adding ? null : (() => {
+    if (createState.materialUse !== "test") createState.materialUse = "study";
+    const radio = (value, label, hint) => {
+      const input = el("input", "");
+      input.type = "radio";
+      input.name = "material-use";
+      input.id = "material-use-" + value;
+      input.checked = createState.materialUse === value;
+      input.onchange = () => { createState.materialUse = value; };
+      return el("label", "", input, el("span", "", label), el("small", "muted", hint));
+    };
+    const card = box(
+      head(t("Add material", "Añadir material")),
+      info(t("It is added to this course. Progress, notes and what is already here stay. You do not save a draft first.", "Se suma a este curso. El progreso, las notas y lo que ya hay se conservan. No hace falta guardar un borrador.")),
+      courseMeta?.native ? info(t("In this course it feeds the search and the tutor. Its topics do not change.", "En este curso alimenta la búsqueda y el tutor. Sus temas no cambian.")) : null,
+      el("fieldset", "material-use",
+        el("legend", "", t("What is this material for?", "¿Para qué es este material?")),
+        radio("study", t("Study", "Estudio"), t("Lessons and notes", "Lecciones y apuntes")),
+        radio("test", t("Test", "Test"), t("Questions and exams", "Preguntas y exámenes"))),
+      row(btn(t("Choose a PDF or a document", "Elegir un PDF o un documento"), () => files.click(), true, { id: "pick-material", type: "button" })),
+      createState.files?.length ? names : info(t("Select one or more documents.", "Selecciona uno o varios documentos.")),
+      row(btn(busy ? t("Reading your material…", "Leyendo tu material…") : t("Add to course", "Añadir al curso"), e => { createState.directAdd = true; submitStep1(e); }, true, { id: "add-now", type: "button", disabled: busy })),
+    );
+    card.id = "add-material-card";
+    return card;
+  })();
   const mainCard = box(
+    addCard,
     adding ? null : head(t("What do you want to learn from?", "¿Con qué material quieres aprender?")),
-    adding ? info(t("Review additions before saving. Your progress stays intact.", "Revisa las novedades antes de guardar. Tu progreso se conserva.")) : null,
+    adding ? info(t("A folder, notes or links can be added too. Review them first if you want to check what changes.", "También puedes añadir una carpeta, apuntes o enlaces. Revísalos antes si quieres ver qué cambia.")) : null,
     form);
   const pkgFold = !adding ? (() => {
     const file = input("*.study.json", "", false, { type: "file", id: "package-file" });
     file.accept = ".json";
-    const pkg = detail(t("Import portable course", "Importar curso portable"), info(privacy()), file,
+    const packageId = input(t("New ID for a copy (optional)", "Nuevo ID para una copia (opcional)"), "", false, {id:"package-id"});
+    const pkg = box(head(t("Upload an exported course", "Subir un curso exportado")), field("package-file", "*.study.json", file), info(privacy()),
+      info(t("Leave the ID blank to keep the original course address.", "Deja el ID en blanco para mantener la dirección original del curso.")), packageId,
       btn(t("Review package", "Revisar paquete"), async () => {
         if (createState.busy || !file.files.length) return;
         createState.busy = true;
@@ -4131,16 +5196,42 @@ function create() {
         show("create");
         try {
           if (src.size > 16000000) throw Error();
-          await importApi("draft", { package: JSON.parse(await src.text()), id: createState.id.trim() || undefined });
+          await importApi("draft", { package: JSON.parse(await src.text()), id: packageId.value.trim() || undefined });
         } catch { createState.error = t("Check package (16 MB) and choose an unused course ID.", "Revisa el paquete (16 MB) y elige un ID de curso libre."); }
         finally { createState.busy = false; show("create"); }
       }));
-    pkg.dataset.keep = "create-pkg";
+    pkg.classList.add("stack");
     return pkg;
   })() : null;
-  const sideCol = el("div", "stack create-side", ...[adding ? topicCard(true) : null, adding ? savedDrafts(true) : null, params.has("find") ? finder.view(adding ? courseMeta.title : createState.title, true) : null, pkgFold].filter(Boolean));
+  const currentMaterialCard = adding && course ? (() => {
+    const names = new Map();
+    const labelOf = k => course.sources?.[k]?.title || k;
+    for (const u of (course.units || [])) {
+      const seenInUnit = new Set();
+      if (u.theory?.source) seenInUnit.add(String(u.theory.source).trim());
+      for (const m of (u.matrix || [])) if (m?.source) seenInUnit.add(String(m.source).trim());
+      for (const k of seenInUnit) if (k) names.set(k, (names.get(k) || 0) + 1);
+    }
+    for (const k of Object.keys(course.sources || {})) if (!names.has(k)) names.set(k, 0);
+    const items = [...names.entries()].sort((a, b) => b[1] - a[1]);
+    return box(
+      head(t("Current course material", "Material actual del curso")),
+      items.length
+        ? el("ul", "material-list", items.map(([k, n]) => {
+          const use = course.sources?.[k]?.use;
+          const badge = use === "test" ? t("Test", "Test") : use === "study" ? t("Study", "Estudio") : "";
+          return el("li", "", el("span", "", labelOf(k)), badge ? el("span", "chip small", badge) : null, el("small", "muted", ` · ${n} ${t(n === 1 ? "chapter" : "chapters", n === 1 ? "capítulo" : "capítulos")}`));
+        }))
+        : info(t("No registered sources yet.", "Aún no hay fuentes registradas.")),
+      info(t("Remove sources in review, then publish. Original files stay intact.", "En la revisión puedes quitar fuentes y publicar el cambio. Los archivos originales se conservan.")),
+      !catalog.offline ? row(btn(t("Open source review", "Revisar fuentes"), () => { modules.openReviewSources?.(); revise(); })) : null);
+  })() : null;
+  const sideCol = el("div", "stack create-side", ...[currentMaterialCard, adding ? topicCard(true) : null, adding ? savedDrafts(true) : null, params.has("find") ? finder.view(adding ? courseMeta.title : createState.title, true) : null, params.has("import") ? null : pkgFold].filter(Boolean));
+  if (!adding && params.has("import")) root.append(pkgFold);
   if (!adding) root.append(...[savedDrafts(false), modesBar()].filter(Boolean));
-  root.append(el("div", "create-layout", mainCard, sideCol));
+  const fromLibrary = libraryCard(adding);
+  if (fromLibrary) root.append(fromLibrary);
+  root.append(sideCol.childElementCount ? el("div", "create-layout", mainCard, sideCol) : mainCard);
 }
 function buildDeck() {
   const unique = new Map();
@@ -4172,8 +5263,15 @@ const modules = StudyModules({ params, fillRequest: body => importApi("fill", bo
   ask: deck => deck?.length && StudyFlow.round({ items: deck, pool:cards, grade, label: t("This chapter", "Este capítulo") }) });
 const updates = StudyUpdates({ el, btn, box, row, p, info, t, copyBox, show, page: () => page, catalog: () => catalog });
 const backup = StudyBackup({ el, btn, box, row, p, info, detail, input, t, copyBox, view: viewEl, show, page: () => page, reload: fetchCatalog, catalog: () => catalog });
+const telegram = StudyTelegram({ el, btn, box, row, p, info, detail, input, select, t, view: viewEl, show, page: () => page, catalog: () => catalog });
 async function boot() {
   bindHistory();
+  // Before any early return: creating a course has its own queue of material to lose.
+  window.addEventListener("beforeunload", event => {
+    if (!volatileEdit && !materialQueue) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
   document.addEventListener("keydown", e => { if (keyFn) keyFn(e); });
   StudyAcademy.sidebar(() => { syncTheme(); });
   try {
@@ -4188,7 +5286,7 @@ async function boot() {
     } catch {}
     await listing;
     const available = catalog.courses;
-    createState.lab=catalog.defaultLab || "theory";
+    createState.labProviders = [catalog.defaultLab || "theory"];
     const preferred = read("study-language") || (catalog.autoLang ? navigator.language.slice(0, 2).toLowerCase() : catalog.lang);
     lang = preferred === "es" ? "es" : "en";
     theme = StudyAcademy.paintTheme();
@@ -4198,7 +5296,7 @@ async function boot() {
     if (!reqCourse && !reqView && /^#scenario=/.test(location.hash) && available.some(c => c.native)) return location.replace("../index.html?course=rhcsa" + location.hash);
     placeAdd = reqView === "add";
     const retired = (catalog.aside || []).find(c => c.id === reqCourse);
-    if (retired && !["create", "credits", "faq", "backup", "reports", "inbox", "updates", "ai"].includes(reqView)) {
+    if (retired && !["create", "credits", "faq", "backup", "telegram", "reports", "inbox", "updates", "ai"].includes(reqView)) {
       id = retired.id;
       course = { title: retired.title, lang, lessons: [], cards: [], exercises: [], warnings: [] };
       state = freshState();
@@ -4222,7 +5320,7 @@ async function boot() {
       || available.find(c => c.id === savedCourse && c.id !== "rhcsa")?.id
       || available.find(c => c.id !== "rhcsa")?.id
       || available[0]?.id;
-    const general = ["credits", "faq", "backup", "reports", "inbox", "updates", "ai"].includes(reqView)
+    const general = ["credits", "faq", "backup", "telegram", "reports", "inbox", "updates", "ai"].includes(reqView)
       || reqView === "target" && !available.some(c => c.id === reqCourse && !c.native);
     if (general || reqView === "create") id = undefined;
     if (available.find(c => c.id === id)?.native && !["create","add","ai"].includes(params.get("view"))) {
@@ -4250,43 +5348,56 @@ async function boot() {
     course = loadedCourse;
     scenarios = loadedScenarios;
     if (!scenarios.length && !course.labs?.length) {
-      const provider=course.lab || courseMeta.labProvider || "theory";
-      const sandbox={
-        docker:t("disposable container","contenedor desechable"),
-        ssh:t("test VM","VM de pruebas"),proxmox:t("isolated VM clone","clon aislado de VM"),
-        kubernetes:t("test namespace","namespace de pruebas"),openshift:t("test project","proyecto de pruebas")
-      }[provider] || t("paper simulation","simulación sobre papel");
+      const providers = course.labProviders || [course.lab || courseMeta.labProvider || "theory"];
+      const sandbox = providers.map(practiceSpace).join(" / ");
       scenarios=course.lessons.slice(0,12).map((lesson,i)=>({
-        id:"guide-"+lessonKey(lesson),title:lesson.title,kind:provider,minutes:20,
+        id:"guide-"+lessonKey(lesson),title:lesson.title,kind:providers.join(" / "),minutes:20,
         statement:lesson.summary || course.objectives?.[i] || lesson.title,
         tasks:[
-          t("Describe the initial state and rollback in a ","Describe el estado inicial y la vuelta atrás en un ")+sandbox+".",
+          t("Describe the initial state and rollback for your environment (","Describe el estado inicial y la vuelta atrás en tu entorno (")+sandbox+").",
           course.exercises?.[i]?.task || t("Design a minimal example for ","Diseña un ejemplo mínimo para ")+lesson.title,
           t("Predict the result, test a failure case and record evidence.","Predice el resultado, prueba un caso de fallo y guarda evidencias."),
           t("Explain how to restore the initial state. Nothing runs automatically.","Explica cómo restaurar el estado inicial. Nada se ejecuta automáticamente.")
         ],solution:course.exercises?.[i]?.answer
       }));
     }
-    key = "study-v1:" + id;
+    try { key = StudyAcademy.progressKey(id); }
+    catch {
+      viewEl.replaceChildren(el("p", "bad", t("Free up browser storage and reload to recover your progress.",
+        "Libera espacio en el navegador y recarga para recuperar el progreso.")));
+      return;
+    }
     state = freshState();
-    try { state = normalizeState(JSON.parse(read(key) || "{}")); } catch {}
+    lastStored = localSnapshot();
+    try { state = normalizeState(JSON.parse(lastStored || "{}")); } catch {}
     syncBase=getSyncMeta().base ?? null;
-    await pullProgress(true);
+    if (!read(pendingKey()) || persistEdit()) await pullProgress(true);
     paintSync();
     buildDeck();
-    const refreshFromServer = async () => {
-      if (syncBusy || (syncOnline && getSyncMeta().dirty)) return;
-      if (await pullProgress(false)) {
-        buildDeck();
-        if (page !== "create") refresh();
+    window.addEventListener("storage", event => {
+      if (event.key === pendingKey() && !volatileEdit) {
+        if (read(pendingKey())) {
+          adoptProgress();
+          warnPendingEdit();
+        } else if (localWarning) {
+          if ($("notice").textContent === localWarning) $("notice").textContent = "";
+          localWarning = "";
+          paintSync();
+        }
       }
-    };
-    window.addEventListener("online", async()=>{ if (!syncBusy && await pullProgress(false)) {buildDeck(); if (page !== "create") refresh();} });
+      if (localWarning || read(pendingKey()) || event.key !== syncKey() || syncBusy || syncHeld || deletingCourse) return;
+      const meta = getSyncMeta();
+      if (meta.dirty || !meta.base || !read(key)) return;
+      adoptProgress();
+      syncBase = meta.base;
+      paintSync();
+    });
+    window.addEventListener("online", refreshFromServer);
     window.addEventListener("focus", refreshFromServer);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFromServer(); });
     const q = (params.get("q") || "").slice(0, 2000);
     const itemParam = ["path", "labs"].includes(reqView) ? (params.get("item") || "").slice(0, 200) : "";
-    // The academy starts the session itself. Once taken, a reload does not start another one.
+    // Old academy links must not start a timer.
     const begin = params.has("start");
     if (begin) {
       params.delete("start");
@@ -4295,7 +5406,6 @@ async function boot() {
     StudyFlow.setup(flow());
     show(["add","create"].includes(reqView) ? "create" : reqView || (q ? "find" : "plan"), itemParam || (reqView === "labs" ? undefined : q));
     if (page === "labs" && course.labs?.some(l => l.id === itemParam)) modules.openLab(itemParam);
-    if (begin && agenda(0).length) StudyFlow.start();
   } catch {
     offlineFallback(view, boot);
   }

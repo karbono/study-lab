@@ -11,6 +11,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 import labs
 import scope
 import synthesis
+import transcripts
 import webpage
 
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
@@ -45,6 +46,16 @@ def draft(root, lang=None, ai=False, transcribe=False, videos=True, objectives=N
     manuals = {k for k,v in declared.items() if isinstance(v,dict) and (v.get("licence") or v.get("kind")=="official")}
     course = engine.build(root,resolved_lang,title,transcribe=transcribe,
                           transcribe_lang=explicit_lang,videos=videos,manuals=manuals)
+    # The extractor sets url only for link records, not prose that mentions a URL.
+    # Keep them searchable, but never teach their file names or shortcut metadata.
+    references = [c for c in course["chunks"] if c.get("url")]
+    if references:
+        scope.strip(course, (c["id"] for c in references))
+        course["origins"] = [o for o in course["origins"] if o[2]]
+        if not course["chunks"]:
+            raise ValueError("No usable content")
+        course["warnings"].append("Los enlaces sin texto se guardan solo como referencias." if resolved_lang=="es"
+                                  else "Links without text are kept only as references.")
     for key,meta in declared.items():
         if isinstance(meta,dict) and type(meta.get("left")) is int and meta["left"]>0:
             ref_url = meta.get("docs_url") or meta.get("url") or ""
@@ -84,9 +95,23 @@ def draft(root, lang=None, ai=False, transcribe=False, videos=True, objectives=N
         raise ValueError("Confirm the material first")
     scope.apply(course,report)
     course["owners"] = scope.owners(course,waiting)
+    course["review_urls"] = {}
+    for name in waiting:
+        urls = {row.get("url") for file,row in declared.items()
+                if isinstance(row,dict) and isinstance(row.get("url"),str)
+                and (name.rstrip("/")==file or scope.excluded_source(file,{name}))
+                and row["url"].startswith("https://") and engine._safe_url(row["url"])}
+        if len(urls)==1:
+            course["review_urls"][name] = urls.pop()
+        course["owners"][name].extend(c["id"] for c in references if scope.excluded_source(c["source"],{name}))
     if ai:
         engine.smart(course,resolved_lang)
+    if course["chunks"]:
+        omitted = set(report.get("omit") or ())
+        course["chunks"].extend(c for c in references if not scope.excluded_source(c["source"], omitted))
+    course["outline"] = outlines(root)
     course["synthesis"] = sources(course,data)
+    course.pop("outline",None)
     remembered = synthesis.clean_scope(scope.remember(report))
     course["synthesis"].setdefault("decisions",{})
     course["synthesis"]["decisions"]["scope"] = remembered
@@ -158,7 +183,24 @@ def slides(pages):
     return out
 
 
-def syllabus(files):
+def outlines(root):
+    """{source folder, "" for the chosen one: its course_structure.json}."""
+    out = {}
+    for folder in [root,*sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink())]:
+        path = folder/"course_structure.json"
+        if path.is_file() and not path.is_symlink() and path.stat().st_size<=engine.MAX_FILE:
+            try:
+                out["" if folder==root else folder.name] = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError,ValueError):
+                pass
+    return out
+
+
+def _natural(path):
+    return [(int(x) if x.isdecimal() else 0,x) for x in re.split(r"([0-9]+)",path)]
+
+
+def syllabus(files,outline=None):
     """{file: (source, lesson folder)} when a course comes in numbered lessons. They are its own table of contents."""
     out,groups = {},{}
     paths = [f for f in files if not f.startswith("course_structure.json#")]
@@ -174,6 +216,11 @@ def syllabus(files):
         if len({x for _,x in numbered})<3 or len(numbered)<0.6*len(rows):
             continue
         names = {x:_LESSON.sub("",x).strip() for _,x in numbered}
+        # "02 - Chapter 10" goes after "03 - Chapter 2": the course outline wins over the folder number.
+        ranks = transcripts.ranks(names,(outline or {}).get(source))
+        # Courses with subtitles may be published already: their lessons keep the names that progress knows.
+        if any(f.lower().endswith(".txt") and transcripts.named(Path(f).stem) for f,_ in numbered):
+            names.update((x,name) for x,(_,name) in transcripts.chapters(names).items())
         # "LPIC - 101.2 Boot": what most lessons repeat says nothing.
         heads = Counter(m[1].strip() for n in names.values() if (m := re.match(r"([\w .]{2,24}?)\s*-\s+\S",n)))
         common = next((h for h,n in heads.most_common(1) if n>=0.3*len(names)),None)
@@ -181,7 +228,7 @@ def syllabus(files):
             names = {x:re.sub(r"^"+re.escape(common)+r"\s*-\s+","",n) for x,n in names.items()}
         # A test belongs to the lesson it asks about, or to the one before it.
         home,past = {},[]
-        for x in sorted(names,key=lambda x:(int(re.match(r"\d+",x)[0]),x)):
+        for x in sorted(names,key=lambda x:(ranks[x],x)):
             if _TEST.match(names[x]) and past:
                 asked = set(_NUMBER.findall(names[x]))
                 home[x] = next((p for p in reversed(past) if asked&set(_NUMBER.findall(names[p]))),past[-1])
@@ -194,7 +241,7 @@ def syllabus(files):
             if names[x].lower() in used:
                 names[x] += f" ({int(re.match(r'[0-9]+',x)[0])})"
             used.add(names[x].lower())
-        for f,x in numbered:
+        for f,x in sorted(numbered,key=lambda row:(ranks[row[1]],row[1],_natural(row[0]))):
             out[f] = (source,names[home[x]],home[x]!=x)
     return out
 
@@ -203,6 +250,59 @@ _FILLER = re.compile(r"(?i)(?:resumen|summary|conclusi(?:[oó]n|ones?)|conclusio
     r"prerequisites|requirements|before you begin|antes de (?:empezar|comenzar)|next(?: steps)?|what.?s next|(?:pr[oó]ximos|siguientes) pasos|a continuaci[oó]n|limpieza|clean ?up|objetivos?|objectives?|notas?|notes?|"
     r"ejemplos?|examples?|(?:ejercicios|preguntas)(?: de \w+)?|(?:sample |review )?(?:exercises|questions)|configuraci[oó]n|configuration|instalaci[oó]n|installation|limitaciones|limitations|crear|create|creaci[oó]n|"
     r"borrar|eliminar|delete|actualizar|update|listar|list|debate|discusi[oó]n|discussion|(?:fundamentos|detalles) del examen|exam essentials|cobertura de los objetivos del plan de estudios|\w)")
+
+
+def sittings(lessons,origins):
+    """{file: unit name} for the chapters too long to be studied as one unit."""
+    chapters,out,used = {},{},set()
+    # A lesson with slides or notes is already laid out by them: only chapters that are all talk are shared out.
+    written = {lessons[f][:2] for _,f,records in origins if f in lessons and not lessons[f][2] and not any(r[2] is not None for r in records)}
+    for _,file,records in origins:
+        if (file in lessons and file.lower().endswith(".txt") and lessons[file][:2] not in written
+                and any(r[2] is not None for r in records) and not lessons[file][2]):
+            title = neat(records[0][0])
+            chapters.setdefault(lessons[file][:2],[]).append((file,title,sum(len(r[1]) for r in records)))
+    carried,last,ended = {},{},{}
+    named = {chapter.lower() for _,chapter in chapters}
+    held = {}
+    for number,((source,chapter),videos) in enumerate(chapters.items(),1):
+        total = sum(v[2] for v in videos)
+        # A welcome or a goodbye of a minute is not a unit. A short chapter on its own subject stays.
+        passing = total<transcripts.ENOUGH//3 and transcripts.passing(chapter,total)
+        videos = carried.pop(source,[])+videos
+        total = sum(v[2] for v in videos)
+        if passing and any(s==source for s,_ in list(chapters)[number:]):
+            carried[source] = videos
+            held.setdefault(source,[]).append(chapter)
+            continue
+        if passing and source in last:
+            # The goodbye of the course closes its last unit.
+            out.update((file,last[source]) for file,_,_ in videos)
+            ended[source,chapter] = last[source]
+            ended.update(((source,x),last[source]) for x in held.pop(source,[]))
+            continue
+        if total<=transcripts.LONG:
+            out.update((file,chapter) for file,_,_ in videos)
+            last[source] = ended[source,chapter] = chapter
+            ended.update(((source,x),chapter) for x in held.pop(source,[]))
+            continue
+        first = None
+        for block in transcripts.blocks(videos):
+            name = transcripts.heading(block)
+            # Two units with one name would be read as one.
+            if name.lower() in used or name.lower()!=chapter.lower() and name.lower() in named:
+                name = f"{name} · {chapter}"
+            n = 2
+            while name.lower() in used:
+                name,n = f"{name.removesuffix(f' ({n-1})')} ({n})",n+1
+            used.add(name.lower())
+            out.update((file,name) for file,_,_ in block)
+            last[source] = ended[source,chapter] = name
+            first = first or name
+        ended.update(((source,x),first) for x in held.pop(source,[]))
+    # The test of a chapter goes with the unit that closes it.
+    out.update((f,ended[lessons[f][:2]]) for _,f,_ in origins if f in lessons and lessons[f][2] and lessons[f][:2] in ended)
+    return out
 
 
 def sources(course,data):
@@ -214,12 +314,13 @@ def sources(course,data):
     sections,meta,spine = [],{},set()
     origins = course.pop("origins")
     # Declared objectives are the syllabus. Without them, the lessons of a course are.
-    lessons = {} if data.get("objectives") else syllabus([file for _,file,_ in origins])
+    lessons = {} if data.get("objectives") else syllabus([file for _,file,_ in origins],course.pop("outline",None))
     if lessons:
         # Lesson 10 comes after lesson 2, whatever the order of the file names.
-        course_files = iter(sorted((o for o in origins if o[1] in lessons),
-                                   key=lambda o:[(int(x) if x.isdecimal() else 0,x) for x in re.split(r"([0-9]+)",o[1])]))
+        place = {file:n for n,file in enumerate(lessons)}
+        course_files = iter(sorted((o for o in origins if o[1] in lessons),key=lambda o:place[o[1]]))
         origins = [next(course_files) if o[1] in lessons else o for o in origins]
+    parts = sittings(lessons,origins)
     for name,file,records in origins:
         # redes.pdf and redes.md are two sources that may disagree, so loose files keep their extension.
         toc = file.startswith("course_structure.json#")
@@ -232,11 +333,16 @@ def sources(course,data):
             key = synthesis.plain(source or course["title"])[:160]
             name = source or course["title"]
             records = [(neat(title),*rest) for title,*rest in records]
-            extra = dict(lesson=synthesis.plain(lesson)[:160],part="test" if test else "talk" if ext in {".srt",".vtt"}|engine.MEDIA else "")
+            # Only a transcript gives a time to a passage of a text file.
+            spoken = ext in {".srt",".vtt"}|engine.MEDIA or ext==".txt" and any(r[2] is not None for r in records)
+            extra = dict(lesson=synthesis.plain(parts.get(file,lesson))[:160],part="test" if test else "talk" if spoken else "")
         if ext==".pdf":
             records = [(title,text,*rest) for (title,_,*rest),text in zip(records,slides([r[1] for r in records])) if text]
         rows = synthesis.collect(records,key,file)
         book = ext==".epub" or ext==".md" and any(" › " in s["title"] for s in rows)
+        # A transcript of a course that only completes another one is still something said aloud.
+        if not extra and ext==".txt" and any(r[2] is not None for r in records):
+            extra = dict(part="talk")
         for s in rows:
             s.update(extra)
             if book and not extra:

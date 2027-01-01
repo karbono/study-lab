@@ -44,7 +44,7 @@ def clean(root, keep):
                 shutil.rmtree(path)
 
 
-def start(root, files, keep):
+def start(root, files, keep, *, documents=False):
     if not isinstance(files,list) or not files:
         raise ValueError("Video limit")
     total, names, videos, subs = 0, [], set(), set()
@@ -56,6 +56,14 @@ def start(root, files, keep):
                 or re.search(r'[\x00-\x1f/\\]',name) or engine.SECRET.search(name)):
             raise ValueError("Invalid upload")
         ext = Path(name).suffix.lower()
+        if documents:
+            import library
+            limit = engine.MAX_BOOK if ext in engine.BOOKS | engine.office.FILES else engine.MAX_FILE
+            if not library._stored_name(name) or type(size) is not int or not 0 < size <= limit:
+                raise ValueError("Invalid upload")
+            total += size
+            names.append(dict(name=name, size=size, document=True))
+            continue
         if ext not in VIDEO | SUBS:
             raise ValueError("Invalid video")
         if type(size) is not int or size <= 0 or (ext in SUBS and size > MAX_SUBTITLE):
@@ -69,7 +77,7 @@ def start(root, files, keep):
         group.add(stem)
         total += size
         names.append(dict(name=name,size=size,stem=stem,ext=ext))
-    if not videos or not subs <= videos:
+    if not documents and (not videos or not subs <= videos):
         raise ValueError("Video limit")
     key = secrets.token_hex(16)
     path = folder(root,key)
@@ -109,6 +117,19 @@ def part(root, body):
         return {"offset":offset+len(raw)}
 
 
+def documents(root, key):
+    path = folder(root, key)
+    with lock:
+        result = []
+        for i, item in enumerate(read(path)):
+            src = path/f"{i}.part"
+            if (not item.get("document") or src.is_symlink() or not src.is_file()
+                    or src.stat().st_size != item["size"]):
+                raise ValueError("Invalid upload")
+            result.append((item["name"], src))
+        return result
+
+
 def probe(src,ext):
     # Force the container parser. A renamed playlist must never open another file or URL.
     fmt = "mov" if ext in (".mp4",".mov") else "matroska"
@@ -131,6 +152,8 @@ def probe(src,ext):
 def prepare(root,key,lang,transcribe):
     path = folder(root,key)
     files = read(path)
+    if any(f.get("document") for f in files):
+        raise ValueError("Invalid upload")
     captions = {}
     for i,f in enumerate(files):
         src = path/f"{i}.part"

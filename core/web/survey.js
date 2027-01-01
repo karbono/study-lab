@@ -90,7 +90,7 @@
       return t(cap ? "About " : "about ", es) + time(min);
     };
     const today = () => StudyAcademy.iso();
-    const TARGET = { exam: () => t("Which exam? For example, EX200", "¿Qué examen? Por ejemplo, EX200"), work: () => t("What do you need to do?", "¿Qué necesitas saber hacer?"),
+    const TARGET = { exam: () => t("Which exam? For example, EX200 *", "¿Qué examen? Por ejemplo, EX200 *"), work: () => t("What do you need to do?", "¿Qué necesitas saber hacer?"),
       learn: () => t("What would you like to be able to do?", "¿Qué te gustaría saber hacer?"), refresh: () => t("What do you want to refresh?", "¿Qué quieres repasar?") };
 
     // A question with its answers as big buttons.
@@ -132,7 +132,7 @@
           : !plan.minutes ? t("No timetable. You study when you can.", "Sin horario. Estudias cuando puedas.")
           : time(plan.minutes * plan.days) + t(" a week", " a la semana") + (p.left === 0 ? " · " + t("Today is the date.", "Hoy es la fecha.") : p.have != null ? " · " + time(p.have) + (plan.date ? t(" until ", " hasta el ") + nice(plan.date) : t(" in total", " en total")) : "");
       };
-      const target = field("target", TARGET[plan.goal](), "text", plan.target, v => set("target", v), { maxLength: 120 });
+      const target = field("target", TARGET[plan.goal](), "text", plan.target, v => set("target", v), { maxLength: 120, required: plan.goal === "exam" });
       const targetInput = target.querySelector("input");
       const { matched, all } = examsFor(opts.topic || "");
       const examSel = el("select", "");
@@ -170,8 +170,13 @@
           plan.target = ex.label;
           if (targetInput) targetInput.value = ex.label;
           opts.onExamPick?.(ex);
-        } else if (examSel.value === "other") {
-          targetInput?.focus?.();
+        } else {
+          // Only an exam picked from the list is cleared. What the learner wrote stays.
+          if (EXAMS.some(x => x.label === plan.target)) {
+            plan.target = "";
+            if (targetInput) targetInput.value = "";
+          }
+          if (examSel.value === "other") targetInput?.focus?.();
         }
         syncExamHint();
         changed();
@@ -186,7 +191,13 @@
       days.classList.toggle("hidden", !plan.minutes);
       return [
         choice("goal", t("What is it for?", "¿Para qué lo quieres?"), [["learn", t("Learn", "Aprender")], ["exam", t("Pass an exam", "Aprobar un examen")], ["work", t("Use it at work", "Usarlo en el trabajo")], ["refresh", t("Refresh it", "Refrescarlo")]],
-          plan.goal, v => { set("goal", v); target.firstChild.textContent = TARGET[v](); examBox.classList.toggle("hidden", v !== "exam"); }),
+          plan.goal, v => {
+            set("goal", v);
+            target.firstChild.textContent = TARGET[v]();
+            examBox.classList.toggle("hidden", v !== "exam");
+            const inp = target.querySelector?.("input");
+            if (inp) inp.required = v === "exam";
+          }),
         examBox,
         target,
         choice("level", t("How much do you know already?", "¿Cuánto sabes ya?"), [["new", t("Nothing yet", "Empiezo de cero")], ["some", t("Something", "Algo sé")], ["advanced", t("Quite a lot", "Bastante")]], plan.level, v => set("level", v)),

@@ -127,7 +127,7 @@ test("Welcome guide auto-opens once, navigates steps, and persists completion", 
   assert.match(dlg.textContent, /Prepara tus carpetas y material/);
   assert.match(dlg.textContent, /Udemy/);
   assert.match(dlg.textContent, /Sin conector/);
-  assert.match(dlg.textContent, /Listo/);
+  assert.match(dlg.textContent, /Preparado/);
   nextText().click();
   assert.match(dlg.textContent, /Máquinas, SSH y Proxmox/);
   nextText().click();
@@ -219,4 +219,13 @@ test("Welcome guide works in English and restores focus on step change", () => {
   assert.equal(h2b.tabIndex, -1);
   assert.match(h2b.textContent, /Prepare your folders/);
   assert.equal(document.activeElement, h2b);
+});
+
+test("The mounted queue replaces local connector instructions", () => {
+  const { StudyGuide, body } = loadGuide();
+  StudyGuide.open({lang:"es", catalog:{downloaders:["oreilly","udemy"], downloaderStatus:{oreilly:true,udemy:true}, queuedProviders:["oreilly","udemy"]}});
+  const next = () => findAll(body, n => n.tagName === "BUTTON" && n.textContent === "Siguiente")[0].click();
+  next(); next();
+  assert.equal(body.textContent.match(/Cola activa/g)?.length, 2);
+  assert.doesNotMatch(body.textContent, /Sin conector|sidecar/);
 });

@@ -4,6 +4,7 @@ window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page, cat
   let state = null, note = "", bad = false, waiting = false;
   const lang = () => t("en", "es");
   const WHY = {
+    unreadable: () => t("The update response was incomplete or invalid. Try again.", "La respuesta de Actualizaciones llegó incompleta o no es válida. Vuelve a intentarlo."),
     offline: () => t("The place where versions are published does not answer. Try again later.", "El sitio donde se publican las versiones no responde. Prueba más tarde."),
     signature: () => t("What arrived is not signed by the author of Study Lab. Nothing was installed.", "Lo que ha llegado no está firmado por el autor de Study Lab. No se ha instalado nada."),
     broken: () => t("The new version did not pass its check. Yours goes on as it was.", "La versión nueva no ha pasado la comprobación. La tuya sigue como estaba."),
@@ -25,10 +26,20 @@ window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page, cat
   }
   async function api(action) {
     const r = await fetch("/api/update", action ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }), signal: AbortSignal.timeout(60000) } : { cache: "no-store", signal: AbortSignal.timeout(8000) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw Error(j.error || "failed");
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw Error(j?.error || "failed");
     // An answer without its version says nothing about the update.
-    if (!j.version) throw Error("failed");
+    if (!j?.version) throw Error("unreadable");
+    // Cached release notes reach the renderer on checks and polls too.
+    const lines = value => Array.isArray(value) && value.every(item => typeof item === "string");
+    for (const language of ["es", "en"]) {
+      const news = j.latest?.notes?.[language];
+      if (news != null && !lines(news)) throw Error("unreadable");
+      const notes = j.privateVersion ? j.privateNotes?.[language] : null;
+      if (notes != null && !lines(notes) && !(Array.isArray(notes) &&
+          notes.every(section => typeof section?.title === "string" && lines(section.items))))
+        throw Error("unreadable");
+    }
     return j;
   }
   const statusEl = el("p", "machine-note", "");
@@ -51,15 +62,20 @@ window.StudyUpdates = ({ el, btn, box, row, p, info, t, copyBox, show, page, cat
     syncStatus();
     setDisabled(true);
     if (!statusEl.isConnected) paint();
+    const deadline = Date.now() + 150 * 1500;
+    let delay = 1500;
     for (let n = 0; n < 150; n++) {
       syncStatus();
-      await pause(1500);
+      if (Date.now() + delay > deadline) break;
+      await pause(delay);
       let now;
       try { now = await api(); } catch (e) {
         if (e.message === "Login required") { waiting = false; location.reload(); return; }
+        delay = Math.min(delay * 2, 15000);
         note = STEP.restart();
         continue;
       }
+      delay = 1500;
       state = now;
       if (now.version !== from) { waiting = false; location.reload(); return; }
       if (now.error) { note = why(now.error); bad = true; break; }

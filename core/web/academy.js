@@ -57,7 +57,7 @@ window.StudyAcademy = (() => {
       [you, "coverage", "coverage", "#2fbf88", t("Objectives map", "Mapa de objetivos"), t("What each objective has and what it lacks.", "Qué tiene cada objetivo y qué le falta.")],
       [you, "weak", "weak", "#e8a93c", t("Weak points", "Puntos débiles"), t("What was hard, until it is not.", "Lo que cuesta, hasta que deje de costar.")],
       [you, "notes", "notebook", "#c56cf0", t("Notebook", "Cuaderno"), t("Your notes and copies.", "Tus notas y copias.")],
-      [you, "sessions", "sessions", "#4f9cf0", t("Sessions", "Sesiones"), t("Your study log.", "Tu registro de estudio.")],
+      [you, "sessions", "sessions", "#4f9cf0", t("Calendar", "Calendario"), t("Days studied, chapters reviewed and tests.", "Días estudiados, capítulos revisados y pruebas.")],
       [rest, "settings", "settings", "#95a1b8", t("Settings", "Ajustes"), t("Cover, time, content and export.", "Portada, tiempo, contenido y exportación.")],
       [rest, "help", "howto", "#95a1b8", t("How to", "Guía"), t("How it works.", "Cómo funciona.")],
     ];
@@ -357,10 +357,54 @@ window.StudyAcademy = (() => {
     const s = String(text || "").trim();
     return s.includes("\n") || /^[$#]|^(sudo |systemctl |ip |ls |cd |grep |kubectl |oc |helm |ansible|terraform |virsh |pct |qm |semanage |restorecon |lvcreate |vgcreate |pvcreate |mkfs|mount |umount |useradd |usermod |groupadd |crontab |docker |podman |firewall-cmd |dnf |apt |git |nmcli |find |chmod |chown |tar |ssh |curl |SELECT |INSERT |UPDATE )/i.test(s);
   }
+  // Course IDs can contain hyphens but never colons. Migrate only
+  // recognisable metadata. A plain object at "-backup" might be a course.
+  function progressKey(cid, forgetting = false) {
+    const key = "study-v1:" + cid;
+    function move(prefix, suffix) {
+      const legacy = prefix + "-" + suffix;
+      const recognizable = raw => suffix === "sync"
+        ? !!raw && typeof raw.dirty === "boolean" && !Array.isArray(raw)
+          && Object.keys(raw).every(k => ["dirty", "base", "parent", "inFlight"].includes(k))
+        : Array.isArray(raw) && raw.every(e => e?.state && typeof e.state === "object");
+      const value = read(legacy);
+      // A spaced or reordered copy is still this course. A course object is not.
+      if (!recognizable(value)) return;
+      if (forgetting && prefix === key) {
+        if (recognizable(read(legacy))) localStorage.removeItem(legacy);
+        return;
+      }
+      const target = prefix + ":" + suffix;
+      const raw = JSON.stringify(value);
+      // An older tab can save offline after a newer tab cached a clean hash.
+      const current = read(target);
+      if (localStorage.getItem(target) === null ||
+          (suffix === "sync" && value.dirty && current?.dirty === false))
+        try { localStorage.setItem(target, raw); }
+        catch (error) {
+          // Up to ten old copies may not fit twice. Both names have the same length,
+          // so once the old one goes there is room for the new one.
+          const kept = localStorage.getItem(legacy);
+          if (suffix !== "backup" || localStorage.getItem(target) !== null) throw error;
+          localStorage.removeItem(legacy);
+          try { localStorage.setItem(target, raw); }
+          catch { localStorage.setItem(legacy, kept); }
+        }
+      // A newer copy or an edit by another tab must not be discarded.
+      if (localStorage.getItem(target) === raw && localStorage.getItem(legacy) === raw)
+        localStorage.removeItem(legacy);
+    }
+    const match = key.match(/^(.+)-(sync|backup)$/);
+    if (match) move(match[1], match[2]);
+    move(key, "sync");
+    move(key, "backup");
+    return key;
+  }
   async function fetchCourseProgress(cid) {
+    const key = progressKey(cid);
     // Work that has not been sent yet is only here: the copy of the server would erase it.
-    const unsent = !!read("study-v1:" + cid + "-sync")?.dirty;
-    const cached = coverState.progressCache.get(cid), base = read("study-v1:" + cid + "-sync")?.base;
+    const unsent = !!read(key + ":sync")?.dirty;
+    const cached = coverState.progressCache.get(cid), base = read(key + ":sync")?.base;
     // The course itself may have saved since this copy was taken.
     if (cached && !unsent && (base ?? cached.hash) === cached.hash) return cached;
     let st = null, hash = null, known = false;
@@ -375,7 +419,7 @@ window.StudyAcademy = (() => {
         }
       } catch {}
     }
-    if (!st) st = read("study-v1:" + cid);
+    if (!st) st = read(key);
     // Nothing here and no answer: an empty record would look like lost progress later.
     if (!st && !known) throw new Error("Unknown progress");
     if (!st || typeof st !== "object") st = { version: 1, kind: "portable", stats: {}, read: {}, notes: "", extra: [], minutes: 25, score: "", scenarios: {}, reviews: [], units: {}, labs: {}, hidden: [], sessions: [], time: {}, timer: { running: false, start: null, acc: 0 } };
@@ -407,11 +451,46 @@ window.StudyAcademy = (() => {
     return level;
   }
   async function persistCoverGrade(c, item, ok) {
+    const key = progressKey(c.id);
+    const before = localStorage.getItem(key), syncKey = key + ":sync";
+    const previousMeta = localStorage.getItem(syncKey);
     const entry = await fetchCourseProgress(c.id);
+    // A course tab can edit while the academy is waiting for its GET.
+    if (localStorage.getItem(key + ":pending") || before !== localStorage.getItem(key) || previousMeta !== localStorage.getItem(syncKey)) {
+      coverState.progressCache.delete(c.id);
+      throw Error("Progress changed");
+    }
     let level = applyGradeMutation(entry.state, item, ok);
-    try { localStorage.setItem("study-v1:" + c.id, JSON.stringify(entry.state)); } catch {}
-    let savedRemote = false, moved = false;
-    if (entry.known && !ctx.catalog().offline && !c.native) {
+    const online = entry.known && !ctx.catalog().offline && !c.native;
+    let written, marker;
+    function stage() {
+      const old = localStorage.getItem(syncKey);
+      const next = JSON.stringify(entry.state);
+      const pending = JSON.stringify(online ? { dirty: true, base: entry.hash, inFlight: entry.state }
+        : { ...read(syncKey), dirty: true });
+      // A closed tab cannot run a catch handler. Mark pending before the POST.
+      localStorage.setItem(syncKey, pending);
+      try { localStorage.setItem(key, next); }
+      catch (error) {
+        if (localStorage.getItem(syncKey) === pending)
+          old === null ? localStorage.removeItem(syncKey) : localStorage.setItem(syncKey, old);
+        throw error;
+      }
+      written = next;
+      marker = pending;
+    }
+    const unchanged = () => !localStorage.getItem(key + ":pending") &&
+      localStorage.getItem(key) === written && localStorage.getItem(syncKey) === marker;
+    const sameState = (a, b) => {
+      const stable = v => Array.isArray(v) ? "[" + v.map(stable).join(",") + "]"
+        : v && typeof v === "object" ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stable(v[k])).join(",") + "}"
+        : JSON.stringify(v);
+      return stable(a) === stable(b);
+    };
+    coverState.progressCache.delete(c.id);
+    stage();
+    let savedRemote = false;
+    if (online) {
       const send = async (st, base) => fetch("/api/progress?course=" + encodeURIComponent(c.id), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -420,28 +499,27 @@ window.StudyAcademy = (() => {
       try {
         let r = await send(entry.state, entry.hash);
         let j = await r.json().catch(() => null);
-        if (r.status === 409 && j && j.state && typeof j.state === "object") {
-          entry.state = j.state;
-          entry.hash = j.hash ?? null;
-          moved = true;
-          level = applyGradeMutation(entry.state, item, ok);
-          try { localStorage.setItem("study-v1:" + c.id, JSON.stringify(entry.state)); } catch {}
-          r = await send(entry.state, entry.hash);
-          j = await r.json().catch(() => null);
+        if (r.status === 409 && j && j.state && typeof j.state === "object" && !Array.isArray(j.state) && unchanged()) {
+          // The other tab can commit this exact grade before our response arrives.
+          if (sameState(j.state, entry.state) && typeof j.hash === "string") {
+            savedRemote = true;
+            if (unchanged()) localStorage.setItem(syncKey, JSON.stringify({ base: j.hash, dirty: false }));
+          } else {
+            entry.state = j.state;
+            entry.hash = j.hash ?? null;
+            level = applyGradeMutation(entry.state, item, ok);
+            stage();
+            r = await send(entry.state, entry.hash);
+            j = await r.json().catch(() => null);
+          }
         }
-        if (r.ok && j) {
-          entry.hash = j.hash ?? entry.hash;
+        if (r.ok && typeof j?.hash === "string") {
           savedRemote = true;
-          try { localStorage.setItem("study-v1:" + c.id + "-sync", JSON.stringify({ base: entry.hash, dirty: false })); } catch {}
+          if (unchanged()) localStorage.setItem(syncKey, JSON.stringify({ base: j.hash, dirty: false }));
         }
       } catch {}
     }
-    if (!savedRemote) {
-      try {
-        const old = read("study-v1:" + c.id + "-sync") || {};
-        localStorage.setItem("study-v1:" + c.id + "-sync", JSON.stringify({ ...old, ...(moved ? { base: entry.hash } : {}), dirty: true }));
-      } catch {}
-    }
+    if (!savedRemote && !unchanged()) throw Error("Progress changed");
     return { level, savedRemote };
   }
   const promptKey=x=>x.key || JSON.stringify([x.unitId,x.unitTitle,x.question,x.answer]);
@@ -480,7 +558,8 @@ window.StudyAcademy = (() => {
   function forgetCourseStorage(courseId) {
     if (!courseId) return;
     try {
-      for (const k of ["study-v1:" + courseId, "study-v1:" + courseId + "-sync", "study-v1:" + courseId + "-backup", "cover:" + courseId, "study-download:" + courseId]) {
+      const key = progressKey(courseId, true);
+      for (const k of [key, key + ":sync", key + ":backup", key + ":pending", "study-clock:" + courseId, "cover:" + courseId, "study-download:" + courseId]) {
         localStorage.removeItem(k);
       }
       if (localStorage.getItem("study-active-course") === courseId) localStorage.removeItem("study-active-course");
@@ -673,7 +752,7 @@ window.StudyAcademy = (() => {
       const noChapters = !c.native && !c.total && !c.next && !ctx.catalog().offline;
       const go = noChapters
         ? plain("btn ac-go", "/portable/index.html?course=" + encodeURIComponent(c.id) + "&view=add", t("Add material", "Añadir material"), el("span", "", "→"))
-        : anchor("btn ac-go", c, { start: 1 }, started(c) ? t("Continue", "Continuar") : t("Start", "Empezar"), el("span", "", "→"));
+        : anchor("btn ac-go", c, {}, started(c) ? t("Continue", "Continuar") : t("Start", "Empezar"), el("span", "", "→"));
       go.id = "go-on";
       const syllabus = anchor("ac-lead-link", c, c.native ? { view: "chapters" } : { view: "path" }, t("See the topics", "Ver temario"));
       const manage = !c.native && !ctx.catalog().offline ? anchor("ac-lead-link ac-lead-quiet", c, { view: "settings" }, t("Settings", "Ajustes")) : null;
@@ -891,7 +970,13 @@ window.StudyAcademy = (() => {
             el("p", "plain", t(`No courses match “${q.trim()}”.`, `Ningún curso coincide con «${q.trim()}».`)),
             el("div", "row", button("btn", () => { if (find) { find.value = ""; find.focus(); } paint(list, ""); }, t("See all courses", "Ver todos los cursos"))))
         : null;
-      grid.replaceChildren(...[empty].filter(Boolean), ...matched.map(c => card(c, { small: true, current: c.id === current })), createCard(true));
+      grid.replaceChildren(...[empty].filter(Boolean), ...matched.map(c => {
+        const cardNode = card(c, { small: true, current: c.id === current });
+        if (c.native || catalog.offline) return cardNode;
+        const settingsLink = plain("btn quiet small switcher-settings", "/portable/index.html?course=" + encodeURIComponent(c.id) + "&view=settings", icon("settings"), t("Settings", "Ajustes"));
+        settingsLink.setAttribute("aria-label", t("Settings for ", "Ajustes de ") + named(c));
+        return el("div", "switcher-course", cardNode, settingsLink);
+      }), createCard(true));
     };
     let list = catalog.courses.map(c => glance({ ...(read("study-glance") || {})[c.id], ...c })), q = "";
     if (list.length > 6) {
@@ -1200,7 +1285,12 @@ window.StudyAcademy = (() => {
       else location.assign("/portable/index.html?view=faq");
     }, el("span", "nav-ic", icon("academy")), el("span", "nav-label", t("Welcome guide", "Guía de bienvenida")));
     guideBtn.id = "btn-welcome-guide";
-    const more = el("div", "foot-more", ctx.catalog().offline ? null : [row("ai", "spark", t("Your AI", "Tu IA")), row("target", "practice", t("Machines", "Máquinas")), row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), guideBtn, row("faq", "howto", t("FAQ & guide", "FAQ y guía")), row("reports","reference",t("Error reports","Avisos de fallos")), received, row("credits", "reference", t("Credits", "Créditos"))], slot, out);
+    const myCourses = button("foot-row", () => choose(mountedCatalog || ctx.catalog(), mountedCurrent || "", true), el("span", "nav-ic", icon("academy")), el("span", "nav-label", t("My courses", "Mis cursos")));
+    myCourses.id = "btn-my-courses";
+    const activeCat = mountedCatalog || ctx.catalog();
+    const importCourse = plain("foot-row", "/portable/index.html?view=create&import=1", el("span", "nav-ic", icon("download")), el("span", "nav-label", t("Import course", "Importar curso")));
+    importCourse.id = "btn-import-course";
+    const more = el("div", "foot-more", myCourses, activeCat.offline ? null : [importCourse, row("ai", "spark", t("Your AI", "Tu IA")), row("target", "practice", t("Machines", "Máquinas")), row("telegram", "chat", "Telegram"), row("updates", "updates", t("Updates", "Actualizaciones")), row("backup", "archive", t("Private copy", "Copia privada")), guideBtn, row("faq", "howto", t("FAQ & guide", "FAQ y guía")), row("reports","reference",t("Error reports","Avisos de fallos")), received, row("credits", "reference", t("Credits", "Créditos"))], slot, out);
     node.replaceChildren(...[el("div", "foot-picks", themePick, langPick), extra, more].filter(Boolean));
     news(node, row);
     if (focusId) node.querySelector("#" + (window.CSS && CSS.escape ? CSS.escape(focusId) : focusId))?.focus({ preventScroll: true });
@@ -1294,7 +1384,10 @@ window.StudyAcademy = (() => {
   }
 
   // The same controls in every course: the way back to the academy, the course itself and the switcher.
+  let mountedCatalog = null, mountedCurrent = "";
   function mount({ catalog, current, bar: side, top }) {
+    mountedCatalog = catalog;
+    mountedCurrent = current || "";
     const c = catalog.courses.find(x => x.id === current);
     paintHome();
     if (!c) {
@@ -1469,7 +1562,7 @@ window.StudyAcademy = (() => {
     scrolled();
   }
     return {
-      theme, setTheme, paintTheme, syncTheme, sidebar, sideNames, openMenu, ask, watch, opened, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence, forgetCourseStorage,
+      theme, setTheme, paintTheme, syncTheme, sidebar, sideNames, openMenu, ask, watch, opened, setup: more => { ctx = { ...ctx, ...more }; }, nav, load, view, links, mount, choose, stage, dock, nums, session, terminal, progress, topics, doors, section, segments, credits, coverCard, streak, target, minutesFor, time, piecesOf, heroSentence, progressKey, forgetCourseStorage,
       gradeLabel, ticks, said, solution, given, points, answerField, reviewField, assess, askGrade, ring, foot, iso, spread, icon, style, el, button, t, photo
     };
 })();

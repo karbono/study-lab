@@ -177,7 +177,7 @@ test("Spanish time agreement and chapter pluralization are correct", () => {
 
 test("details.card summary rule applies outside main to keep chevron aligned", () => {
   const css = fs.readFileSync(path.join(ROOT, "core/web/portable/style.css"), "utf8");
-  assert.match(css, /^details\.card>summary\{[^\n]*position:relative\}/m);
+  assert.match(css, /^details\.card>summary,details\.panel>summary\{display:flex;align-items:center;/m);
   assert.doesNotMatch(css, /^main details\.card>summary\{/m);
 });
 
@@ -217,7 +217,7 @@ test("mock, recall, session.css, academy and flow handle edge cases cleanly", ()
   const mod = readFile("core/web/portable/modules.js");
 
   // mock polish: dedup, abandon, labels, no manual score, one AI pass
-  assert.match(app, /const pickPool = \[\.\.\.cards\];/);
+  assert.match(app, /if \(keys\.has\(ex\.key\)\) continue;/);
   assert.match(app, /t\("Abandon", "Abandonar"\)/);
   assert.match(app, /t\("Your answer", "Tu respuesta"\)/);
   assert.match(app, /t\("Reference", "Referencia"\)/);

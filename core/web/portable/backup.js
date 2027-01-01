@@ -1,8 +1,22 @@
 "use strict";
 // The private copy: a Git repository of the learner with the courses, the progress and the notes.
 window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, view, show, page, reload, catalog }) => {
-  let state = null, url = "", busy = false, note = "", bad = false;
+  let state = null, cloud = null, url = "", busy = false, note = "", bad = false;
+  let cloudUrl = "", cloudUser = "", cloudPass = "", cloudBusy = false, cloudNote = "", cloudBad = false;
   const stuck = () => ["other", "half"].includes(state.error);
+  const CLOUD_WHY = {
+    occupied: () => t("Choose a dedicated folder without an existing study-lab.zip.", "Elige una carpeta propia sin un study-lab.zip previo."),
+    large: () => t("Some files exceed the ZIP limits. The previous copy was kept.", "Hay archivos que superan los límites del ZIP. Se conserva la copia anterior."),
+    url: () => t("Use a valid HTTPS WebDAV folder URL without embedded credentials.", "Usa una URL HTTPS de carpeta WebDAV válida y sin credenciales incrustadas."),
+    insecure: () => t("Use HTTPS for remote WebDAV servers. Plain HTTP is only allowed on localhost.", "Usa HTTPS para servidores WebDAV remotos. HTTP sin cifrar solo se permite en localhost."),
+    login: () => t("WebDAV rejected the username or password. In Nextcloud, use an app password.", "WebDAV ha rechazado el usuario o la contraseña. En Nextcloud, usa una contraseña de aplicación."),
+    unreachable: () => t("The WebDAV server does not answer. Try again later.", "El servidor WebDAV no responde. Prueba más tarde."),
+    empty: () => t("No Study Lab backup file was found in that WebDAV folder.", "No se ha encontrado ninguna copia de Study Lab en esa carpeta WebDAV."),
+    invalid: () => t("The backup file is not valid or is too big.", "El archivo de copia no es válido o es demasiado grande."),
+    nothing: () => t("There are no courses or progress here yet.", "Todavía no hay cursos ni progreso aquí."),
+    busy: () => t("A cloud copy is already running.", "Ahora mismo ya se está haciendo una copia en la nube."),
+  };
+  const cloudWhy = code => (CLOUD_WHY[code] || (() => t("It did not work. The reason is in the log of the server.", "No ha funcionado. El motivo está en el registro del servidor.")))();
   const WHY = {
     url: () => t("Paste the address of the repository, like https://github.com/you/my-study.", "Pega la dirección del repositorio, como https://github.com/tu-usuario/mi-estudio."),
     unreachable: () => t("That site does not answer. Try again later.", "Ese sitio no responde. Prueba más tarde."),
@@ -32,6 +46,141 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Error(j.error || "failed");
     return j;
+  }
+  async function cloudApi(body) {
+    const r = await fetch("/api/cloud", body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(900000) } : { cache: "no-store" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(j.error || "failed");
+    return j;
+  }
+  function cloudCause(e) {
+    const msg = String(e?.message || "");
+    if (e instanceof TypeError || e?.name === "TimeoutError" || e?.name === "AbortError" || /Failed to fetch|Load failed|NetworkError/i.test(msg)) return t("Needs a connection to the server.", "Necesita conexión con el servidor.");
+    if (msg === "Login required") return WHY.signin();
+    return cloudWhy(msg);
+  }
+  const cloudStatusEl = el("p", "machine-note", "");
+  cloudStatusEl.id = "cloud-status";
+  cloudStatusEl.setAttribute("role", "status");
+  const syncCloudStatus = () => {
+    const cls = "machine-note" + (cloudBusy ? " working" : cloudBad ? " bad" : "");
+    if (cloudStatusEl.className !== cls) cloudStatusEl.className = cls;
+    if (cloudStatusEl.textContent !== cloudNote) cloudStatusEl.textContent = cloudNote;
+  };
+  async function actCloud(text, body, done) {
+    if (cloudBusy) return;
+    cloudBusy = true; cloudNote = text; cloudBad = false;
+    syncCloudStatus();
+    paint();
+    try {
+      cloud = await cloudApi(body);
+      cloudNote = done(cloud);
+      if (cloud.brought?.length) await reload().catch(() => {});
+    } catch (e) {
+      cloudNote = cloudCause(e); cloudBad = true;
+      cloud = await cloudApi().catch(() => cloud);
+    }
+    cloudBusy = false;
+    syncCloudStatus();
+    paint();
+  }
+  const downloadZip = async () => {
+    cloudNote = t("Preparing ZIP archive…", "Preparando archivo ZIP…");
+    cloudBad = false; cloudBusy = true; syncCloudStatus(); paint();
+    try {
+      const r = await fetch("/api/backup/export", { cache: "no-store" });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw Error(j.error || "failed");
+      }
+      const blob = await r.blob();
+      const disp = r.headers.get("Content-Disposition") || "";
+      const match = disp.match(/filename="([^"]+)"/);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = match ? match[1] : "study-lab-backup.zip";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      cloudNote = t("ZIP archive downloaded.", "Archivo ZIP descargado.");
+    } catch (e) {
+      cloudNote = cloudCause(e); cloudBad = true;
+    }
+    cloudBusy = false; syncCloudStatus(); paint();
+  };
+  function portableBox() {
+    return box(
+      el("h3", "", t("Portable archive (Drive, Dropbox, Mega, local)", "Archivo portátil (Drive, Dropbox, Mega, local)")),
+      p(t("Download a single ZIP with your courses, progress, notes, covers and added material. Save it in Google Drive, Dropbox, Mega or any synced folder.", "Descarga un único ZIP con tus cursos, progreso, notas, portadas y material añadido. Guárdalo en Google Drive, Dropbox, Mega o cualquier carpeta sincronizada.")),
+      row(btn(t("Download backup (.zip)", "Descargar copia (.zip)"), downloadZip, true, { id: "backup-export-zip", disabled: cloudBusy })),
+      cloud?.sync && "on" in cloud.sync ? [
+        p(t("Your sync client uploads study-lab.zip. It includes private course data.", "Tu cliente de sincronización sube study-lab.zip con datos privados de tus cursos.")),
+        cloud.sync.last ? info(t("Last local ZIP: ", "Último ZIP local: ") + new Date(cloud.sync.last*1000).toLocaleString()) : null,
+        cloud.sync.error ? info(cloudWhy(cloud.sync.error)) : null,
+        row(btn(t("Save to folder", "Guardar en carpeta"), () => actCloud("…", {action:"sync-folder"}, () => t("ZIP saved.", "ZIP guardado.")), false, {id:"folder-save",disabled:cloudBusy}),
+          btn(cloud.sync.on ? t("Pause folder sync","Pausar copia en carpeta") : t("Save every 30 minutes","Guardar cada 30 minutos"),
+            () => actCloud("…", {action:"sync-folder",on:!cloud.sync.on}, s => s.sync.on ? t("Automatic copy enabled.","Copia automática activada.") : t("Paused.","En pausa.")),false,{id:"folder-toggle",disabled:cloudBusy})),
+      ] : info(t("For automatic copies, set STUDY_SYNC_DIR on the server to a dedicated private folder synced by Google Drive, Dropbox or MEGA.", "Para copias automáticas, configura STUDY_SYNC_DIR en el servidor con una carpeta privada dedicada que sincronice Google Drive, Dropbox o MEGA.")),
+    );
+  }
+  function webdavBox() {
+    syncCloudStatus();
+    if (!cloud) {
+      return box(el("h3", "", t("Nextcloud / WebDAV", "Nextcloud / WebDAV")), info("…"));
+    }
+    const urlField = input("https://cloud.example.com/remote.php/dav/files/user/StudyLab", cloudUrl || cloud.url || "", false, { id: "cloud-url", type: "text" });
+    urlField.setAttribute("aria-label", t("WebDAV folder URL", "URL de carpeta WebDAV"));
+    urlField.autocomplete = "off";
+    urlField.oninput = () => { cloudUrl = urlField.value; };
+    const userField = input(t("Username", "Usuario"), cloudUser || cloud.user || "", false, { id: "cloud-user", type: "text" });
+    userField.setAttribute("aria-label", t("WebDAV username", "Usuario WebDAV"));
+    userField.autocomplete = "off";
+    userField.oninput = () => { cloudUser = userField.value; };
+    const passField = input(cloud.hasPassword ? t("App password (leave blank to keep saved)", "Contraseña de aplicación (vacía para conservar)") : t("App password", "Contraseña de aplicación"), cloudPass, false, { id: "cloud-pass", type: "password" });
+    passField.setAttribute("aria-label", t("WebDAV app password", "Contraseña de aplicación WebDAV"));
+    passField.autocomplete = "new-password";
+    passField.oninput = () => { cloudPass = passField.value; };
+    const connectBtn = btn(t("Connect WebDAV", "Conectar WebDAV"), () => actCloud(t("Checking WebDAV…", "Comprobando WebDAV…"), {
+      action: "connect",
+      url: urlField.value,
+      user: userField.value,
+      password: passField.value,
+    }, () => { cloudPass = ""; return t("WebDAV connected.", "WebDAV conectado."); }), !cloud.connected, { id: "cloud-connect", disabled: cloudBusy });
+    if (!cloud.connected) {
+      return box(
+        el("h3", "", t("Nextcloud / WebDAV", "Nextcloud / WebDAV")),
+        p(t("Save the same ZIP backup automatically to Nextcloud, ownCloud, Koofr or any HTTPS WebDAV folder.", "Guarda la misma copia ZIP automáticamente en Nextcloud, ownCloud, Koofr o cualquier carpeta WebDAV con HTTPS.")),
+        urlField, userField, passField,
+        row(connectBtn),
+        cloudStatusEl,
+      );
+    }
+    const fine = !cloud.error;
+    const toggleBtn = btn(cloud.on ? t("Pause auto-sync", "Pausar auto-guardado") : t("Enable auto-sync", "Activar auto-guardado"), () => actCloud(t("Updating…", "Actualizando…"), { action: "toggle", on: !cloud.on }, s => s.on ? t("Auto-sync enabled (every 30 min).", "Auto-guardado activado (cada 30 min).") : t("Auto-sync paused.", "Auto-guardado pausado.")), false, { id: "cloud-toggle", disabled: cloudBusy });
+    const forgetBtn = btn(t("Disconnect WebDAV", "Desconectar WebDAV"), () => {
+      if (confirm(t("Stop saving to this WebDAV folder? Already saved backups are not deleted.", "¿Dejar de guardar en esta carpeta WebDAV? Las copias ya guardadas no se borran."))) {
+        actCloud("", { action: "forget" }, () => { cloudUrl = ""; cloudUser = ""; cloudPass = ""; return ""; });
+      }
+    }, false, { id: "cloud-forget", disabled: cloudBusy });
+    const restoreBtn = btn(t("Recover missing from WebDAV", "Recuperar lo que falte de WebDAV"), () => {
+      if (confirm(t("Bring the courses, progress and notes missing here from WebDAV? What you already have is not replaced.", "¿Traer de WebDAV los cursos, progreso y notas que falten aquí? Lo que ya tienes no se sustituye."))) {
+        actCloud(t("Downloading from WebDAV…", "Descargando de WebDAV…"), { action: "restore" }, r => (r.brought.length ? t("Recovered: ", "Recuperado: ") + r.brought.join(", ") + "." : t("There was nothing missing.", "No faltaba nada.")) + (r.kept.length ? " " + t("Already here: ", "Ya estaban aquí: ") + r.kept.join(", ") + "." : ""));
+      }
+    }, false, { id: "cloud-restore", disabled: cloudBusy });
+    return box(
+      el("h3", "", t("Nextcloud / WebDAV", "Nextcloud / WebDAV")),
+      el("p", "lead", fine ? (cloud.on ? t("WebDAV sync is active", "La sincronización WebDAV está activa") : t("WebDAV is connected", "WebDAV está conectado")) : t("WebDAV copy failed", "La copia WebDAV ha fallado")),
+      info(cloud.url),
+      cloud.last ? info(t("Last time: ", "Última vez: ") + new Date(cloud.last * 1000).toLocaleString(document.documentElement.lang) + (cloud.files ? " · " + cloud.files + t(" files", " ficheros") : "")) : null,
+      fine ? null : el("p", "machine-note bad", cloudWhy(cloud.error)),
+      cloud.skipped?.length ? info(t("Too big to be copied: ", "Demasiado grandes para copiarse: ") + cloud.skipped.join(", ")) : null,
+      row(
+        btn(t("Save to WebDAV now", "Guardar en WebDAV ahora"), () => actCloud(t("Uploading to WebDAV…", "Subiendo a WebDAV…"), { action: "save" }, () => t("Saved to WebDAV.", "Guardado en WebDAV.")), true, { id: "cloud-save", disabled: cloudBusy }),
+        restoreBtn,
+        toggleBtn,
+      ),
+      cloudStatusEl,
+      detail(t("Change WebDAV settings", "Cambiar ajustes de WebDAV"), urlField, userField, passField, row(connectBtn, forgetBtn)),
+    );
   }
   const statusEl = el("p", "machine-note", "");
   statusEl.id = "backup-status";
@@ -118,7 +267,11 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
           row(home),
         )];
       }
-      api().then(j => { state = j; paint(); }, e => {
+      api().then(async j => {
+        state = j;
+        cloud = await cloudApi().catch(() => ({ connected: false }));
+        paint();
+      }, e => {
         if (page() !== "backup") return;
         const msg = cause(e);
         const home = Object.assign(el("a", "btn quiet", t("Back to academy", "Volver a la academia")), { href: "/portable/index.html" });
@@ -139,6 +292,8 @@ window.StudyBackup = ({ el, btn, box, row, p, info, detail, input, t, copyBox, v
     return [...(!state.available ? [box(p(WHY.nogit()),
       info(t("Install Git on the server (for example: apt install git or dnf install git) and try again.", "Instala Git en el servidor (por ejemplo: apt install git o dnf install git) y vuelve a probar.")),
       row(btn(t("Try again", "Reintentar"), () => { state = null; paint(); }, true, { id: "backup-retry" }), homeLink))] : !state.connected ? first() : state.on ? ready() : second()),
+      portableBox(),
+      webdavBox(),
       detail(t("What is saved and what is not", "Qué se guarda y qué no"),
         p(t("Saved: your courses, your progress, your notes and your covers. Each change is kept, so you can go back to an earlier day.", "Se guardan tus cursos, tu progreso, tus notas y tus portadas. Cada cambio queda registrado, así que puedes volver a un día anterior.")),
         p(t("Not saved: the access key, the machines, the drafts, the videos and the original files of your material. Keep your own copy of those.", "No se guardan la clave de acceso, las máquinas, los borradores, los vídeos ni los ficheros originales de tu material. Haz tu propia copia de esos.")),

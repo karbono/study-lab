@@ -38,6 +38,8 @@ import covers
 import pwa
 import packages
 import downloads
+import reading
+import shared_folder
 if importlib.util.find_spec("exam"):
     import exam
 else:  # the public edition does not carry the RHCSA course
@@ -45,6 +47,8 @@ else:  # the public edition does not carry the RHCSA course
 import labctl
 import labs
 import backup
+import cloud
+import telegram_cfg
 import provider
 import devices
 import hosts
@@ -282,10 +286,12 @@ def run_remote(script, dest=None, timeout=RUN_TIMEOUT):
         p = subprocess.run(["ssh", *SSH_OPTS, dest, "bash -s"], input=script,
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return {"ok": False, "exit": None, "output": f"Timed out after {timeout}s", "target": dest, "raw": ""}
+        return {"ok": False, "exit": None, "output": f"Timed out after {timeout}s", "target": dest, "raw": "", "reason":"timeout"}
     out = (p.stdout + p.stderr).strip()
     last = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ""
-    return {"ok": last == "OK", "exit": p.returncode, "output": out[-4000:], "target": dest,
+    if p.returncode==255:  # the connection broke, maybe halfway: this is not a wrong answer
+        return {"ok":False,"exit":255,"reason":machines._reason(p.stderr),"output":out[-4000:],"target":dest,"raw":p.stdout}
+    return {"ok": p.returncode == 0 and last == "OK", "exit": p.returncode, "output": out[-4000:], "target": dest,
             "raw": p.stdout}
 
 
@@ -318,6 +324,21 @@ def rhcsa_fits(m):
     return not m.get("inside") and bool(m.get("seen")) and {"root","systemd"}<=set(m.get("caps") or [])
 
 
+def rhcsa_blocked():
+    """Why the chosen work machine cannot be used now: its user may have changed since it was chosen."""
+    if not rhcsa_can_choose():
+        return None
+    try:
+        ident = json.loads((machine_folder()/"rhcsa.json").read_text()).get(EXAM_VM)
+    except (OSError,ValueError,AttributeError):
+        return None
+    m = machines.find(machine_folder(),ident) if isinstance(ident,str) else None
+    if not m or rhcsa_fits(m):
+        return None
+    caps = m.get("caps") or []
+    return {"reason":"inside" if m.get("inside") else "unseen" if not m.get("seen") else "root" if "root" not in caps else "systemd","machine":m["name"],"user":m.get("user") or ""}
+
+
 def rhcsa_choose(body):
     rows = {m["id"]:m for m in machines.rows(machine_folder())}
     picked = {vm:body.get(key) for vm,key in ((EXAM_VM,"exam"),(HELPER_VM,"helper")) if body.get(key)}
@@ -333,7 +354,7 @@ def rhcsa_choices(chosen=None):
         return {}
     now = {vm:m["id"] for vm,m in (rhcsa_machines() if chosen is None else chosen).items()}
     return {"machines":[dict(id=m["id"],name=m["name"],os=m.get("os") or "",fits=rhcsa_fits(m)) for m in machine_list()],
-            "exam":now.get(EXAM_VM,""),"helper":now.get(HELPER_VM,"")}
+            "exam":now.get(EXAM_VM,""),"helper":now.get(HELPER_VM,""),"blocked":None if now else rhcsa_blocked()}
 
 
 def vm_label(dest):
@@ -344,16 +365,34 @@ def run_on_machine(script,m,timeout):
     if not m:
         return {"ok":False,"exit":255,"output":"Choose the helper machine in Lab VMs.","target":"","raw":""}
     try:
-        raw = machines.remote(machine_folder(),m,f"export HOME=/root\ncd /root || exit 1\n{script}",timeout,root=True)
+        raw, code = machines.remote(machine_folder(),m,f"export HOME=/root\ncd /root || exit 1\n{script}",timeout,root=True,with_status=True)
     except machines.MachineError as error:
-        return {"ok":False,"exit":255,"output":f"The machine does not answer ({error}). Test it in Machines.","target":vm_label(m),"raw":""}
+        return {"ok":False,"exit":255,"reason":str(error),"output":f"The machine does not answer ({error}). Test it in Machines.","target":vm_label(m),"raw":""}
     last = raw.strip().splitlines()[-1] if raw.strip() else ""
-    return {"ok":last=="OK","exit":0 if last in ("OK","@@END") else 1,"output":raw.strip()[-4000:],"target":vm_label(m),"raw":raw}
+    if code is None:
+        return {"ok":False,"exit":None,"output":f"Timed out after {timeout}s","target":vm_label(m),"raw":"","reason":"timeout"}
+    if code == 255:
+        return {"ok":False,"exit":255,"output":raw.strip()[-4000:],"target":vm_label(m),"raw":raw,"reason":"unreachable"}
+    return {"ok":code == 0 and last=="OK","exit":code,"output":raw.strip()[-4000:],"target":vm_label(m),"raw":raw}
 
 
 def rhcsa_power():
     """{number: state} of the machines Study Lab made in its Proxmox."""
     return {x["id"]:x for x in proxmox.status(machine_folder()).get("vms",[])}
+
+
+def endpoint(row):
+    fields = ("id","host","port","user","hostkey","jump","inside","context")
+    target = {k:row.get(k) for k in fields}
+    if row.get("jump"):
+        via = machines.find(machine_folder(),row["jump"])
+        target["via"] = {k:via.get(k) for k in fields} if via else None
+    return target
+
+
+def rhcsa_target(m):
+    # The ID survives edits. A tab that confirmed the old endpoint must refresh.
+    return hashlib.sha256(json.dumps(endpoint(m),sort_keys=True).encode()).hexdigest()
 
 
 def rhcsa_status():
@@ -363,7 +402,7 @@ def rhcsa_status():
         name,m = item
         v = power.get(m.get("vm"))
         state = ("unknown" if v["state"] in ("","gone") else v["state"]) if v else ""
-        row = dict(name=name,machine=m["id"],vmid=m.get("vm") or "",label=m["name"],host=m["host"],port=m["port"],user=m["user"],console=v["console"] if v else "",snapshots=[{"name":"clean"}] if v and v["ready"] else [],clean=bool(v and v["ready"]),
+        row = dict(name=name,machine=m["id"],selection=rhcsa_target(m),vmid=m.get("vm") or "",label=m["name"],host=m["host"],port=m["port"],user=m["user"],console=v["console"] if v else "",snapshots=[{"name":"clean"}] if v and v["ready"] else [],clean=bool(v and v["ready"]),
                    actions=["start","shutdown","rollback"] if v else [])
         if m.get("jump"):
             try:
@@ -371,7 +410,12 @@ def rhcsa_status():
                 row["jump"] = {k:via[k] for k in ("user","host","port")}
             except machines.MachineError:
                 row["jump"] = {}
-        row["ssh"] = state in ("running","") and run_on_machine("echo OK\n",m,12)["ok"]
+        row["ssh"] = False
+        if state in ("running",""):
+            check = run_on_machine("echo OK\n",m,12)
+            row["ssh"] = check["ok"]
+            if check.get("reason"):
+                row["reason"] = check["reason"]
         return dict(row,status=state or ("running" if row["ssh"] else "unknown"))
     with ThreadPoolExecutor(max_workers=2) as pool:
         rows = list(pool.map(one,chosen.items()))
@@ -474,16 +518,22 @@ def parse_step_results(all_steps, stdout):
     return steps
 
 
+def grading_error(result):
+    if result["exit"] == 255 and result["output"].strip() in ("", "OK"):
+        return "SSH failed. Test the connection in Machines and retry."
+    return result["output"][-300:] or "Check interrupted. Please retry."
+
+
 def run_scenario(sc, action):
     dest = scenario_target(sc)
     if action == "setup":
         r = run_remote(setup_script(sc), dest, SETUP_TIMEOUT)
         return {"ok": r["ok"], "output": r["output"], "target": vm_label(dest)}
     r = run_remote(check_script(sc), dest, RUN_TIMEOUT + STEP_TIMEOUT * len(sc["checks"]))
+    if r["exit"] != 0:
+        return {"ok":False, "steps":[], "target":vm_label(dest), "error":grading_error(r)}
     steps = parse_steps(sc, r.pop("raw", ""))
     res = {"ok": all(s["ok"] for s in steps), "steps": steps, "target": vm_label(dest)}
-    if r["exit"] != 0:
-        res["error"] = r["output"][-300:]
     return res
 
 
@@ -580,16 +630,16 @@ def run_exam(body):
         return 200, {"ok": r["ok"], "output": r["output"], "target": vm_label(dest), "where": "exam"}
     steps = exam.grade_steps(tasks, seed)
     r = run_remote(steps_script(steps), dest, RUN_TIMEOUT + STEP_TIMEOUT * len(steps))
+    if r["exit"] != 0:
+        return 200, {"prepared":False, "target":vm_label(dest), "error":grading_error(r)}
     res = exam.score(tasks, steps, parse_step_results(steps, r.pop("raw", "")))
     res["target"] = vm_label(dest)
-    if r["exit"] != 0:
-        res["error"] = r["output"][-300:]
     return 200, res
 
 
 CHECKS_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_CHECKS")=="1"
 LAB_ENABLED = API_MODE=="auth" and os.getenv("STUDY_ENABLE_RHCSA_LABS")=="1"
-IMPORT = {"/api/import/"+x for x in ("video","draft","publish","review","fill","proposal","brief","revise","confirm","reload","drafts","open","discard","scan","plan","job","example","aside","restore","delete",*catalog.FIND)}
+IMPORT = {"/api/import/"+x for x in ("video","draft","publish","review","fill","proposal","brief","revise","confirm","reload","drafts","open","discard","scan","plan","job","example","aside","restore","delete","library",*catalog.FIND)}
 # Both interfaces use one stylesheet and one icon set. The alias keeps them inside the offline scope.
 SHARED = {"/portable/report.js":["report.js"],"/portable/shell.css":["style.css"],"/portable/living.css":["living.css"],"/portable/session.css":["session.css"],"/portable/icons.js":["icons.js"],"/portable/academy.js":["academy.js"],"/portable/survey.js":["survey.js"],
           "/portable/photos.js":["photos.js"],"/portable/finder.js":["finder.js"],"/portable/grade.js":["grade.js"],"/portable/coach.js":["coach.js"],"/portable/flow.js":["flow.js"],"/portable/living.js":["living.js"],"/portable/session.js":["session.js"]}
@@ -622,9 +672,9 @@ _REF = re.compile(r'(<(?:script|link)\b[^>]*?\b(?:src|href)=")([\w/-]+\.(?:js|cs
 # Free photos and fonts of the app. The login page needs them too.
 ASSET = re.compile(r"/portable/(photos/[a-z]+(-s)?\.webp|fonts/[a-z]+\.woff2)")
 COVER = re.compile(r"/portable/covers/([a-z0-9][a-z0-9_-]{0,62})/([a-z0-9-]+\.[a-z]+)")
-LIMITS = {"/api/import/video":710_000,"/api/study":64_000,"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/reload":22_000_000,"/api/import/proposal":4_000_000,
+LIMITS = {"/api/import/udemy":8_000_000,"/api/telegram":64_000,"/api/import/video":710_000,"/api/study":64_000,"/api/progress":MAX_PROGRESS,"/api/import/draft":22_000_000,"/api/import/reload":22_000_000,"/api/import/proposal":4_000_000,
           "/api/import/fill":2_500_000,"/api/import/review":64_000,"/api/import/seek":64_000,"/api/import/page":900_000,"/api/import/bring":64_000,
-          "/api/labs":100_000,"/api/cover":2_100_000}
+          "/api/labs":100_000,"/api/cover":2_100_000,"/api/import/library":16_000}
 ALLOWED = {"localhost","127.0.0.1","[::1]"} | set(os.getenv("STUDY_HOSTS","").split(","))
 
 
@@ -665,11 +715,15 @@ def machine_api(body=None):
                     "command":machines.enroll_command(folder),"bundled":bool(os.getenv("STUDY_LINK_DIR")),
                     "plan":[dict(x,what=x["what"]["software"]) for x in software.plan(folder)],"catalogue":software.catalogue(),"platforms":hosts.catalogue(),"guides":hosts.GUIDES}
     action,ident = body.get("action"),body.get("id")
-    if os.getenv("STUDY_ENABLE_CHECKS")=="0" and (action in ("add","test","inside","enter","reset") or (action=="scan" and body.get("jump"))):
+    if os.getenv("STUDY_ENABLE_CHECKS")=="0" and (action in ("add","edit","rediscover","test","inside","enter","reset") or (action=="scan" and body.get("jump"))):
         return 403,{"error":"off"}
     try:
         if action=="scan":
             return 200,machines.scan(body.get("host"),body.get("port",22),folder=folder,jump=body.get("jump"))
+        if action=="rediscover" and os.getenv("STUDY_LINK_DIR"):
+            machines._write(machines._folder(folder)/"ignored-lab","")
+            machine_list(wait=True)
+            return 200,{"ok":True}
         if action=="plan":
             software.want(folder,body)
             return 200,{"ok":True}
@@ -680,6 +734,8 @@ def machine_api(body=None):
             return 200,{"machine":machines.public(machines.add(folder,body))}
         if not isinstance(ident,str):
             raise machines.MachineError("unknown")
+        if action=="edit":
+            return 200,{"machine":machines.public(machines.edit_connection(folder,ident,body))}
         if action=="test":
             return 200,{"machine":machines.public(machines.test(folder,ident))}
         if action in ("inside","enter"):
@@ -851,17 +907,39 @@ def lab_target(ident):
 
 
 _spoken = {}
+_lab_config_lock = threading.Lock()
 
 
 def course_labs(ident,body=None):
     """Target settings and state checks for generic courses. Returns (status, json)."""
     course = catalog.courses[ident]
     rows = catalog.visible_labs(course)
-    if body is not None and body.get("action")=="configure":
-        labs.save(PROGRESS/".labs",ident,body.get("config"))
-    config,machine = lab_target(ident)
-    lost = lost_devices(labs.load(PROGRESS/".labs",ident,catalog.metadata[ident]["labProvider"]))
-    gear = {k:d for k,d in picked_devices(config).items() if k not in lost}
+    with _lab_config_lock:
+        if body is not None and body.get("action")=="configure":
+            if body.get("previous") != lab_target(ident)[0]:
+                return 409,{"error":"machine-selection"}
+            labs.save(PROGRESS/".labs",ident,body.get("config"))
+        config,machine = lab_target(ident)
+        lost = lost_devices(labs.load(PROGRESS/".labs",ident,catalog.metadata[ident]["labProvider"]))
+        gear = {k:d for k,d in picked_devices(config).items() if k not in lost}
+    # Bind confirmation to the destinations shown in this tab, including automatic picks.
+    def selection(lab):
+        # Ignore equipment for other exercises, but retain the privilege level
+        # and anything that changes where the setup or checks would run.
+        checks,setup = lab["checks"],lab.get("setup",[])
+        used = {c["on"] for c in checks if labs._elsewhere(c,gear)}
+        used.update(c["on"] for c in setup if c["type"]=="table" and c["on"] in gear)
+        target = None
+        if any(labs._linux_setup(c,gear) for c in setup) or any(
+                labs._on_linux(c) and not labs._elsewhere(c,gear) for c in checks):
+            target = {k:config.get(k) for k in ("mode","guest","hostname","context","container")}
+            target["root"] = "root" in config.get("caps",[])
+            target["machine"] = endpoint(machine) if machine else None
+        # The open tab confirmed these steps. A later edit of the course must
+        # not reuse that confirmation to prepare or grade a different definition.
+        bound = {"where":[ident,lab["id"],target,{k:endpoint(gear[k]) for k in used}],
+                 "setup":setup,"checks":checks}
+        return hashlib.sha256(json.dumps(bound,sort_keys=True).encode()).hexdigest()
     # Connecting a machine, or a piece of equipment, is the permission to use it.
     # STUDY_ENABLE_CHECKS=0 forbids it on this server.
     direct = CHECKS_ENABLED or ((machine is not None or bool(gear)) and os.getenv("STUDY_ENABLE_CHECKS")!="0")
@@ -878,6 +956,8 @@ def course_labs(ident,body=None):
                 return 403,{"error":"Direct checks are disabled on this server"}
             if body.get("confirm")!=f"{ident}:{lab['id']}":
                 return 400,{"error":"Confirmation required"}
+            if body.get("selection")!=selection(lab):
+                return 409,{"error":"machine-selection"}
             if config["mode"]=="machine" and not machine:
                 return 409,{"error":"machine-unknown"}
             remote = (lambda script,timeout,root: machines.remote(machine_folder(),machine,script,timeout,root)) if machine else None
@@ -898,7 +978,7 @@ def course_labs(ident,body=None):
         if rival and rival in suggested:
             continue
         suggested.append(sid)
-    return 200,{"config":config,"caps":labs.CAPS,"machineCaps":labs.machine_caps(),"remedy":{c:labs.remedy(c) for c in labs.CAPS},"defaults":labs.DEFAULT_CAPS,"direct":direct,
+    return 200,{"selection":{l["id"]:selection(l) for l in rows},"config":config,"caps":labs.CAPS,"machineCaps":labs.machine_caps(),"remedy":{c:labs.remedy(c) for c in labs.CAPS},"defaults":labs.DEFAULT_CAPS,"direct":direct,
                 "suggest":suggested,"machine":machines.public(machine) if machine else None,"canConnect":API_MODE=="auth",
                 "devices":{k:devices.public(d) for k,d in gear.items()},"lost":lost,
                 "labs":{x["id"]:labs.availability(x,config) for x in rows}}
@@ -1049,7 +1129,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Location", dest if self.authorized() else "/login.html")
             self.end_headers()
             return None
-        if not self.authorized() and not ASSET.fullmatch(self.path) and self.path not in ("/","/index.html","/login.html","/style.css","/language.js","/language-default.js","/app.js","/logic.js","/grade.js","/study-features.js","/icons.js","/icon.svg","/favicon.ico","/portable/icon.svg","/portable/favicon.ico","/icon-192.png"):
+        if not self.authorized() and not ASSET.fullmatch(self.path) and self.path not in ("/","/index.html","/login.html","/style.css","/language.js","/language-default.js","/app.js","/logic.js","/grade.js","/study-features.js","/icons.js","/icon.svg","/favicon.ico","/portable/icon.svg","/portable/favicon.ico","/portable/touch-icon.png","/icon-192.png"):
             self.send_error(401)
             return None
         rng = self.headers.get("Range")
@@ -1204,9 +1284,19 @@ class Handler(SimpleHTTPRequestHandler):
                 payload = packages.export(catalog.courses[self.course])
                 raw = json.dumps(payload,ensure_ascii=False,separators=(",",":")).encode()
                 if len(raw)>packages.MAX_BYTES:
-                    raise ValueError()
-            except ValueError:
-                return self.send_json({"error":"Check sensitive content and size"},400)
+                    raise ValueError("Package too large")
+            except ValueError as exc:
+                # Only expose known categories. Validation errors may contain private content.
+                reason = str(exc)
+                code = {
+                    "Package too large": "size",
+                    "Published course required": "unpublished",
+                    "Remove sensitive or active content before sharing": "sensitive",
+                    "Unresolved references": "references",
+                }.get(reason, "invalid")
+                if reason in ("Invalid source URL", "Private URL path or credentials", "Private URL", "Local URL", "Private address"):
+                    code = "url"
+                return self.send_json({"error":"Check sensitive content and size", "code":code},400)
             self.send_response(200)
             self.send_header("Content-Type","application/json")
             self.send_header("Content-Disposition",f'attachment; filename="{self.course}.study.json"')
@@ -1229,7 +1319,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.wfile.write(raw)
         if self.path == "/api/courses":
             return self.send_json({"courses":[dict(m,cover=covers.load(shelf(),k)) for k,m in list(catalog.metadata.items())],"aside":catalog.retired_rows(),"lang":catalog.LANGUAGE,"autoLang":catalog.AUTO,
-                "downloaders":downloads.enabled(),"downloaderStatus":downloads.adapter_status(),"transcribe":importlib.util.find_spec("faster_whisper") is not None,
+                "downloaders":downloads.enabled(),"downloaderStatus":downloads.adapter_status(),"queuedProviders":downloads.queued_providers(),"transcribe":importlib.util.find_spec("faster_whisper") is not None,
                 "defaultLab":lab if (lab:=os.getenv("STUDY_DEFAULT_LAB")) in catalog.library.PROVIDERS else "theory",
                 "brand":os.getenv("STUDY_NAME","Study Lab")[:60],
                 "updates":API_MODE == "auth",
@@ -1247,7 +1337,7 @@ class Handler(SimpleHTTPRequestHandler):
             record = downloads.read_job(PROGRESS/".queue", job)
             if record is not None:
                 name = record.get("provider","") if isinstance(record.get("provider"), str) else ""
-                ready = bool(downloads.adapter_status().get(name, False))
+                ready = record.get("browser") is True or bool(downloads.adapter_status().get(name, False))
                 return self.send_json({"status":record["status"],"provider":name,"adapterReady":ready})
             return self.send_json({"error":"Unknown job"},404)
         if self.path == "/api/update":
@@ -1287,8 +1377,51 @@ class Handler(SimpleHTTPRequestHandler):
             if API_MODE != "auth":
                 return self.send_json({"error":"Login required"},403)
             return self.send_json(backup.status(PROGRESS/".backup"))
+        if self.path == "/api/backup/export":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            tmp = None
+            started = False
+            try:
+                tmp, _, skipped = cloud.build_archive(places())
+                if skipped:
+                    raise cloud.CloudError("large")
+                with tmp.open("rb") as archive:
+                    size = os.fstat(archive.fileno()).st_size
+                    name = time.strftime("study-lab-backup-%Y%m%d-%H%M.zip")
+                    started = True
+                    self.send_response(200)
+                    self.send_header("Content-Type","application/zip")
+                    self.send_header("Content-Disposition",f'attachment; filename="{name}"')
+                    self.send_header("Content-Length",str(size))
+                    self.send_header("Cache-Control","no-store")
+                    self.end_headers()
+                    shutil.copyfileobj(archive,self.wfile,256 * 1024)
+            except cloud.CloudError as error:
+                return self.send_json({"error":str(error)},409)
+            except OSError:
+                reports.failure("backup")
+                logging.exception("Backup export")
+                if started:
+                    self.close_connection = True
+                    return
+                return self.send_json({"error":"failed"},500)
+            finally:
+                if tmp is not None:
+                    tmp.unlink(missing_ok=True)
+            return
+        if self.path == "/api/telegram":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            return self.send_json(telegram_cfg.status(PROGRESS/".telegram",catalog.ROOT))
+        if self.path == "/api/cloud":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            return self.send_json(cloud.status(PROGRESS/".backup"))
         if self.path == "/api/import/inbox":
             return self.send_json({"folders":catalog._inbox(),"free":catalog.brought(),"examples":catalog.samples()})
+        if self.path == "/api/import/library":
+            return self.send_json(catalog.library_status())
         if self.path == "/api/import/paths":
             return self.send_json(paths.catalogue(catalog.EXAMPLES,catalog.metadata))
         if self.path == "/api/study":
@@ -1374,6 +1507,23 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.authorized():
             return self.deny()
 
+        if self.path.startswith("/api/import/reading/"):
+            if API_MODE != "auth":
+                return self.deny()
+            try:
+                if self.path in ("/api/import/reading/browse","/api/import/reading/import"):
+                    return self.send_json(shared_folder.handle(self.path.rsplit("/",1)[1],body,PROGRESS))
+                return self.send_json(reading.handle(self.path.rsplit("/",1)[1],body,PROGRESS))
+            except (ValueError,OSError,RecursionError):
+                return self.send_json({"error":"Library unavailable or invalid request"},400)
+        if self.path == "/api/import/udemy":
+            if (API_MODE != "auth" or not origin or
+                    not re.fullmatch(r"(?:127\.0\.0\.1|localhost)(?::[0-9]+)?",host or "")):
+                return self.deny()
+            try:
+                return self.send_json(downloads.browser(PROGRESS,body),202)
+            except (ValueError,OSError):
+                return self.send_json({"error":"No downloadable resources or download busy"},400)
         if self.path in ("/api/reports","/api/reports/inbox"):
             try:
                 if self.path.endswith("/inbox"):
@@ -1431,6 +1581,29 @@ class Handler(SimpleHTTPRequestHandler):
             except (OSError,ValueError,KeyError):
                 reports.failure("backup")
                 logging.exception("Backup")
+                return self.send_json({"error":"failed"},500)
+        if self.path == "/api/telegram":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            try:
+                public_url = os.getenv("STUDY_PUBLIC_URL","").strip()
+                return self.send_json(telegram_cfg.act(PROGRESS/".telegram",body,catalog.ROOT,PROGRESS,public_url=public_url))
+            except telegram_cfg.TelegramError as error:
+                return self.send_json({"error":str(error)},409)
+            except (OSError,ValueError,KeyError):
+                reports.failure("telegram")
+                logging.exception("Telegram")
+                return self.send_json({"error":"failed"},500)
+        if self.path == "/api/cloud":
+            if API_MODE != "auth":
+                return self.send_json({"error":"Login required"},403)
+            try:
+                return self.send_json(cloud.act(PROGRESS/".backup",places(),body,lambda ident:catalog.register(catalog.ROOT/ident)))
+            except machines.MachineError as error:
+                return self.send_json({"error":str(error)},409)
+            except (OSError,ValueError,KeyError):
+                reports.failure("cloud")
+                logging.exception("Cloud backup")
                 return self.send_json({"error":"failed"},500)
         if self.path == "/api/update":
             if API_MODE != "auth":
@@ -1529,7 +1702,9 @@ class Handler(SimpleHTTPRequestHandler):
             status,res = rhcsa_action(body.get("vm"),body.get("action"),body.get("machine"))
             return self.send_json(res,status)
         remote = self.path in ("/api/verify","/api/break","/api/scenario") or self.path=="/api/exam" and body.get("action") in ("setup","grade")
-        if remote and (chosen or body.get("targets")) and body.get("targets")!={k:v["id"] for k,v in chosen.items()}:
+        if remote and self.native and not chosen and rhcsa_can_choose():
+            return self.send_json({"error":"The practice machine is not ready. Open Lab VMs.","blocked":rhcsa_blocked() or {"reason":"choose"}},409)
+        if remote and (chosen or body.get("targets")) and body.get("targets")!={k:rhcsa_target(v) for k,v in chosen.items()}:
             return self.send_json({"error":"The selected machine changed. Refresh Lab VMs."},409)
         if not self.native or not (LAB_ENABLED or chosen):
             if self.native and self.path=="/api/exam" and body.get("action") in ("new","review"):
@@ -1591,10 +1766,13 @@ def main():
         print(f"API open without login on {HOST} (STUDY_API_OPEN=1)", flush=True)
     if API_MODE == "auth":
         backup.watch(PROGRESS/".backup",places())
+        telegram_cfg.watch(PROGRESS/".telegram",catalog.ROOT,PROGRESS,public_url=os.getenv("STUDY_PUBLIC_URL","").strip())
+        cloud.watch(PROGRESS/".backup",places())
     missing = [name for name,mod in (("pg8000","pg8000"),("PyMySQL","pymysql"),("pymongo","pymongo"),("python-tds","pytds"),("oracledb","oracledb")) if importlib.util.find_spec(mod) is None]
     if notice := connector_notice(missing):
         print(notice, flush=True)
     srv = Server((HOST, port), Handler)
+    downloads.interrupted(PROGRESS/".queue")
     print(f"Study Lab · http://{HOST}:{port}/ · {len(catalog.courses)} courses · labs enabled: {LAB_ENABLED}",
           flush=True)
     try:

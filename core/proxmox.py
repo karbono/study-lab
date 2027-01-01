@@ -378,7 +378,7 @@ def address(body):
             found = [str(a.get("ip-address","")) for x in cards if x.get("name")!="lo" and not str(x.get("name")).startswith(("docker","br-","veth","virbr","cni","podman"))
                      for a in x.get("ip-addresses") or [] if a.get("ip-address-type") in ("ipv4","ipv6")]
     except ProxmoxError as e:
-        if str(e) in ("unreachable","changed","login"):
+        if str(e) in ("unreachable","changed","login","denied"):
             raise ProxmoxError("expired" if str(e)=="login" else str(e)) from None
     except (TypeError,AttributeError):
         pass

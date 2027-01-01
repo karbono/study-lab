@@ -250,3 +250,25 @@ class Background(unittest.TestCase):
             self.call("preview")
             self.call("poll")
             self.assertEqual(catalog.change("fill",dict(token=self.token,op="paper",want=["labs"]))[0],409)
+
+
+class Notes(unittest.TestCase):
+    def test_turns_cover_the_whole_chapter(self):
+        unit = dict(id="u1",title="Clase",chunks=["a","b","c","d"])
+        turns = list(fill.notes(unit,{k:k*5000 for k in unit["chunks"]},"es"))
+        self.assertEqual(len(turns),2)
+        self.assertEqual([c for _,u in turns for c in u["refs"].values()],unit["chunks"])
+        long = dict(unit,chunks=[str(i) for i in range(30)])
+        turns = list(fill.notes(long,{k:"x"*5000 for k in long["chunks"]},"en"))
+        self.assertLessEqual(len(turns),3)
+        odd = dict(unit,chunks=[str(i) for i in range(7)])
+        self.assertLessEqual(len(list(fill.notes(odd,{k:"x"*5100 for k in odd["chunks"]},"es"))),3)
+        self.assertEqual(sum(len(u["refs"]) for _,u in turns),30)  # nothing is left out
+
+    def test_joined_turns_lose_their_numbers_and_no_sentence_is_cut(self):
+        self.assertEqual(fill.uncited("Reinicia el servicio [1].\nUsa argv[1] y `x [2]`."),
+                         "Reinicia el servicio.\nUsa argv[1] y `x [2]`.")
+        self.assertEqual(fill.uncited("Texto [1][2].\nx = [1]"),"Texto.\nx = [1]")
+        joined = fill.fit(["Una frase. "*500,"Otra. "*500])
+        self.assertLessEqual(len(joined),6000)
+        self.assertTrue(joined.endswith("."))

@@ -9,15 +9,21 @@ window.StudyMachines = (ctx, hub) => {
   const named = m => m.source === "lab" && m.name === "Practice machine" ? t("Practice machine", "Máquina de prácticas") : m.name;
 
   const WHY = {
+    duplicate: () => t("Another machine already uses this address and port.", "Otra máquina ya usa esta dirección y puerto."),
+    timeout: () => t("SSH timed out. Check the address and port.", "SSH ha agotado el tiempo de espera. Revisa la dirección y el puerto."),
     private: () => t("Check the private key, its passphrase and the user. Choose an OpenSSH or PEM file.", "Revisa la clave privada, su frase y el usuario. Elige un fichero OpenSSH o PEM."),
     jump: () => t("Check that the jump host can reach the destination, has ssh-keyscan and allows forwarding to this port.", "Comprueba que el equipo de salto llega al destino, tiene ssh-keyscan y permite el reenvío a ese puerto."),
     inuse: () => t("Other machines use this connection. Remove them from the list first.", "Otras máquinas usan esta conexión. Quítalas de la lista primero."),
     exec: () => t("Ask for permission to enter the container, then try again.", "Pide permiso para entrar en el contenedor y vuelve a probar."),
     project: () => t("Enter the project and domain shown in Horizon.", "Escribe el proyecto y el dominio que aparecen en Horizon."),
     host: () => t("Check the address, the port and the user.", "Revisa la dirección, el puerto y el usuario."),
+    progresschanged: () => t("Progress changed during preparation. Check the machine before retrying.", "El progreso ha cambiado durante la preparación. Comprueba la máquina antes de repetir."),
+    "Direct checks are disabled on this server": () => t("Direct checks are disabled. Reload and check the selected machine and permissions.", "Las comprobaciones directas están desactivadas. Recarga y revisa la máquina seleccionada y los permisos."),
+    selection: () => t("The selected equipment changed. Reload and verify the destination.", "Han cambiado los equipos seleccionados. Recarga y comprueba el destino."),
+    pending: () => t("No new machine yet. Wait a moment and try again.", "Aún no aparece ninguna máquina nueva. Espera un momento y vuelve a buscarla."),
     unreachable: () => t("It does not answer. Is it on, with SSH open, and reachable from the computer where Study Lab runs?", "No responde. ¿Está encendida, con SSH abierto, y se llega a ella desde el ordenador donde está Study Lab?"),
     changed: () => t("This machine is not the one you confirmed. If you made it again, connect it once more. If not, do not go on.", "Esta máquina no es la que confirmaste. Si la has vuelto a crear, conéctala otra vez. Si no, no sigas."),
-    login: () => t("It answers, but does not let Study Lab in. Leave the key there with the command or with the password.", "Responde, pero no deja entrar a Study Lab. Deja ahí la clave con la orden o con la contraseña."),
+    login: () => t("SSH rejected the login. Check the username and authorised key.", "SSH ha rechazado el acceso. Revisa el usuario y la clave autorizada."),
     password: () => t("That user and password do not work. The machine may not accept passwords: use the command.", "Ese usuario y esa contraseña no valen. Puede que la máquina no acepte contraseñas: usa la orden."),
     unknown: () => t("That machine is no longer in the list.", "Esa máquina ya no está en la lista."),
     full: () => t("There are too many machines. Remove one first.", "Hay demasiadas máquinas. Quita una antes."),
@@ -46,7 +52,7 @@ window.StudyMachines = (ctx, hub) => {
     cpu: () => t("That system needs a newer processor. Choose version 9, Debian or Ubuntu.", "Ese sistema necesita un procesador más nuevo. Elige la versión 9, Debian o Ubuntu."),
     image: () => t("That system could not be downloaded. Check the address and that Study Lab reaches the internet.", "No se ha podido descargar ese sistema. Revisa la dirección y que Study Lab salga a internet."),
     software: () => t("Something in the software is not valid. Check the names of the packages.", "Hay algo en el software que no vale. Revisa los nombres de los paquetes."),
-    install: () => t("It could not be installed. The machine says:", "No se ha podido instalar. La máquina dice:"),
+    install: () => t("Installation failed. Check the package manager log on the machine.", "No se pudo instalar. Revisa el registro del gestor de paquetes en la máquina."),
     off: () => t("This server is set not to run anything on other machines (STUDY_ENABLE_CHECKS=0).", "Este servidor está configurado para no ejecutar nada en otras máquinas (STUDY_ENABLE_CHECKS=0)."),
     rival: () => t("Nginx and Apache want the same port. Choose one.", "Nginx y Apache quieren el mismo puerto. Elige uno."),
     noroot: () => t("Study Lab is not an administrator of that machine, so it cannot install anything.", "Study Lab no es administrador de esa máquina, así que no puede instalar nada."),
@@ -89,7 +95,7 @@ window.StudyMachines = (ctx, hub) => {
   }
   function slotKeyFor(what) {
     if (!what) return "";
-    if (/^(?:use|test|reset|remove|inside|into):/.test(what)) return "m:" + what.split(":")[1];
+    if (/^(?:use|test|edit|reset|remove|inside|into):/.test(what)) return "m:" + what.split(":")[1];
     if (/^gear-(?:use|test|remove):/.test(what)) return "gear:" + what.split(":")[1];
     if (/^gear-(?:add|scan|recipe)$/.test(what)) return "gear-form";
     if (["look", "plan", "unplan", "scan", "add"].includes(what) || /^px-/.test(what)) return "add:" + ui.add;
@@ -100,6 +106,7 @@ window.StudyMachines = (ctx, hub) => {
   const back = machine => location.assign("?view=ai&provider=" + provider + (machine ? "&machine=" + encodeURIComponent(machine) : ""));
   const here = () => ctx.page() === "target";
   const paint = () => { if (here()) ctx.refresh(); };
+  const scrollOptions = () => document.getElementById("machine-options")?.scrollIntoView({ block: "start" });
   // One thing at a time, with its message next to what was pressed.
   async function act(what, text, job, explain = why) {
     if (ui.busy) return;
@@ -126,6 +133,9 @@ window.StudyMachines = (ctx, hub) => {
     ui.busy = "";
     await Promise.all([load(), ctx.id?.() && hub.load()]).catch(() => {});
     paint();
+    if (!here() || ui.bad) return;
+    if (what === "px-address" || (what.startsWith("into:") && ui.lastSlot === "add:own")) scrollOptions();
+    if (/^(use|inside):/.test(what)) live?.closest(".machine")?.scrollIntoView({ block: "start" });
   }
   const status = (where, key = "") => {
     const x = key ? slot(key) : el("p", "machine-note", "");
@@ -140,7 +150,7 @@ window.StudyMachines = (ctx, hub) => {
     const { kind, name, sudo } = m.inside, [space, pod, c] = name.split("/");
     return `ssh -t ${m.port === 22 ? "" : "-p " + m.port + " "}${m.user}@${m.host} ` + (sudo ? "sudo " : "") + (["kubectl", "oc", "k3s"].includes(kind) ? `${kind === "k3s" ? "k3s kubectl" : kind} exec -it -n ${space} ${pod} -c ${c} -- bash` : /docker|podman/.test(kind) ? `${kind} exec -it ${name} bash` : `${kind} exec ${name} -- bash`);
   };
-  const enter = m => ({ lab: "docker compose exec -it -u study lab bash -l", vagrant: "cd vm\nvagrant ssh " + m.name })[m.source] || (m.inside ? inner(m) : "") || `ssh ${m.port === 22 ? "" : "-p " + m.port + " "}${m.user}@${m.host}`;
+  const enter = m => ({ lab: "docker compose exec -it -u study lab bash -l", vagrant: "cd vm\nvagrant ssh " + quote(m.name) })[m.source] || (m.inside ? inner(m) : "") || `ssh ${m.port === 22 ? "" : "-p " + m.port + " "}${m.user}@${m.host}`;
 
   // ---- machines on the learner's Proxmox ----
   const STEPS = {
@@ -385,7 +395,15 @@ window.StudyMachines = (ctx, hub) => {
     const x = input(holder, ui.px[k] || "", false, { id: "px-" + k, type: more.type || "text" });
     Object.assign(x, { autocomplete: "off", spellcheck: false, autocapitalize: "off" });
     x.setAttribute("aria-label", label);
-    x.oninput = () => { ui.px[k] = x.value; if (["host", "nova"].includes(k) && ui.px.found) { leaveSession(ui.px); Object.assign(ui.px, { found: null, in: null, password: "", ask: false, code: "" }); paint(); document.getElementById(x.id)?.focus(); } };
+    x.oninput = () => { ui.px[k] = x.value;
+      if (["user", "domain"].includes(k)) {
+        ui.px.password = ui.px.code = "";
+        for (const id of ["px-password", "px-code"]) {
+          const field = document.getElementById(id);
+          if (field) field.value = "";
+        }
+      }
+      if (["host", "nova"].includes(k) && ui.px.found) { leaveSession(ui.px); Object.assign(ui.px, { found: null, in: null, password: "", ask: false, code: "" }); paint(); document.getElementById(x.id)?.focus(); } };
     if (more.enter) x.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); more.enter(); } };
     const l = el("label", "", label);
     l.htmlFor = x.id;
@@ -514,7 +532,7 @@ window.StudyMachines = (ctx, hub) => {
     if (!got) return null;
     return el("div", "stack", el("h4", "", t("What is inside", "Lo que tiene dentro")),
       ...(got.length ? roster(got.map((x, i) => ({ ...x, id: i, about: [kindName(x.kind), x.sudo ? "sudo" : "", x.about].filter(Boolean).join(" · ") })), "in-" + m.id, v => act("into:" + m.id, t("Connecting…", "Conectando…"), async () => {
-        if (v.kind === "vm") { delete ui.inside[m.id]; setTimeout(() => document.getElementById("machine-add")?.scrollIntoView({ block: "start" }), 300); return toOwn(v.host, v.name, v.host ? "" : t("Run hostname -I on the guest.", "Ejecuta hostname -I en la máquina."), v.ips); }
+        if (v.kind === "vm") { delete ui.inside[m.id]; return toOwn(v.host, v.name, v.host ? "" : t("Run hostname -I on the guest.", "Ejecuta hostname -I en la máquina."), v.ips); }
         await api({ action: "enter", id: m.id, kind: v.kind, name: v.name, sudo: !!v.sudo, cluster: v.cluster || "" });
         delete ui.inside[m.id];
         return t("Connected. It is in the list.", "Conectado. Ya está en la lista.");
@@ -549,14 +567,20 @@ window.StudyMachines = (ctx, hub) => {
     if (f.found && !f.in) out.push(el("h3", "", t("2. Is it this one?", "2. ¿Es este?")), info(t("Compare it in Proxmox: your server → System → Certificates → Fingerprint.", "Compáralo en Proxmox: tu servidor → Sistema → Certificados → Huella.")), el("code", "wide-code", f.found.fingerprint),
       el("h3", "", t("3. Enter once", "3. Entra una vez")), info(t("You only need administrator rights to prepare Proxmox. To choose a machine, sign in with read access.", "Solo necesitas ser administrador para preparar Proxmox. Para elegir una máquina, entra con permiso de lectura.")),
       el("div", "create-grid", pxField("user", t("User", "Usuario"), "root@pam"), pxField("password", t("Password", "Contraseña"), "", { type: "password", enter: enterIn }), f.ask ? pxField("code", t("Code of your app", "Código de tu aplicación"), "123456", { enter: enterIn }) : null),
-      detail(t("I use an API token", "Uso un token de API"), info(t("Write its identifier as the user, like root@pam!study, and its secret as the password. It needs the permissions of an administrator.", "Escribe su identificador como usuario, por ejemplo root@pam!study, y su secreto como contraseña. Necesita permisos de administrador."))),
+      detail(t("I use an API token", "Uso un token de API"), info(t("Write its identifier as the user, like root@pam!study, and its secret as the password. To select a machine use read access. Preparing Proxmox requires administration rights.", "Escribe su identificador como usuario, por ejemplo root@pam!study, y su secreto como contraseña. Para elegir una máquina usa acceso de lectura. Preparar Proxmox requiere permisos de administración."))),
       row(btn(t("It is this one. Enter", "Es este. Entrar"), enterIn, true, { id: "px-enter", disabled: off })));
     if (f.in) {
       const node = f.in.nodes.find(n => n.name === f.node) || f.in.nodes[0];
       const pick = (k, label, options) => { if (!options.some(o => o[0] === f[k])) f[k] = options[0]?.[0]; const l = el("label", "", label); l.htmlFor = "px-" + k; return el("div", "create-field", l, select(label, options, f[k], v => { f[k] = v; if (k === "node") paint(); }, { id: "px-" + k })); };
       const others = f.in.others, use = v => px("address", t("Asking for its address…", "Preguntando su dirección…"), async () => {
         let got = { host: "", name: v.name }, sorry = "";
-        try { got = await api({ action: "address", session: f.in.session, vm: v.id }, "/api/proxmox"); } catch (e) { if (e.message !== "noaddress") throw e; sorry = pveError("noaddress"); }
+        try { got = await api({ action: "address", session: f.in.session, vm: v.id }, "/api/proxmox"); } catch (e) { if (!["noaddress", "denied"].includes(e.message)) throw e;
+          sorry = e.message === "denied"
+            ? t("Proxmox denied access to network information. Ask for read access to this guest or enter the SSH address above.", "Proxmox denegó la consulta de red. Solicita acceso de lectura a esta máquina o escribe arriba la dirección SSH.")
+            : !v.on ? t("The machine appears to be off. Check its state and try again.", "La máquina parece apagada. Comprueba su estado y vuelve a intentarlo.")
+            : v.kind === "qemu" ? t("No IP returned. Check that QEMU Guest Agent is enabled and running, or enter the SSH address above.", "Sin IP disponible. Comprueba que QEMU Guest Agent está habilitado y en ejecución o escribe arriba la dirección SSH.")
+            : t("No IP returned. Check the container network or enter its SSH address above.", "Sin IP disponible. Comprueba la red del contenedor o escribe arriba su dirección SSH.");
+         }
         return toOwn(got.host, got.name, sorry, got.ips);
       });
       if (!looking) out.push(node ? el("h3", "", t("4. Let Study Lab make machines there", "4. Deja que Study Lab cree máquinas ahí")) : p(t("No server is on.", "Ningún servidor está encendido.")),
@@ -590,17 +614,48 @@ window.StudyMachines = (ctx, hub) => {
     const again = why => btn(why === "look" ? t("Use one I already have there", "Usar una que ya tengo ahí") : t("Connect again", "Conectar otra vez"), () => { Object.assign(ui, { pveAgain: why, px: null, note: "", lastSlot: "" }); paint(); }, why !== "look", { id: "px-" + why, disabled: pveBusy() });
     if (x.isos === undefined && !x.error) { x.isos = []; api({ action: "isos" }, "/api/proxmox").then(j => { if (x !== ui.pve && ["host", "port", "node"].some(k => x[k] !== ui.pve?.[k])) return; ui.pve.isos = j.isos; if (j.isos.length) paint(); }, () => { x.isos = undefined; }); }
     if (/^(line|changed|login|denied)$/.test(x.error)) return box(el("h3", "", WAYS[2][1]()), p(x.error === "line" ? t("This connection is from an old version.", "Esta conexión es de una versión antigua.") : pveError(x.error)), row(again("again")));
-    return box(el("h3", "", t("New virtual machine", "Máquina virtual nueva")), pxSay(), x.error ? el("p", "machine-note bad", pveError(x.error)) : null,
+    return box(row(again("look")), el("h3", "", t("New virtual machine", "Máquina virtual nueva")), pxSay(), x.error ? el("p", "machine-note bad", pveError(x.error)) : null,
       ...composer("proxmox", (f, body) => [info(t("With a second empty disk of 5 GB. It takes from one to several minutes and you can close this page.", "Con un segundo disco vacío de 5 GB. Tarda entre uno y varios minutos y puedes cerrar esta página.")),
-        row(btn(t("Create it", "Crearla"), () => { pve({ ...body(), action: "create" }).then(() => { if (!ui.pveNote) { delete f.name; paint(); } }); }, true, { id: "pve-create", disabled: pveBusy() || x.vms.length >= x.max }), again("look"),
+        row(btn(t("Create it", "Crearla"), () => { pve({ ...body(), action: "create" }).then(() => { if (!ui.pveNote) { delete f.name; paint(); } }); }, true, { id: "pve-create", disabled: pveBusy() || x.vms.length >= x.max }),
           x.vms.length ? null : btn(t("Disconnect Proxmox", "Desconectar Proxmox"), () => pve({ action: "disconnect" }), false, { disabled: pveBusy() })), jobNote(0)]));
+  }
+
+  function editPanel(f) {
+    const password = input("", "", false, { id: "edit-password", type: "password", autocomplete: "off" });
+    f.changed = () => {
+      password.value = "";
+      const file = document.getElementById("edit-key");
+      if (file) { file.value = document.getElementById("edit-phrase").value = ""; file.onchange(); }
+    };
+    const field = (key, label) => text(f, key, "edit-" + key, label, label);
+    const save = read => {
+      const body = { action: "edit", id: f.previous.id, previous: f.previous, name: f.name.trim(),
+        host: f.host.trim(), port: Number(f.port), user: f.user.trim() };
+      const secret = password.value, { user: before, caps } = f.previous, had = !!caps?.includes("root");
+      password.value = "";
+      act("edit:" + body.id, t("Testing SSH…", "Probando SSH…"), async () => {
+        const saved = (await api({ ...body, ...(read ? await read() : secret ? { password: secret } : {}) })).machine;
+        delete ui.inside?.[body.id];
+        ui.edit = null;
+        if (had && saved && !saved.caps?.includes("root")) return t(`Connection saved, but ${saved.user} cannot use sudo without a password. Exercises about users, services or disks cannot be checked. To get them back, edit the connection and use the previous user, ${before}.`, `Conexión guardada, pero ${saved.user} no puede usar sudo sin contraseña. No se podrán comprobar los ejercicios de usuarios, servicios o discos. Para recuperarlos, edita la conexión y vuelve al usuario anterior, ${before}.`);
+        return t("Connection saved.", "Conexión guardada.");
+      });
+    };
+    return box(el("h3", "", t("Edit connection", "Editar conexión")),
+      info(t("Changes apply to all courses using this machine. SSH must match its saved identity.", "Los cambios afectan a todos los cursos que usan esta máquina. La huella SSH debe coincidir con la guardada.")),
+      el("div", "create-grid", field("name", t("Name", "Nombre")), field("host", t("IP or DNS name", "IP o nombre DNS")),
+        field("port", t("SSH port", "Puerto SSH")), field("user", t("SSH user", "Usuario SSH"))),
+      info(t("Leave blank to try the current key. A password or private key installs the app key once.", "Deja la contraseña en blanco para probar la clave actual. Con contraseña o clave privada se instala la clave de la app una vez.")),
+      labelled(t("Password (optional)", "Contraseña (opcional)"), password), keyBox("edit", save),
+      row(btn(t("Test and save", "Probar y guardar"), () => save(), true, { disabled: !!ui.busy, id: "edit-save" }),
+        btn(t("Cancel", "Cancelar"), () => { ui.edit = null; ui.note = ""; paint(); }, false, { disabled: !!ui.busy })));
   }
 
   function machineCard(m) {
     const vm = m.vm && ui.pve?.vms?.find(v => v.id === m.vm);
     const on = !vm || vm.state === "running" || !vm.state;
     const env = hub.env(), used = env?.machine?.id === m.id, mine = ui.busy.endsWith(":" + m.id), off = !!ui.busy;
-    const use = () => act("use:" + m.id, t("Saving…", "Guardando…"), async () => { await hub.api({ action: "configure", config: { mode: "machine", machine: m.id, caps: [] } }); });
+    const use = () => act("use:" + m.id, t("Saving…", "Guardando…"), async () => { await hub.api({ action: "configure", previous: env.config, config: { mode: "machine", machine: m.id, caps: [], ...(env.config.devices && { devices: env.config.devices }) } }); });
     const card = box(el("div", "row", el("h3", "grow", named(m)), pill(vm?.state === "stopped" ? t("Switched off", "Apagada") : m.seen ? used ? t("In use", "En uso") : t("Connected", "Conectada") : t("Not connected", "Sin conectar"), m.seen && vm?.state !== "stopped" ? "ok" : "warn")),
       info([m.inside ? kindName(m.inside.kind) : "", m.os, m.user + "@" + m.host + (m.port === 22 ? "" : ":" + m.port)].filter(Boolean).join(" · ")),
       shownCaps(m.caps),
@@ -609,22 +664,35 @@ window.StudyMachines = (ctx, hub) => {
       row(fromAI && m.seen && on ? btn(t("Use it in Your AI", "Usarlo en Tu IA"), () => back(m.id), true, { disabled: off }) : null,
         env && m.seen && !used && on ? btn(t("Use it in this course", "Usarla en este curso"), use, true, { disabled: off }) : null,
         on ? btn(t("Test", "Probar"), () => act("test:" + m.id, t("Connecting…", "Conectando…"), async () => { await api({ action: "test", id: m.id }); return t("It works.", "Funciona."); }), !m.seen, { disabled: off }) : null,
+        btn(t("Edit", "Editar"), () => {
+          ui.edit = { previous: m, name: m.name, host: m.host, port: String(m.port), user: m.user };
+          ui.note = "";
+          paint();
+          const field = document.getElementById("edit-name");
+          field?.focus({ preventScroll: true });
+          field?.closest(".card")?.scrollIntoView({ block: "start" });
+        }, false, { disabled: off }),
+        !vm ? btn(t("Remove from the list", "Quitar de la lista"), () => {
+          if (confirm(named(m) + " · " + m.user + "@" + m.host + "\n" + t("Remove this connection from all courses? The VM and its disks will be kept.", "¿Quitar esta conexión de todos los cursos? Se conservarán la VM y sus discos.")))
+            act("remove:" + m.id, "", async () => {
+              await api({ action: "remove", id: m.id });
+              if (ui.edit?.previous.id === m.id) ui.edit = null;
+            });
+        }, false, { disabled: off }) : null,
         !m.inside && m.seen && on ? btn(t("See what is inside", "Ver lo que tiene dentro"), () => act("inside:" + m.id, t("Looking…", "Mirando…"), async () => { const j = await api({ action: "inside", id: m.id }); (ui.inside ||= {})[m.id] = j.inside; return ""; }), false, { disabled: off }) : null,
         ...(vm ? vmButtons(vm) : []),
         m.reset && !m.vm ? btn(t("Back to clean", "Dejar limpia"), () => {
           if (confirm(t("Everything you did on this machine will be deleted. Continue?", "Se borrará todo lo que has hecho en esta máquina. ¿Seguir?")))
             act("reset:" + m.id, t("Cleaning…", "Limpiando…"), async () => { await api({ action: "reset", id: m.id, confirm: m.id }); return t("Clean and ready.", "Limpia y lista."); });
         }, false, { disabled: off }) : null),
+      ui.edit?.previous.id === m.id ? editPanel(ui.edit) : null,
       status(mine || ui.last === m.id, "m:" + m.id), vm ? jobNote(vm.id) : null,
       insidePanel(m),
       m.inside && !m.caps.includes("systemd") ? info(t("It is a container: good for files, users, packages and programs. For services, disks or SELinux you need a virtual machine.", "Es un contenedor: sirve para ficheros, usuarios, paquetes y programas. Para servicios, discos o SELinux hace falta una máquina virtual.")) : null,
       installPanel(m, vm),
       detail(t("How to enter", "Cómo entrar"), info(t("Run this in a terminal of your computer, in the folder of Study Lab.", "Ejecútalo en un terminal de tu ordenador, en la carpeta de Study Lab.")), copyBox(enter(m)),
         info(t("Identity: ", "Identidad: ") + m.fingerprint),
-        vm ? vmDelete(vm) : btn(t("Remove from the list", "Quitar de la lista"), () => {
-          if (confirm(t("Study Lab will forget this machine. The machine itself is not deleted.", "Study Lab olvidará esta máquina. La máquina no se borra.")))
-            act("remove:" + m.id, "", () => api({ action: "remove", id: m.id }));
-        }, false, { disabled: off })));
+        vm ? vmDelete(vm) : null));
     if (mine) ui.last = m.id;
     card.classList.add("machine");
     card.dataset.machine = m.id;
@@ -640,6 +708,16 @@ window.StudyMachines = (ctx, hub) => {
     ["inside", () => t("Machines on another host", "Máquinas en otro equipo"), () => t("Docker, Podman, LXC, Incus, Kubernetes, OpenShift, KVM, VirtualBox, VMware.", "Docker, Podman, LXC, Incus, Kubernetes, OpenShift, KVM, VirtualBox, VMware.")],
   ];
   let again = null;
+  const narrowMachines = window.matchMedia?.("(max-width: 760px)");
+  function placeOptions(panel) {
+    const body = panel?.querySelector("#machine-options");
+    if (!body) return;
+    const chosen = panel.querySelector(".ways > .chosen");
+    if (chosen && narrowMachines?.matches) chosen.after(body);
+    else panel.append(body);
+  }
+  narrowMachines?.addEventListener?.("change", () => placeOptions(document.getElementById("machine-add")));
+
   function addPanel() {
     const tiles = el("div", "tiles ways", WAYS.map(([k, title, text]) => {
       const b = el("button", "tile compact" + (ui.add === k ? " chosen" : ""), el("span", "tile-title", title()), el("span", "tile-text", text()));
@@ -647,13 +725,21 @@ window.StudyMachines = (ctx, hub) => {
       b.dataset.way = k;
       b.dataset.keep = "way:" + k;
       b.setAttribute("aria-expanded", String(ui.add === k));
-      b.onclick = () => { ui.form.password = ""; if (ui.px) Object.assign(ui.px, { password: "", code: "" }); Object.assign(ui, { add: ui.add === k ? "" : k, found: null, note: "", bad: false, lastSlot: "" }); paint(); };
+      if (ui.add === k) b.setAttribute("aria-controls", "machine-options");
+      b.onclick = () => {
+        ui.form.password = "";
+        if (ui.px) Object.assign(ui.px, { password: "", code: "" });
+        Object.assign(ui, { add: ui.add === k ? "" : k, found: null, note: "", bad: false, lastSlot: "" });
+        paint();
+        if (ui.add) scrollOptions();
+      };
       return b;
     }));
     again = () => btn(t("I have run it. Look for it", "Ya la he ejecutado. Buscarla"), () => act("look", t("Looking…", "Buscando…"), async () => {
       const before = ui.list.filter(m => m.seen).length;
+      if (ui.add === "lab" && ui.bundled) await api({ action: "rediscover" });
       await load();
-      if (ui.list.filter(m => m.seen).length <= before) throw Error(t("it is not there yet. Wait a moment and try again.", "todavía no aparece. Espera un momento y vuelve a probar."));
+      if (ui.list.filter(m => m.seen).length <= before) throw Error("pending");
       ui.add = "";
       return t("Connected.", "Conectada.");
     }), true, { disabled: !!ui.busy, id: "look-again" });
@@ -662,7 +748,12 @@ window.StudyMachines = (ctx, hub) => {
         info(t("It has files, users, permissions, network and web. For services, disks or SELinux you need a virtual machine.", "Tiene ficheros, usuarios, permisos, red y web. Para servicios, discos o SELinux hace falta una máquina virtual.")), row(again()), status(slotKeyFor(ui.busy) === "add:lab" || ui.lastSlot === "add:lab", "add:lab")),
       vm: vagrantForm,
       proxmox: proxmoxForm, platform: platformForm, own: ownForm, inside: insideWay }[ui.add]();
-    const panel = el("div", "stack", el("h2", "", t("Where are your machines?", "¿Dónde están tus máquinas?")), tiles, body);
+    const panel = el("div", "stack", el("h2", "", t("Where are your machines?", "¿Dónde están tus máquinas?")), tiles);
+    if (body) {
+      body.id = "machine-options";
+      panel.append(body);
+      placeOptions(panel);
+    }
     panel.id = "machine-add";
     return panel;
   }
@@ -679,16 +770,33 @@ window.StudyMachines = (ctx, hub) => {
   function insideWay() {
     const ready = ui.list.filter(m => m.seen && !m.inside);
     return box(el("h3", "", WAYS[5][1]()), p(t("A container has no SSH: Study Lab enters through the computer that runs it.", "Un contenedor no tiene SSH: Study Lab entra a través del equipo donde corre.")),
-      ready.length ? [info(t("Choose that computer:", "Elige ese equipo:")), row(...ready.map(m => { const b = btn(named(m), () => { Object.assign(ui, { add: "", last: m.id }); act("inside:" + m.id, t("Looking…", "Mirando…"), async () => { const j = await api({ action: "inside", id: m.id }); (ui.inside ||= {})[m.id] = j.inside; setTimeout(() => document.querySelector(`[data-machine="${m.id}"]`)?.scrollIntoView({ block: "start" }), 300); return ""; }); }, false, { disabled: !!ui.busy }); b.dataset.holder = m.id; return b; }))] : null,
+      ready.length ? [info(t("Choose that computer:", "Elige ese equipo:")), row(...ready.map(m => { const b = btn(named(m), () => { Object.assign(ui, { add: "", last: m.id }); act("inside:" + m.id, t("Looking…", "Mirando…"), async () => { const j = await api({ action: "inside", id: m.id }); (ui.inside ||= {})[m.id] = j.inside; return ""; }); }, false, { disabled: !!ui.busy }); b.dataset.holder = m.id; return b; }))] : null,
       info(ready.length ? t("If it is not here, connect it first.", "Si no está aquí, conéctalo antes.") : t("Connect that computer first. For Kubernetes or OpenShift, one where kubectl or oc already works.", "Conecta antes ese equipo. Para Kubernetes u OpenShift, uno donde ya funcione kubectl u oc.")),
-      row(btn(t("Connect that computer", "Conectar ese equipo"), () => { ui.add = "own"; paint(); }, !ready.length, { id: "inside-own" })));
+      row(btn(t("Connect that computer", "Conectar ese equipo"), () => { ui.add = "own"; paint(); scrollOptions(); }, !ready.length, { id: "inside-own" })));
   }
   function ownForm() {
     const f = ui.form, field = (k, label, holder, type = "text") => {
       const x = input(holder, f[k] || "", false, { id: "machine-" + k, type });
       x.autocomplete = "off";
       x.setAttribute("aria-label", label);
-      x.oninput = () => { f[k] = x.value; if (ui.found && ["host", "port"].includes(k)) { ui.found = null; f.password = ""; paint(); document.getElementById(x.id)?.focus(); } };
+      x.oninput = () => { f[k] = x.value;
+        if (ui.found && k === "user") {
+          f.password = "";
+          const password = document.getElementById("machine-password");
+          const file = document.getElementById("machine-key");
+          const phrase = document.getElementById("machine-phrase");
+          if (file) { file.value = ""; file.onchange?.(); }
+          if (phrase) phrase.value = "";
+          const existing = document.getElementById("machine-existing");
+          if (existing) existing.textContent = t("Use existing key as ", "Usar clave existente como ") + user();
+          const connectButton = document.getElementById("machine-password-connect");
+          if (connectButton) connectButton.textContent = t("Connect as ", "Conectar como ") + user();
+          const label = t("Password of ", "Contraseña de ") + user();
+          const caption = document.querySelector('label[for="machine-password"]');
+          if (caption) caption.textContent = label;
+          if (password) { password.value = ""; password.setAttribute("aria-label", label); }
+        }
+        if (ui.found && ["host", "port"].includes(k)) { ui.found = null; f.password = ""; paint(); document.getElementById(x.id)?.focus(); } };
       const l = el("label", "", label);
       l.htmlFor = x.id;
       return el("div", "create-field", l, x);
@@ -702,7 +810,7 @@ window.StudyMachines = (ctx, hub) => {
       Object.assign(ui, { add: "", form: {}, found: null, last: machine.id });
       return t("Connected.", "Conectada.");
     });
-    const first = [el("h3", "", t("1. Where is it?", "1. ¿Dónde está?")), el("div", "create-grid", field("host", t("Address", "Dirección"), "192.0.2.10"), field("port", t("SSH port", "Puerto SSH"), "22"),
+    const first = [el("h3", "", t("1. Where is it?", "1. ¿Dónde está?")), el("div", "create-grid", field("host", t("IP or DNS name", "IP o nombre DNS"), "192.0.2.10"), field("port", t("SSH port", "Puerto SSH"), "22"),
       field("user", t("User", "Usuario"), "study"), field("name", t("Name for you", "Nombre para ti"), "lab1")),
     row(btn(t("Find it", "Buscarla"), () => act("scan", t("Looking…", "Buscando…"), async () => { const data = where(), found = await api({ action: "scan", ...data }); if (JSON.stringify(data) === JSON.stringify(where())) { f.password = ""; ui.found = found; } }), !ui.found, { id: "machine-scan", disabled: !!ui.busy }))];
     const via = ui.list.filter(m => m.seen && !m.inside && !m.jump);
@@ -717,9 +825,10 @@ window.StudyMachines = (ctx, hub) => {
       info(t("Compare this fingerprint in the machine console. Stop if it differs.", "Comprueba esta huella en la consola de la máquina. Si es distinta, no sigas.")),
       copyBox("ssh-keygen -lf /etc/ssh/ssh_host_" + (ui.found.hostkey.startsWith("ecdsa") ? "ecdsa" : ui.found.hostkey.startsWith("ssh-rsa") ? "rsa" : "ed25519") + "_key.pub"),
       el("h3", "", t("3. Let Study Lab in", "3. Deja entrar a Study Lab")),
+      row(btn(t("Use existing key as ", "Usar clave existente como ") + user(), () => connect(), true, { id: "machine-existing", disabled: !!ui.busy })),
       keyBox("machine", read => connect(null, read)),
       box(el("strong", "", t("With a command", "Con una orden")), info(t("Paste it on the machine. It creates the user «study» with administrator rights and leaves the key of this app. Use machines for practice only.", "Pégala en la máquina. Crea el usuario «study» con permisos de administrador y deja la clave de esta app. Usa solo máquinas para practicar.")),
-        detail(t("Show command", "Ver la orden"), copyBox(ui.command)), row(btn(t("Done, connect", "Hecho, conectar"), () => { f.user = "study"; connect(); }, true, { id: "machine-connect", disabled: !!ui.busy }))),
+        detail(t("Show command", "Ver la orden"), copyBox(ui.command)), row(btn(t("Connect as study", "Conectar como study"), () => { f.user = "study"; connect(); }, true, { id: "machine-connect", disabled: !!ui.busy }))),
       box(el("strong", "", t("Or with the password, once", "O con la contraseña, una sola vez")), info(t("Used once to add the public key. If root cannot sign in, use another account.", "Se usa una vez para añadir la clave pública. Si root no puede entrar, usa otra cuenta.")), secret,
         row(btn(t("Connect as ", "Conectar como ") + user(), () => f.password ? connect(f.password) : document.getElementById("machine-password").focus(), false, { id: "machine-password-connect", disabled: !!ui.busy }))),
       status(slotKeyFor(ui.busy) === "add:own" || ui.lastSlot === "add:own", "add:own"));
@@ -739,7 +848,12 @@ window.StudyMachines = (ctx, hub) => {
       b.type = "button";
       b.dataset.gear = g;
       b.dataset.keep = "gear:" + g;
-      b.onclick = () => { ui.gear = ui.gear === g ? "" : g; ui.eq = {}; ui.eqFound = null; ui.eqPaste = ""; ui.eqAsked = false; ui.lastSlot = ""; paint(); };
+      b.onclick = () => {
+        ui.gear = ui.gear === g ? "" : g;
+        ui.eq = {}; ui.eqFound = null; ui.eqPaste = ""; ui.eqAsked = false; ui.lastSlot = "";
+        paint();
+        if (ui.gear) document.getElementById("gear-platform")?.closest?.(".card")?.scrollIntoView({ block: "start" });
+      };
       return b;
     }));
     const cards = (ui.devices || []).map(deviceCard);
@@ -797,6 +911,11 @@ window.StudyMachines = (ctx, hub) => {
       x.autocomplete = "off";
       x.setAttribute("aria-label", label);
       x.oninput = () => { f[k] = x.value;
+        if (["host", "port", "user", "context"].includes(k)) {
+          f.password = "";
+          const password = document.getElementById("gear-password");
+          if (password) password.value = "";
+        }
         // The identity and the orders on the page are of the address before.
         if (k === "host" || k === "port") { const shown = ui.eqFound || ui.eqPaste || ui.eqAsked; ui.eqFound = null; ui.eqPaste = ""; ui.eqAsked = false; if (shown) again(k); }
         // What was shown to paste creates the account of before: it is asked for again.
@@ -877,16 +996,16 @@ window.StudyMachines = (ctx, hub) => {
         ? btn(t("Connect my first machine", "Conectar mi primera máquina"), () => {
           ui.add = ui.add || "lab";
           paint();
-          setTimeout(() => document.getElementById("machine-add")?.scrollIntoView?.({ block: "nearest" }), 0);
+          scrollOptions();
         }, true, { id: "machine-first-cta" })
-        : btn(t("Practise on paper in this course", "Practicar en papel en este curso"), () => act("paper", "", () => hub.api({ action: "configure", config: { mode: "theory", caps: [] } })))))));
+        : btn(t("Practise on paper in this course", "Practicar en papel en este curso"), () => act("paper", "", () => hub.api({ action: "configure", previous: env.config, config: { mode: "theory", caps: [], ...(env.config.devices && { devices: env.config.devices }) } })))))));
     const machines = [...ui.list.map(machineCard), ...(ui.pve?.vms || []).filter(v => !ui.list.some(m => m.vm === v.id)).map(vmCard)];
     if (machines.length) ctx.view.append(el("div", "machine-board", machines));
     ctx.view.append(...[addPanel(), equipment()].filter(Boolean));
     watchJob();
     if (general) return;
     const paper = env.config.mode === "theory";
-    const other = detail(t("Other ways", "Otras formas"), env.machine ? row(btn(t("Practise on paper in this course", "Practicar en papel en este curso"), () => act("paper", "", () => hub.api({ action: "configure", config: { mode: "theory", caps: [] } })))) : null,
+    const other = detail(t("Other ways", "Otras formas"), env.machine ? row(btn(t("Practise on paper in this course", "Practicar en papel en este curso"), () => act("paper", "", () => hub.api({ action: "configure", previous: env.config, config: { mode: "theory", caps: [], ...(env.config.devices && { devices: env.config.devices }) } })))) : null,
       paper && ui.list.some(m => m.seen) ? info(t("This course is set to paper. Choose a machine above to change it.", "Este curso está en papel. Elige una máquina arriba para cambiarlo.")) : null,
       hub.manual());
     // Choosing something inside paints the page again: it stays as it was left.
@@ -906,8 +1025,8 @@ window.StudyMachines = (ctx, hub) => {
     table: x => t("Table ", "Tabla ") + x.name + " · " + x.on,
   };
   const steps = l => (l.setup || []).map(x => STEP[x.type](x));
-  async function prepare(l) {
-    const r = await hub.api({ action: "prepare", lab: l.id, confirm: ctx.id() + ":" + l.id });
+  async function prepare(l, selection) {
+    const r = await hub.api({ action: "prepare", selection, lab: l.id, confirm: ctx.id() + ":" + l.id });
     if (r.taken && r.step.type === "user") throw Error(t("the account ", "la cuenta ") + r.step.name + t(" already exists and Study Lab did not make it. If it is from an earlier try, delete it yourself and prepare again: sudo userdel -r ", " ya existe y no la ha creado Study Lab. Si es de un intento anterior, bórrala tú y vuelve a preparar: sudo userdel -r ") + r.step.name);
     if (r.taken) throw Error(t("there was already something of yours: ", "ya había algo tuyo: ") + (r.step.path || r.step.name) + t(". Study Lab does not touch what it did not make. Move it or use another machine.", ". Study Lab no toca lo que no ha creado. Muévelo o usa otra máquina."));
     if (r.unverified) throw Error(t("the equipment did not answer. It was not marked wrong.", "el equipo no ha respondido. No se ha marcado como mal."));
@@ -929,7 +1048,7 @@ window.StudyMachines = (ctx, hub) => {
       b.disabled = true;
       note.className = "machine-note working";
       note.textContent = t("Preparing…", "Preparando…");
-      try { await prepare(l); note.className = "machine-note"; note.textContent = onMachine ? t("Ready. Enter the machine and solve it.", "Listo. Entra en la máquina y resuélvelo.") : t("Ready. You can solve it now.", "Listo. Ya puedes resolverlo."); }
+      try { await prepare(l, env.selection?.[l.id]); note.className = "machine-note"; note.textContent = onMachine ? t("Ready. Enter the machine and solve it.", "Listo. Entra en la máquina y resuélvelo.") : t("Ready. You can solve it now.", "Listo. Ya puedes resolverlo."); }
       catch (e) { note.className = "machine-note bad"; note.textContent = why(e); }
       b.disabled = false;
     }, false, { id: "prepare-" + l.id });
@@ -939,6 +1058,19 @@ window.StudyMachines = (ctx, hub) => {
   // ---- hands-on exam ----
   const PASS = 70;
   const able = () => hub.labs().filter(l => l.checks.length && l.checks.some(c => c.type !== "manual") && hub.stateOf(l).state === "ready");
+  const liveHash = (env, l) => {
+    const hash = env.selection?.[l.id];
+    return typeof hash === "string" && hash ? hash : "";
+  };
+  // JSON drops undefined, so a missing hash must not be stored: after a reload
+  // the key is gone and grading waits forever for a match that cannot return.
+  const examTargets = (env, items) => Object.fromEntries(items.flatMap(l => {
+    const hash = liveHash(env, l);
+    return hash ? [[l.id, hash]] : [];
+  }));
+  const needsSavedHash = l => (l.setup || []).some(s => s?.on) ||
+    (l.checks || []).some(c => c?.on && (c.type === "look" || c.type === "query" || c.type === "table"));
+  const examChecks = items => JSON.stringify(items.map(l => [l.id, l.checks.filter(c => c.type !== "manual")]));
   let running = false;
   function handsOn(timer) {
     const env = hub.env(), state = ctx.state(), now = state.hands;
@@ -970,14 +1102,35 @@ window.StudyMachines = (ctx, hub) => {
       note.setAttribute("role", "status");
       const start = async minutes => {
         const [items, sum] = pick(minutes);
-        if (!confirm(t("These exercises will be prepared on ", "Se prepararán estos ejercicios en ") + named(env.machine) + ". " + t("This is what will change:", "Esto es lo que cambiará:") + "\n\n" + items.map(l => l.title + (l.setup?.length ? ": " + steps(l).join(", ") : "")).join("\n"))) return;
+        if (!items.every(l => liveHash(env, l))) {
+          note.className = "machine-note bad";
+          note.textContent = why(Error("selection"));
+          return;
+        }
+        const tables = new Set(items.flatMap(l => (l.setup || []).filter(s => s.type === "table" && s.on).map(s => s.on)));
+        const reads = new Set(items.flatMap(l => (l.checks || []).filter(c => (c.type === "look" || c.type === "query") && c.on && env.devices?.[c.on] && !tables.has(c.on)).map(c => c.on)));
+        const place = m => named(m) + (m.host ? " (" + m.host + ":" + m.port + ")" : "");
+        const destinations = [env.machine, ...[...tables].map(k => env.devices?.[k]).filter(Boolean)].map(place).join(", ");
+        const consulted = [...reads].map(k => env.devices[k]).filter(Boolean).map(place).join(", ");
+        const where = destinations + (consulted ? t(". These will only be read: ", ". Solo se consultarán: ") + consulted : "");
+        if (!confirm(t("These exercises will be prepared on ", "Se prepararán estos ejercicios en ") + where + ". " + t("This is what will change:", "Esto es lo que cambiará:") + "\n\n" + items.map(l => l.title + (l.setup?.length ? ": " + steps(l).join(", ") : "")).join("\n"))) return;
         for (const b of card.querySelectorAll("button")) b.disabled = true;
         note.className = "machine-note working";
         try {
-          for (const [i, l] of items.entries()) if (l.setup?.length) { note.textContent = t("Preparing ", "Preparando ") + (i + 1) + "/" + items.length + "…"; await prepare(l); }
-          state.hands = { items: items.map(l => l.id), end: Date.now() + sum * 60000, minutes: sum, machine: named(env.machine), at: env.machine.id, results: null };
+          const current = () => {
+            if (ctx.state() !== state || state.exam || state.hands) throw Error("progresschanged");
+          };
+          for (const [i, l] of items.entries()) if (l.setup?.length) {
+            current();
+            note.textContent = t("Preparing ", "Preparando ") + (i + 1) + "/" + items.length + "…";
+            await prepare(l, env.selection?.[l.id]);
+          }
+          current();
+          state.hands = { items: items.map(l => l.id), end: Date.now() + sum * 60000, minutes: sum, machine: named(env.machine), at: env.machine.id, selection: examTargets(env, items), checks: examChecks(items), results: null };
           ctx.save(); if (ctx.page() === "mock") ctx.show("mock");
-        } catch (e) { note.className = "machine-note bad"; note.textContent = why(e); for (const b of card.querySelectorAll("button")) b.disabled = false; }
+        } catch (e) { note.className = "machine-note bad"; note.textContent = why(e);
+          if (!note.isConnected && e.message === "progresschanged") window.alert(note.textContent);
+          for (const b of card.querySelectorAll("button")) b.disabled = false; }
       };
       const total = list.reduce((n, l) => n + l.minutes, 0);
       const card = box(el("h3", "", t("Hands-on exam", "Examen práctico")), p(t("Like a real one: the exercises are prepared on ", "Como uno de verdad: los ejercicios se preparan en ") + named(env.machine) + t(", you solve them against the clock and the machine corrects them. There are no hints.", ", los resuelves contra el reloj y la máquina los corrige. No hay pistas.")),
@@ -986,16 +1139,49 @@ window.StudyMachines = (ctx, hub) => {
       return card;
     }
     const items = now.items.map(k => hub.labs().find(l => l.id === k)).filter(Boolean);
+    if (!items.length || items.length !== now.items.length || (now.checks && now.checks !== examChecks(items))) return box(
+      info(t("The course changed. This exam cannot be graded.", "Ha cambiado el curso. No se puede corregir este examen.")),
+      row(btn(t("Close without a score", "Cerrar sin nota"), close)));
+    // Manual steps are for the learner. Score only the automatic checks,
+    // with exactly one result per expected id, including after a reload.
+    const assessment = results => {
+      const steps = [];
+      let complete = true;
+      for (const l of items) {
+        const checks = l.checks.filter(c => c.type !== "manual");
+        if (!checks.length) complete = false;
+        const rows = results[l.id]?.steps || [];
+        for (const check of checks) {
+          const matches = rows.filter(s => s.id === check.id);
+          const verdict = matches.length === 1 ? matches[0].state : null;
+          if (!["pass","fail"].includes(verdict)) complete = false;
+          steps.push(verdict);
+        }
+      }
+      return { complete, steps, good: steps.filter(s => s === "pass").length,
+        lost: steps.filter(s => !["pass","fail"].includes(s)).length };
+    };
     if (now.results) {
-      const steps = Object.values(now.results).flatMap(r => r.steps), good = steps.filter(s => s.state === "pass").length, lost = steps.filter(s => s.state === "unverified").length;
+      const {complete, steps, good, lost} = assessment(now.results);
       const mark = Math.round(100 * good / Math.max(1, steps.length)), ok = mark >= PASS;
-      return el("div", "stack", el("div", "summary", ctx.ring(good, steps.length), el("div", "summary-text", el("p", "lead", mark + "% · " + (ok ? t("Passed", "Aprobado") : t("Not yet", "Todavía no"))),
-        info(good + t(" of ", " de ") + steps.length + t(" checks. You need ", " comprobaciones. Hace falta un ") + PASS + "%." + (lost ? " " + many(lost, "could not be verified.|could not be verified.", "no se pudo comprobar.|no se pudieron comprobar.") : "")))),
+      return el("div", "stack", el("div", "summary", complete ? ctx.ring(good, steps.length) : null, el("div", "summary-text", el("p", "lead", complete ? mark + "% · " + (ok ? t("Passed", "Aprobado") : t("Not yet", "Todavía no")) : t("Incomplete checks. No score saved.", "Comprobaciones incompletas. No se ha guardado nota.")),
+        info(good + t(" of ", " de ") + steps.length + t(" automatic checks. You need ", " comprobaciones automáticas. Hace falta un ") + PASS + "%." + (lost ? " " + many(lost, "could not be verified.|could not be verified.", "no se pudo comprobar.|no se pudieron comprobar.") : "")))),
       items.map(l => box(el("h3", "", l.title), now.results[l.id] ? hub.results(now.results[l.id]) : null, row(btn(t("Go to the exercise", "Ir al ejercicio"), () => { hub.open(l.id); close(); ctx.show("labs"); })))),
-      row(btn(t("Close the exam", "Cerrar el examen"), close, true, { id: "hands-close" })));
+      row(!complete ? btn(t("Check again", "Volver a comprobar"), () => {
+        now.results = null; now.late = Date.now() >= now.end; ctx.save(); ctx.show("mock");
+      }, true) : null, btn(t("Close the exam", "Cerrar el examen"), close, complete, { id: "hands-close" })));
     }
     // Only the machine where it was prepared can correct it.
-    const same = !!env.machine && env.machine.id === now.at;
+    const sameMachine = !!env.machine && env.machine.id === now.at;
+    const same = sameMachine && items.every(l => {
+      const live = liveHash(env, l);
+      if (!live) return false;
+      if (!now.selection) return true;
+      const saved = now.selection[l.id];
+      if (typeof saved === "string") return saved === live;
+      // Nothing was prepared on another destination, so a dropped hash is not a change.
+      return !needsSavedHash(l);
+    });
     const left = () => Math.max(0, Math.ceil((now.end - Date.now()) / 1000)), clock = el("strong", ""), note = el("p", "machine-note", "");
     note.setAttribute("role", "status");
     const mark = async () => {
@@ -1004,19 +1190,47 @@ window.StudyMachines = (ctx, hub) => {
       note.className = "machine-note working";
       try {
         const results = {};
-        for (const [i, l] of items.entries()) { note.textContent = t("Checking ", "Comprobando ") + (i + 1) + "/" + items.length + "…"; results[l.id] = await hub.api({ action: "run", lab: l.id, confirm: ctx.id() + ":" + l.id }); }
-        const all = Object.values(results).flatMap(r => r.steps);
+        for (const [i, l] of items.entries()) {
+          if (ctx.state().hands !== now) { running = false; return; }
+          note.textContent = t("Checking ", "Comprobando ") + (i + 1) + "/" + items.length + "…";
+          const saved = now.selection?.[l.id];
+          const hash = typeof saved === "string" && saved ? saved : liveHash(env, l);
+          results[l.id] = await hub.api({ action: "run", selection: hash, lab: l.id, confirm: ctx.id() + ":" + l.id });
+        }
+        const {complete, good, steps} = assessment(results);
+        if (ctx.state().hands !== now) { running = false; return; }
+        now.checks = examChecks(items);
         now.results = results;
-        state.score = Math.round(100 * all.filter(s => s.state === "pass").length / Math.max(1, all.length)) + "%";
-        for (const l of items) if (results[l.id].result === "passed") hub.solve(l, "checked");
+        if (complete) {
+          state.score = Math.round(100 * good / steps.length) + "%";
+          for (const l of items) if (results[l.id].result === "passed") hub.solve(l, "checked");
+        }
         ctx.save(); running = false; if (ctx.page() === "mock") ctx.show("mock");
       } catch (e) { running = false; finish.disabled = !same; note.className = "machine-note bad"; note.textContent = why(e); }
     };
-    const tick = () => { const s = left(); clock.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); if (!s) { clock.textContent = "0:00"; if (same && !running && !now.late) { now.late = true; mark(); } } };
-    const finish = btn(t("Grade the exam", "Corregir el examen"), () => { if (confirm(t("Finish the exam? The machine will be checked as it is now.", "¿Terminar el examen? Se comprobará la máquina tal como está ahora."))) mark(); }, true, { id: "hands-finish", disabled: !same });
+    const tick = () => { const s = left(); clock.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); if (!s) { clock.textContent = "0:00"; if (same && now.selection && !running && !now.late) { now.late = true; mark(); } } };
+    const finish = btn(t("Grade the exam", "Corregir el examen"), () => {
+      if (!same || running) return;
+      if (!now.selection) {
+        if (!items.every(l => liveHash(env, l))) {
+          note.className = "machine-note bad";
+          note.textContent = why(Error("selection"));
+          return;
+        }
+        const targets = [env.machine, ...Object.values(env.devices || {})]
+          .map(m => named(m) + " (" + m.host + ":" + m.port + ")").join("\n");
+        if (!confirm(t("This older exam has no saved equipment list. Check it on these destinations?",
+          "Este examen antiguo no guardó la lista de equipos. ¿Corregirlo en estos destinos?") + "\n" + targets)) return;
+        now.selection = examTargets(env, items);
+        ctx.save();
+      } else if (!confirm(t("Finish the exam? The machine will be checked as it is now.", "¿Terminar el examen? Se comprobará la máquina tal como está ahora."))) return;
+      mark();
+    }, true, { id: "hands-finish", disabled: !same });
     timer(setInterval(tick, 500));
     setTimeout(tick);
-    return el("div", "stack", el("div", "clock", info(t("Time left", "Tiempo restante")), clock), same ? detail(t("How to enter ", "Cómo entrar en ") + now.machine, copyBox(enter(env.machine))) : el("p", "machine-note bad", t("This exam was prepared on ", "Este examen se preparó en ") + now.machine + t(". Choose that machine again in Machines to correct it.", ". Vuelve a elegir esa máquina en Máquinas para corregirlo.")),
+    return el("div", "stack", el("div", "clock", info(t("Time left", "Tiempo restante")), clock), same ? detail(t("How to enter ", "Cómo entrar en ") + now.machine, copyBox(enter(env.machine))) : el("p", "machine-note bad", sameMachine
+        ? t("The equipment or permissions for this exam changed. Restore the original selection in Machines and reload.", "Han cambiado los equipos o permisos de este examen. Recupera la selección original en Máquinas y recarga.")
+        : t("This exam was prepared on ", "Este examen se preparó en ") + now.machine + t(". Choose that machine again in Machines to correct it.", ". Vuelve a elegir esa máquina en Máquinas para corregirlo.")),
       items.map((l, i) => box(el("h3", "", i + 1 + ". " + l.title), hub.rich(l.statement), l.tasks.length ? el("ol", "tasks", l.tasks.map(x => el("li", "", x))) : null)), row(finish, btn(t("Abandon", "Abandonar"), () => { if (confirm(t("Leave without a mark?", "¿Dejarlo sin nota?"))) close(); })), note);
   }
   function shownCaps(list) {

@@ -18,6 +18,46 @@ import server
 ROW = dict(port=22,user="study",os="AlmaLinux 10",hostname="x",hostkey="ssh-ed25519 "+"A"*68,reset=False,seen=5,source="added")
 
 
+class Verification(unittest.TestCase):
+    def test_requires_successful_transport_and_marker(self):
+        machine = dict(ROW, id="work", host="192.0.2.10")
+        remote = machines.remote
+        for dest in ("study@192.0.2.10", machine):
+            for code, text, expected in [(0, "OK", True), (0, "FAIL", False), (1, "OK", False),
+                                         (255, "OK", False), (None, "OK", False)]:
+                with self.subTest(dest=type(dest).__name__, code=code, text=text):
+                    def run(*args, **kwargs):
+                        if code is None:
+                            raise subprocess.TimeoutExpired("ssh", 1, output=b"OK\n")
+                        return subprocess.CompletedProcess("ssh", code, text + "\n", "")
+                    def connected(*args, **kwargs):
+                        return remote(*args, **kwargs, run=run)
+                    with patch.object(server.subprocess, "run", run), patch.object(machines, "remote", connected), \
+                         patch.object(machines, "argv", return_value=["ssh"]):
+                        result = server.run_remote("true", dest)
+                    self.assertEqual((result["ok"], result["exit"]), (expected, code))
+                    # A cut is never a wrong answer, even if something had been printed.
+                    self.assertEqual(bool(result.get("reason")), code in (255, None))
+
+
+    def test_interrupted_grading_cannot_pass(self):
+        partial = dict(ok=False, raw="@@STEP 0 0\n\n@@END\n", exit=255, output="OK")
+        with patch.object(server, "run_remote", return_value=partial.copy()), patch.object(server, "scenario_target", return_value="demo"):
+            result = server.run_scenario(dict(id="s", setup="true", checks=[]), "check")
+            self.assertFalse(result["ok"])
+            self.assertIn("SSH", result["error"])
+
+    def test_interrupted_exam_is_not_scored(self):
+        partial = dict(ok=False, raw="@@STEP 0 0\n\n@@END\n", exit=255, output="OK")
+        with patch.object(server, "run_remote", return_value=partial), patch.object(server, "exam") as bank, \
+             patch.object(server, "exam_objectives", return_value=set()), patch.object(server, "vm_dest", return_value="demo"):
+            bank.public.return_value = {"bank":"demo"}
+            bank.grade_steps.return_value = []
+            _, result = server.run_exam(dict(seed=1,size=1,bank="demo",action="grade"))
+            bank.score.assert_not_called()
+            self.assertFalse(result["prepared"])
+
+
 class Chosen(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -34,12 +74,13 @@ class Chosen(unittest.TestCase):
         machines._write(machines._folder(server.machine_folder())/"machines.json",json.dumps(self.rows))
         self.assertEqual([m["id"] for m in machines.rows(server.machine_folder())],["work","help","box"])
 
-    def remote(self,folder,m,script,timeout=60,root=False,run=None):
+    def remote(self,folder,m,script,timeout=60,root=False,run=None,*,with_status=False):
         self.assertTrue(root)
         self.sent.append((m["id"],script))
         if isinstance(self.answer,Exception):
             raise self.answer
-        return self.answer
+        code = 1 if self.answer == "stopped" else 0
+        return (self.answer, code) if with_status else self.answer
 
     def choose(self,**body):
         return server.rhcsa_choose(body)[0]
@@ -90,10 +131,13 @@ class Chosen(unittest.TestCase):
 
     def test_connection_failure_and_disabled_checks(self):
         self.choose(exam="work")
+        for reason in ("login","sudo","timeout","changed","unreachable"):
+            self.answer = machines.MachineError(reason)
+            self.assertEqual(server.run_remote("true")["reason"],reason)
         self.answer = "stopped"
         self.assertEqual(server.run_remote("true")["exit"],1)
         with patch.dict(server.os.environ,{"STUDY_ENABLE_CHECKS":"0"}):
-            for action in ("add","test","inside","enter","reset","scan"):
+            for action in ("add","edit","test","inside","enter","reset","scan"):
                 self.assertEqual(server.machine_api(dict(action=action,id="work",jump="help"))[0],403)
 
     def test_exam_uses_selected_roles(self):
@@ -110,6 +154,14 @@ class Chosen(unittest.TestCase):
             self.assertEqual(server.run_exam(dict(request,action="grade"))[1]["score"],100)
             self.assertEqual(self.sent[-1][0],"work")
 
+    def test_jump_edit_invalidates_confirmation(self):
+        target = dict(id="server",jump="proxy",host="host")
+        proxy = dict(id="proxy",host="first",user="learner")
+        with patch.object(server.machines,"find",return_value=proxy):
+            before = server.rhcsa_target(target)
+            proxy["host"] = "second"
+            self.assertNotEqual(before,server.rhcsa_target(target))
+
     def test_changed_selection_rejects_stale_requests(self):
         self.choose(exam="work")
         handler = object.__new__(server.Handler)
@@ -117,7 +169,8 @@ class Chosen(unittest.TestCase):
         with patch.object(handler,"native",True,create=True):
             for path in ("scenario","exam","break","verify"):
                 handler.path = "/api/"+path
-                self.assertEqual(handler._lab_post(dict(action="setup",targets={"rhel2":"help"}),server.rhcsa_machines()),409)
+                old = dict(self.rows[0],user="previous")
+                self.assertEqual(handler._lab_post(dict(action="setup",targets={"rhel2":server.rhcsa_target(old)}),server.rhcsa_machines()),409)
         self.assertFalse(self.sent)
         token = server._request_machines.set(server.rhcsa_machines())
         try:
@@ -125,6 +178,37 @@ class Chosen(unittest.TestCase):
             self.assertEqual(server.vm_dest("rhel2")["id"],"work")
         finally:
             server._request_machines.reset(token)
+
+    def test_a_work_machine_that_lost_its_rights_is_explained(self):
+        handler = object.__new__(server.Handler)
+        handler.send_json = lambda result,status=200:(status,result.get("blocked"))
+        def ask(path="/api/verify",targets=None):
+            handler.path = path
+            return handler._lab_post(dict(action="grade",targets=targets),server.rhcsa_machines())
+        with patch.object(handler,"native",True,create=True):
+            self.assertEqual(ask(),(409,{"reason":"choose"}))
+            self.choose(exam="work")
+            self.assertIsNone(server.rhcsa_choices()["blocked"])
+            target = {"rhel2":server.rhcsa_target(self.rows[0])}
+            folder = server.machine_folder()
+            # The learner edited the connection: this user needs a password for sudo.
+            machines.update(folder,"work",dict(user="ana",caps=["files","systemd"]))
+            want = {"reason":"root","machine":"Work","user":"ana"}
+            for path in ("verify","break","scenario","exam"):
+                for targets in (None,target):  # a page opened before the change still sends its own
+                    self.assertEqual(ask("/api/"+path,targets),(409,want))
+            self.assertEqual(server.rhcsa_choices()["blocked"],want)
+            machines.update(folder,"work",dict(caps=["files","root"]))
+            self.assertEqual(server.rhcsa_blocked()["reason"],"systemd")
+            machines.update(folder,"work",dict(caps=["files","root","systemd"],seen=0))
+            self.assertEqual(server.rhcsa_blocked()["reason"],"unseen")
+            machines.update(folder,"work",dict(user="study",seen=1))
+            self.assertIsNone(server.rhcsa_blocked())
+            machines.update(folder,"work",dict(inside=dict(kind="docker",name="web")))
+            self.assertEqual(server.rhcsa_blocked()["reason"],"inside")
+            with patch.dict(server.os.environ,{"STUDY_ENABLE_CHECKS":"0"}):
+                self.assertEqual(ask(),(403,None))
+        self.assertFalse(self.sent)
 
     def test_status_uses_one_selection_and_only_public_jump_fields(self):
         self.choose(exam="work")

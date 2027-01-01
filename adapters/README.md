@@ -1,29 +1,31 @@
-# Downloader adapters (`adapters/`)
+# Study Lab sources
 
-Study Lab keeps course downloaders **outside** the main web image so no account cookies,
-tokens or private tools are ever bundled into releases.
+The standard Compose setup enables Udemy on localhost with the Chrome extension in
+`tools/udemy-extension`. Use your own account. The extension requests approval per course.
+The shared folder browser supports Nextcloud 29+ HTTPS folder links, read-only WebDAV and
+manual download. No external account or network share is included.
 
-## Contract
+## Local library
 
-Place one executable file per provider inside `adapters/` (e.g. `adapters/udemy`,
-`adapters/oreilly`):
+Only mount content and metadata everyone with this Study Lab login may access.
+Never share an unfiltered private index. Inside the read-only library folder use:
 
-```sh
-adapters/<provider> "<https://url>" "<output-dir>"
-```
+- `_catalogo/catalogo.json.gz` — gzip JSON, e.g.
+  `{"generated":1798670000,"items":[{"t":"books","p":"books/Networks","title":"Networks","author":"A. Reader","ids":["1234567890"]}]}`.
+  Paths are relative to the library. Categories come from the parent folders or `category`.
+  Supported roots are `books`, `cursos` and `audiolibros`.
+- `oreilly.json` — optional metadata from a permitted catalog export, e.g.
+  `{"entries":[{"type":"book","id":"1234567890","title":"Networks","authors":["A. Reader"],"category":"IT"}]}`.
+  Use book/video/audiobook or libro/curso/audiolibro. Refresh the file to update the search.
+  This file never grants access to files. Titles without a local copy can be requested.
+  Requests are local to the authenticated installation.
 
-- Exit `0` after writing at least one regular file (no symlinks) into `<output-dir>`.
-- On failure, exit non-zero; Study Lab marks the job as `failed`.
-- No secrets are printed or stored by Study Lab.
+## Optional adapters
 
-## Enable with Docker Compose
-
-```sh
-STUDY_DOWNLOADERS=udemy,oreilly \
-  docker compose -f compose.yml -f compose.downloaders.yml up -d
-```
-
-The `downloaders` sidecar runs `core/importer/downloads.py --watch 15` against the
-shared `progress/.queue` and `inbox` volumes. Study Lab checks `STUDY_DOWNLOADERS_DIR`
-(default `/app/adapters`) and reports each provider as ready or missing in
-**Create course → Your material**.
+For local JSON exports under `./udemy` or private executable adapters under `./adapters`,
+set `STUDY_DOWNLOADERS` to a comma-separated list in .env and run
+`docker compose -f compose.yml -f compose.downloaders.yml up -d --build`.
+The worker writes to the private progress volume under `.free`. Only install trusted
+programs since they share that volume. Never commit sessions or exports.
+An executable named after a provider takes the HTTPS URL and an empty output directory.
+Validate redirects, write regular files without symlinks, and exit 0 only on success.

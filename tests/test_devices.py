@@ -376,25 +376,54 @@ class Web(unittest.TestCase):
             self.assertTrue(config["configured"])
             self.assertEqual(config["devices"]["cisco-ios"], "new")
             self.assertFalse((base/"progress"/".labs"/"c.json").exists())
+            previous = call("/api/labs?course=c")[1]["selection"]["demo"]
+            course["labs"][0]["checks"][0]["command"] = "show ip interface brief"
+            self.assertNotEqual(call("/api/labs?course=c")[1]["selection"]["demo"], previous)
+            course["labs"][0]["checks"][0]["command"] = "show vlan brief"
+            course["labs"][0]["setup"] = [dict(type="table", on="cisco-ios", name="v", columns=["a"], rows=[["1"]])]
+            self.assertNotEqual(call("/api/labs?course=c")[1]["selection"]["demo"], previous)
+            course["labs"][0].pop("setup")
+            self.assertEqual(call("/api/labs?course=c")[1]["selection"]["demo"], previous)
+            unrelated = dict(row,id="other",platform="fortios",name="Other")
+            devices._change(folder, lambda data, hidden: data.append(unrelated))
+            self.assertEqual(call("/api/labs?course=c")[1]["selection"]["demo"],previous)
+            devices.remove(folder,"other")
             labs.save(base/"progress"/".labs", "c", {"mode": "theory", "caps": ["cisco-ios"], "devices": {"cisco-ios": "old"}})
+            selected = call("/api/labs?course=c")[1]["selection"]["demo"]
+            stale = dict(action="configure",previous=config,config=dict(mode="theory",caps=[]))
+            self.assertEqual(call("/api/labs?course=c",stale),(409,{"error":"machine-selection"}))
+            for action in ("run","prepare"):
+                self.assertEqual(call("/api/labs?course=c",dict(action=action,lab="demo",confirm="c:demo",selection=previous)),(409,{"error":"machine-selection"}))
             self.assertEqual(server.lab_target("c")[0]["devices"]["cisco-ios"], "old")
             # The chosen one is removed: the other one does not take its place by itself.
             devices.remove(folder, "old")
             listed = call("/api/labs?course=c")[1]
             self.assertEqual((listed["lost"], listed["devices"], listed["labs"]["demo"]["state"]), (["cisco-ios"], {}, "unavailable"))
             with patch.object(devices, "look", side_effect=AssertionError("asked another one")):
-                self.assertNotEqual(call("/api/labs?course=c", {"action": "run", "lab": "demo", "confirm": "c:demo"})[0], 200)
+                self.assertNotEqual(call("/api/labs?course=c", {"action": "run", "lab": "demo", "confirm": "c:demo", "selection": selected})[0], 200)
             devices._change(folder, lambda data, hidden: data.append(older) or None)
             self.assertEqual(call("/api/labs?course=c")[1]["lost"], [])
             status, script = call("/api/labs?course=c", {"action": "script", "lab": "demo"})
             self.assertEqual(script["orders"], [dict(id="a", on="cisco-ios", command="show vlan brief")])
             self.assertIn("script", script)
             with patch.object(devices, "look", side_effect=machines.MachineError("unreachable")):
-                body = call("/api/labs?course=c", {"action": "run", "lab": "demo", "confirm": "c:demo"})[1]
+                body = call("/api/labs?course=c", {"action": "run", "lab": "demo", "confirm": "c:demo", "selection": selected})[1]
             self.assertEqual(body["steps"][0]["state"], "unverified")
             self.assertNotEqual(body["result"], "failed")
             with patch.object(devices, "look", side_effect=machines.MachineError("driver")):
-                self.assertEqual(call("/api/labs?course=c", {"action": "run", "lab": "demo", "confirm": "c:demo"}), (409, {"error": "machine-driver"}))
+                self.assertEqual(call("/api/labs?course=c", {"action": "run", "lab": "demo", "confirm": "c:demo", "selection": selected}), (409, {"error": "machine-driver"}))
+            # The saved selection and the copy returned to that tab are read under one lock.
+            current = server.lab_target("c")[0]
+            seen = []
+            real_target = server.lab_target
+            def watching(ident):
+                seen.append(server._lab_config_lock.locked())
+                return real_target(ident)
+            with patch.object(server, "lab_target", side_effect=watching), patch.object(labs, "save", return_value=None):
+                status, _body = call("/api/labs?course=c", {"action": "configure", "previous": current, "config": {"mode": "theory", "caps": []}})
+            self.assertEqual(status, 200)
+            self.assertGreaterEqual(len(seen), 2)
+            self.assertTrue(all(seen))
 
 
 class Cli(unittest.TestCase):

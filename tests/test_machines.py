@@ -148,6 +148,29 @@ class Connected(unittest.TestCase):
         self.assertEqual(machines.rows(self.folder),[m])
         self.assertTrue(machines.test(self.folder,m["id"])["seen"])
 
+    def test_edit_pins_identity_and_preserves_previous_connection(self):
+        old = self.join()
+        body = dict(previous=machines.public(old),name="New",host="localhost",user=old["user"],port=old["port"])
+        for change,reason in [({"port":0},"host"),({"user":""},"host"),({"user":"wrong-qa"},"login"),
+                              ({"previous":{}},"selection"),({"port":True},"host")]:
+            with self.assertRaisesRegex(machines.MachineError,reason):
+                machines.edit_connection(self.folder,old["id"],body|change)
+            self.assertEqual(machines.rows(self.folder),[old])
+        box = dict(old,id="box",name="Box",inside={"kind":"docker","name":"web"})
+        other = dict(box,id="other",host="192.0.2.77")
+        machines._change(self.folder,lambda data:data.extend([box,other]))
+        new = machines.edit_connection(self.folder,old["id"],body)
+        # A container follows its server. One of another server does not move.
+        self.assertEqual([(m["id"],m["host"]) for m in machines.rows(self.folder)][1:],[("box","localhost"),("other","192.0.2.77")])
+        machines._change(self.folder,lambda data:data.__delitem__(slice(1,None)))
+        self.assertEqual((new["id"],new["host"],new["name"]),("my-lab","localhost","New"))
+        self.ssh.stop()
+        self.ssh.new_identity()
+        self.ssh.start()
+        with self.assertRaisesRegex(machines.MachineError,"changed"):
+            machines.edit_connection(self.folder,new["id"],body|dict(previous=machines.public(new)))
+        self.assertEqual(machines.rows(self.folder),[new])
+
     def test_the_bundled_machine_joins_by_itself(self):
         link = Path(self.ssh.base)/"link"
         link.mkdir()
@@ -160,6 +183,9 @@ class Connected(unittest.TestCase):
             machines.discover(self.folder,link)
         (m,) = machines.rows(self.folder)
         self.assertEqual((m["source"],bool(m["seen"])),("lab",True))
+        machines.remove(self.folder,m["id"])
+        machines.discover(self.folder,link)
+        self.assertEqual(machines.rows(self.folder),[])
 
     def test_through_the_web(self):
         import http.client
@@ -189,14 +215,17 @@ class Connected(unittest.TestCase):
             self.assertEqual((status,made["machine"]["id"]),(200,"box"))
             self.assertNotIn("PRIVATE",json.dumps(call("/api/machines")[1]))
             env = call("/api/labs?course=c")[1]
+            automatic = env["selection"]["demo"]
             self.assertEqual((env["config"]["mode"],env["direct"],env["machine"]["name"]),("machine",True,"box"),"a connected machine is used without more steps")
             self.assertEqual(call("/api/labs?course=c",dict(action="run",lab="demo"))[0],400)
-            self.assertEqual(call("/api/labs?course=c",dict(action="run",lab="demo",confirm="c:demo"))[1]["result"],"passed")
+            self.assertEqual(call("/api/labs?course=c",dict(action="run",lab="demo",confirm="c:demo",selection=env["selection"]["demo"]))[1]["result"],"passed")
             self.assertEqual(call("/api/machines",dict(action="shell",id="box",cmd="id"))[0],400)
-            self.assertEqual(call("/api/labs?course=c",dict(action="configure",config=dict(mode="theory",caps=[])))[1]["config"]["mode"],"theory","paper stays paper")
-            call("/api/labs?course=c",dict(action="configure",config=dict(mode="machine",machine="box",caps=[])))
+            self.assertEqual(call("/api/labs?course=c",dict(action="configure",previous=env["config"],config=dict(mode="theory",caps=[])))[1]["config"]["mode"],"theory","paper stays paper")
+            call("/api/labs?course=c",dict(action="configure",previous=call("/api/labs?course=c")[1]["config"],config=dict(mode="machine",machine="box",caps=[])))
+            env = call("/api/labs?course=c")[1]
+            self.assertEqual(env["selection"]["demo"],automatic)
             self.ssh.stop()
-            self.assertEqual(call("/api/labs?course=c",dict(action="run",lab="demo",confirm="c:demo")),(409,{"error":"machine-unreachable"}))
+            self.assertEqual(call("/api/labs?course=c",dict(action="run",lab="demo",confirm="c:demo",selection=env["selection"]["demo"])),(409,{"error":"machine-unreachable"}))
             self.ssh.start()
             self.assertFalse(call("/api/machines")[1]["proxmox"]["connected"])
             self.assertEqual(call("/api/proxmox",dict(action="connect",line="x"),key="no")[0],401)

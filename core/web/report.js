@@ -233,23 +233,30 @@
   }
   function page(inbox=false) {
     const root = node("div","stack");
+    const reload = async () => {
+      try { await render(); }
+      catch {
+        root.replaceChildren(p(t("Could not load notices.","No se pudieron cargar los avisos.")),
+          button(t("Retry","Reintentar"),reload));
+      }
+    };
     const render = async () => {
       const result = await api("list",{},inbox);
       const rows = inbox?result:result.rows;
-      root.replaceChildren();
+      const next = document.createDocumentFragment();
       if (!inbox) {
         config = result;
-        root.append(config.configured?choice(render):node("section","card",p(t("Notices stay on this device.","Los avisos se quedan en este equipo."))));
+        next.append(config.configured?choice(render):node("section","card",p(t("Notices stay on this device.","Los avisos se quedan en este equipo."))));
       }
       const actions = row(button(inbox?t("Download all","Descargar todo"):t("Download report","Descargar informe"),b=>{download(rows);b.disabled=false;},"btn primary"));
       if (!inbox) actions.append(button(t("Delete","Borrar"),async b=>{
         if (!confirm(t("Delete saved and queued notices?","¿Borrar los avisos guardados y en cola?"))) { b.disabled=false; return; }
-        clear(); await api("clear"); await render();
+        clear(); await api("clear"); await reload();
       }));
-      root.append(actions);
+      next.append(actions);
       if (rows.some(x=>(inbox?x.report:x).type==="Grade"))
-        root.append(p(t("The file includes disputed questions and answers.","El archivo incluye las preguntas y respuestas de las correcciones en duda.")));
-      if (!rows.length) root.append(p(t("No notices yet.","Todavía no hay avisos.")));
+        next.append(p(t("The file includes disputed questions and answers.","El archivo incluye las preguntas y respuestas de las correcciones en duda.")));
+      if (!rows.length) next.append(p(t("No notices yet.","Todavía no hay avisos.")));
       const groups = new Map();
       for (const entry of [...rows].reverse()) {
         const k = inbox?entry.key:entry;
@@ -266,12 +273,14 @@
           card.append(p(t("Devices","Equipos")+" · "+new Set(group.map(x=>x.installation)).size),
             p(t("Versions","Versiones")+" · "+values("version")),p(t("Systems","Sistemas")+" · "+values("system")),
             group.every(x=>x.resolved)?p(t("Resolved","Resuelto")):row(button(t("Mark resolved","Marcar como resuelto"),async()=>{
-              await api("resolve",{key:k},true); await render();
+              await api("resolve",{key:k},true);
+              await reload();
             })));
         }
         card.append(detail(t("Technical details","Detalle técnico"),inbox?group:r));
-        root.append(card);
+        next.append(card);
       }
+      root.replaceChildren(next);
     };
     render().catch(e=>root.replaceChildren(p(inbox && e.status===404?t("This installation does not receive notices.","Esta instalación no recibe avisos."):t("Could not load notices.","No se pudieron cargar los avisos."))));
     return root;

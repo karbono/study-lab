@@ -28,7 +28,7 @@ ID = build.ID
 LANG = build.LANG
 FOLDER = re.compile(r"[\w][\w .,()&+-]{0,127}")
 CTRL = re.compile(r"[\x00-\x1f\x7f]")
-BODY_KEYS = {"folder", "id", "title", "lang", "lab", "ai", "transcribe", "videos", "objectives", "path",
+BODY_KEYS = {"labProviders", "folder", "id", "title", "lang", "lab", "ai", "transcribe", "videos", "objectives", "path",
              "topic", "omit", "keep", "updating"}
 CHUNK_KEYS = ("id", "title", "text", "source", "seconds", "url")
 DATA = ("lessons", "cards", "objectives", "exercises", "chunks")
@@ -67,6 +67,20 @@ def _id(value):
     return value
 
 
+def _providers(data):
+    """The first choice is the legacy scalar. Only theory excludes other choices."""
+    if "labProviders" not in data:
+        return [data.get("lab", "theory")]
+    from library import PROVIDERS
+    values = data["labProviders"]
+    if (not isinstance(values, list) or not 1 <= len(values) <= len(PROVIDERS)
+            or any(v not in PROVIDERS for v in values) or len(set(values)) != len(values)
+            or ("theory" in values and len(values) > 1)
+            or data.get("lab", values[0]) != values[0]):
+        raise ValueError("Invalid lab providers")
+    return values.copy()
+
+
 def _meta(course_id, title, lang, lab, path_id=""):
     meta = {"id": course_id, "title": title, "lang": lang, "examCode": "",
             "tracks": [course_id], "videoLabel": "", "labProvider": lab}
@@ -89,7 +103,8 @@ def draft(root: Path, body: dict, known: str = "") -> dict:
     lang = body.get("lang")
     if lang is not None and lang not in LANG:
         raise ValueError("Invalid lang")
-    lab = body.get("lab", "theory")
+    providers = _providers(body)
+    lab = providers[0]
     if not isinstance(lab, str) or not ID.fullmatch(lab):
         raise ValueError("Invalid lab")
     flags = {k: body.get(k, k == "videos") for k in ("ai", "transcribe", "videos")}
@@ -143,12 +158,15 @@ def draft(root: Path, body: dict, known: str = "") -> dict:
                          omit=names("omit"), keep=names("keep"), updating=updating, path_id=path_id)
     course["title"] = title or _text(str(course.get("title") or folder)[:MAX_TITLE], "title")
     course["lab"] = lab
+    if len(providers) > 1:
+        course["labProviders"] = providers
     if path_id:
         course["path"] = path_id
     pack = dict(course, id=course_id, meta=_meta(course_id, course["title"], course["lang"], lab, path_id))
     clean = _clean_pack(pack)
     # Only for the report. Publishing cleans the pack again and leaves it out.
     clean["owners"] = course["owners"]
+    clean["review_urls"] = course.get("review_urls",{})
     clean["inventory"] = survey.inventory(path, course["skipped"], course["chunks"])
     return clean
 
@@ -160,7 +178,8 @@ def _clean_pack(pack):
     course_id = _id(pack.get("id"))
     title = _text(pack.get("title"), "title")
     lang = pack.get("lang")
-    lab = pack.get("lab", "theory")
+    providers = _providers(pack)
+    lab = providers[0]
     if lang not in LANG or not isinstance(lab, str) or not ID.fullmatch(lab):
         raise ValueError("Invalid lang or lab")
     meta = pack.get("meta")
@@ -228,6 +247,9 @@ def _clean_pack(pack):
         "warnings": list(warnings),
         "meta": _meta(course_id, title, lang, lab, path_id),
     }
+    if len(providers) > 1:
+        clean["labProviders"] = providers
+        clean["meta"]["labProviders"] = providers.copy()
     if path_id:
         clean["path"] = path_id
     if scope is not None:
@@ -240,6 +262,9 @@ def _clean_pack(pack):
     model = pack.get("embedding_model")
     if model and model == os.getenv("STUDY_EMBED_MODEL"):
         for src, dst in zip(chunks, clean_chunks):
+            # References stay in lexical search, outside the embedding model.
+            if src.get("url") and "vector" not in src:
+                continue
             vector = src.get("vector")
             if not isinstance(vector, list) or not 1 <= len(vector) <= 32768 or not all(
                     type(v) in (float, int) for v in vector):

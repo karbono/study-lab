@@ -615,13 +615,19 @@ def remember(report):
     }
 
 
+def excluded_source(file, names):
+    """Match the same whole-file and numbered-folder choices for text and shortcuts."""
+    base = file_of(file)
+    group = next((g for g in (base.partition("/")[0] + "/", "/") if "/" in base and g in names), None)
+    return group or (base if base in names else file if file in names else None)
+
+
 def _parts(course, names):
     """(name in `names` or None, file, record) for every record of the draft."""
     for _name, file, records in course.get("origins") or []:
         base = file_of(file)
-        group = next((g for g in (base.partition("/")[0] + "/", "/") if "/" in base and g in names), None)
         heads = {_fold(n[len(base) + 1:]): n for n in names if n.startswith(base + "#")}
-        whole = group or (base if base in names else file if file in names else None)
+        whole = excluded_source(file, names)
         for rec in records or []:
             yield whole or heads.get(_fold(_head(rec[0] if rec else ""))), rec
 
@@ -638,12 +644,17 @@ def owners(course, names):
     return {n: sorted(ids - shared) for n, ids in found.items()}
 
 
-def strip(pack, gone):
+def strip(pack, gone, *, published=False):
     """Take some excerpts out of a draft, with everything that was made from them."""
     gone = set(gone)
     if not gone:
         return pack
-    pack["chunks"] = [c for c in pack.get("chunks") or [] if c.get("id") not in gone]
+    # Removing the last teaching excerpt must not leave a publishable course of links.
+    left = [c for c in pack.get("chunks") or [] if c.get("id") not in gone]
+    if not published and left and all(c.get("url") for c in left):
+        gone.update(c["id"] for c in left)
+        left = []
+    pack["chunks"] = left
     away, lessons = set(), []
     for lesson in pack.get("lessons") or []:
         left = [i for i in lesson.get("sources") or [] if i not in gone]

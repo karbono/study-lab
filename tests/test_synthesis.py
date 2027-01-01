@@ -566,6 +566,26 @@ class Flow(unittest.TestCase):
         self.assertLessEqual(set(cards),{c["question"] for c in again["cards"]})
         self.assertFalse([u for u in again["units"] if u["change"]])
 
+    def test_added_material_keeps_role_and_progress(self):
+        self.publish()
+        before = {u["id"] for u in catalog.courses["devops"]["units"]}
+        progress = self.base/"progress"
+        progress.mkdir()
+        saved = {"notes":"no tocar","units":{"imagen-contenedor":{"done":True}}}
+        (progress/"devops.json").write_text(json.dumps(saved),encoding="utf-8")
+        with patch.object(catalog,"_progress_root",lambda: progress):
+            refused = catalog.change("draft",{"folder":"devops-update","id":"devops","append":True,"use":"quiz"})
+            self.assertEqual(refused[0],400,refused)
+            update = self.ok("draft",{"folder":"devops-update","id":"devops","append":True,"use":"test"})
+            marked = {k:v.get("use") for k,v in update["draft"]["review"]["sources"].items() if v.get("use")}
+            self.assertTrue(marked and set(marked.values())=={"test"},marked)
+            self.ok("publish",{"token":update["token"]},201)
+            view = catalog.respond(catalog.courses,{"course":"devops","action":"overview"})
+            self.assertLess(before,{u["id"] for u in view["units"]})
+            self.assertEqual({k for k,v in view["sources"].items() if v.get("use")=="test"},set(marked))
+            self.assertFalse(any(v.get("use") for k,v in view["sources"].items() if k not in marked))
+            self.assertEqual(json.loads((progress/"devops.json").read_text(encoding="utf-8")),saved)
+
     def restart(self):
         for table in (catalog.drafts,catalog.courses,catalog.metadata):
             table.clear()
@@ -638,7 +658,7 @@ class Flow(unittest.TestCase):
         self.restart()
         self.publish()
         views = [self.ok("revise",{"id":"devops"})["token"] for _ in range(3)]
-        drafts = [self.ok("draft",{"folder":"devops","id":f"curso-{n}"})["token"] for n in range(4)]
+        drafts = [self.ok("draft",{"folder":"devops","id":f"curso-{n}","title":f"Curso {n}"})["token"] for n in range(4)]
         self.assertEqual(catalog.change("review",{"token":views[0],"decisions":{}}),(409,{"error":"Too many drafts"}))
         self.ok("discard",{"token":drafts[3]})
         self.ok("review",{"token":views[0],"decisions":{}})
@@ -717,6 +737,60 @@ class Flow(unittest.TestCase):
         with self.assertLogs(level="WARNING"):
             catalog.register(self.base/"courses/devops")
         self.assertEqual(by_id(catalog.courses["devops"]["units"])["imagen-contenedor"]["title"],"Imagen y contenedor")
+
+    def test_published_revision_preserves_remaining_links(self):
+        course = self.publish(proposal=False)
+        active = copy.deepcopy(course)
+        state = active["synthesis"]
+        gone = [c["id"] for c in active["chunks"]]
+        state.update(sections=[],removed=gone)
+        active["chunks"].append(dict(id="link",url="https://example.org/ref",text="Reference"))
+        catalog._units(active,self.base/"empty")
+        self.assertEqual([c["id"] for c in active["chunks"]],["link"])
+
+    def test_remove_published_source_survives_reload(self):
+        course = self.publish()
+        sections = course["synthesis"]["sections"]
+        key = sections[0]["source"]
+        removed = {i for s in sections if s["source"]==key for i in s["chunks"]}
+        removed -= {i for s in sections if s["source"]!=key for i in s["chunks"]}
+        self.assertTrue(removed)
+        course["synthesis"]["labs"].extend([
+            dict(id="retired",kind="exercise",title="Retired",statement="Retired",sources=[next(iter(removed))]),
+            dict(id="unrelated",kind="exercise",title="Unrelated",statement="Retain")])
+        draft = self.ok("revise",{"id":"devops"})
+        edit = self.ok("review",{"token":draft["token"],"decisions":{"removeSource":key}})
+        self.assertIn(key,course["synthesis"]["sources"])
+        self.assertNotIn(key,edit["draft"]["review"]["sources"])
+        ready = self.settle(edit)
+        self.ok("publish",{"token":ready["token"]},201)
+        self.restart()
+        current = catalog.courses["devops"]
+        self.assertTrue(current["chunks"])
+        self.assertNotIn(key,current["synthesis"]["sources"])
+        self.assertNotIn("retired",{l["id"] for l in current["labs"]})
+        self.assertIn("unrelated",{l["id"] for l in current["labs"]})
+        self.assertFalse(removed.intersection(c["id"] for c in current["chunks"]))
+        self.assertNotIn("removed",packages.export(current)["synthesis"])
+
+    def test_a_removed_source_can_come_back(self):
+        state = self.publish()["synthesis"]
+        key = state["sections"][0]["source"]
+        gone = {i for s in state["sections"] if s["source"]==key for i in s["chunks"]}
+        other = next(i for s in state["sections"] if s["source"]!=key for i in s["chunks"] if i not in gone)
+        old = dict(y.without(state,gone),removed=sorted({*gone,"still-gone"}))
+        back = y.extend(old,state)
+        self.assertEqual(back["removed"],["still-gone"])
+        self.assertIn(key,back["sources"])
+        self.assertIn(other,{i for s in back["sections"] for i in s["chunks"]})
+
+    def test_duplicate_normalized_title_and_blank_exam(self):
+        course = self.publish()
+        request = dict(folder="devops",id="second",title="  "+course["title"].upper()+"  ")
+        self.assertEqual(catalog.change("draft",dict(request,plan={"goal":"exam","target":"   "}))[0],400)
+        draft = self.settle(self.ok("draft",request))
+        self.assertEqual(self.ok("publish",{"token":draft["token"]},409)["error"],"Duplicate course title")
+        self.assertNotIn("second",catalog.metadata)
 
     def test_bad_review_keeps_the_draft(self):
         draft = self.ok("draft",{"folder":"devops","id":"devops"})

@@ -60,7 +60,7 @@ def _stored_name(name):
     return stem + suffix
 
 
-def prepare(inbox, body, known="", also=(), *, video_dir=None, clips=()):
+def prepare(inbox, body, known="", also=(), *, video_dir=None, clips=(), documents=()):
     """Build a folder or an in-memory upload through the same importer. also: more folders, as (where, name)."""
     args = body.copy()
     links = args.pop("links", [])
@@ -76,7 +76,7 @@ def prepare(inbox, body, known="", also=(), *, video_dir=None, clips=()):
         raise ValueError("Invalid notes")
     if also and not args.get("folder"):
         (inbox,args["folder"]),also = also[0],also[1:]
-    if not (links or files or notes.strip() or also or clips):
+    if not (links or files or documents or notes.strip() or also or clips):
         return importer.draft(inbox,args,known)
     src_folder = args.get("folder") or ""
     with tempfile.TemporaryDirectory() as tmp:
@@ -92,6 +92,22 @@ def prepare(inbox, body, known="", also=(), *, video_dir=None, clips=()):
                 raise ValueError("Too large")
         upload_total = 0
         wrote, renamed, rejected = False, [], []
+        for original, src in documents:
+            stored = _stored_name(original)
+            if not stored:
+                raise ValueError("Invalid upload")
+            path = _free(folder, stored)
+            size = src.stat().st_size
+            total += size
+            if src_folder and total>MAX_COMBINE:
+                raise ValueError("Too large")
+            if shutil.disk_usage(folder).free < size + 256*1024**2:
+                raise ValueError("Video space")
+            with src.open("rb") as source, path.open("xb") as out:
+                shutil.copyfileobj(source, out)
+            if path.name != original:
+                renamed.append((original, path.name))
+            wrote = True
         for item in files:
             if not isinstance(item, dict):
                 raise ValueError("Invalid upload")

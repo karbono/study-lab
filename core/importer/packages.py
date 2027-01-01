@@ -77,7 +77,7 @@ def _check_text(value,here=("localhost",)):
 
 
 def _validate(data):
-    if not isinstance(data,dict) or set(data)-{"synthesis"}!=_TOP or data["format"]!=FORMAT:
+    if not isinstance(data,dict) or set(data)-{"synthesis","labProviders"}!=_TOP or data["format"]!=FORMAT:
         raise ValueError("Unknown course package")
     if len(json.dumps(data,ensure_ascii=False).encode()) > MAX_BYTES:
         raise ValueError("Package too large")
@@ -121,18 +121,21 @@ def export(course):
         raise ValueError("Published course required")
     try:
         data = {k:course[k] for k in ("id","title","lang","lab","objectives")}
+        if "labProviders" in course:
+            data["labProviders"] = course["labProviders"]
         data["format"] = FORMAT
         for field, keys in _FIELDS.items():
             data[field] = [{k:row[k] for k in keys if k in row} for row in course[field]]
         for row in data["chunks"]:
             row["source"] = row["id"]
         if course.get("synthesis") and not course["synthesis"].get("legacy"):
-            state = course["synthesis"]
+            state = dict(course["synthesis"])
+            state.pop("removed",None)
             # File names stay private. Source titles are the visible provenance.
             state = dict(state,decisions={k:v for k,v in state["decisions"].items() if k!="scope"})
             data["synthesis"] = dict(state,sections=[dict({k:v for k,v in s.items() if k!="role"},file="") for s in state["sections"]])
         clean = _validate(data)
-        return {"format":FORMAT, **{k:clean[k] for k in (*_TOP,"synthesis") if k!="format" and k in clean}}
+        return {"format":FORMAT, **{k:clean[k] for k in (*_TOP,"synthesis","labProviders") if k!="format" and k in clean}}
     except (KeyError,TypeError,AttributeError,RecursionError) as exc:
         raise ValueError("Invalid course") from exc
 
@@ -141,9 +144,12 @@ def draft(package, course_id=None):
     """Never publish automatically or trust imported metadata, code or progress."""
     try:
         clean = _validate(package)
+        if (clean.get("synthesis") or {}).get("removed"):
+            raise ValueError("Invalid course package")
         if course_id is not None:
             clean["id"] = importer._id(course_id)
-            clean["meta"] = importer._meta(clean["id"],clean["title"],clean["lang"],clean["lab"])
+            clean["meta"]["id"] = clean["id"]
+            clean["meta"]["tracks"] = [clean["id"]]
         return clean
     except (KeyError,TypeError,AttributeError,RecursionError) as exc:
         raise ValueError("Invalid course package") from exc

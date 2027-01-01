@@ -28,6 +28,16 @@ class Packages(unittest.TestCase):
         with self.assertRaises(ValueError):
             importer._clean_pack(self.course)
 
+    def test_practice_environments(self):
+        self.course.update(lab="code", labProviders=["code", "docker"])
+        data = packages.export(self.course)
+        draft = packages.draft(data, "renamed")
+        self.assertEqual(draft["meta"]["labProviders"], ["code", "docker"])
+        self.assertEqual(draft["meta"]["labProvider"], "code")
+        data["labProviders"].append("theory")
+        with self.assertRaises(ValueError):
+            packages.draft(data)
+
     def test_exercise_source_survives_export_and_cannot_dangle(self):
         ref = self.course["chunks"][0]["id"]
         self.course["exercises"][0]["source"] = ref

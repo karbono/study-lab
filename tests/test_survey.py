@@ -294,7 +294,7 @@ class Material(unittest.TestCase):
 
     def test_a_lost_plan_is_told(self):
         (self.folder/"apuntes.md").write_text(TEXT)
-        token = self.draft(plan=dict(goal="exam"))["token"]
+        token = self.draft(plan=dict(goal="exam",target="EX200"))["token"]
         self.decide(token)
         with patch.object(survey,"store",side_effect=OSError),self.assertLogs(level="WARNING"):
             status,answer = catalog.change("publish",dict(token=token))

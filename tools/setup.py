@@ -43,6 +43,11 @@ def setup():
     if lab not in ("theory","ssh","docker","kubernetes","openshift","proxmox"):
         raise ValueError("Lab")
     env.update(STUDY_INBOX_PATH=folder,STUDY_DEFAULT_LAB=lab)
+    library = ask("Carpeta de la biblioteca, vacía para omitirla", "Library folder, blank to skip")
+    if library:
+        if not Path(library).is_absolute() or not Path(library).is_dir() or any(c in library for c in ":\"'\\\r\n\0"):
+            raise ValueError("Absolute directory required")
+        env["STUDY_LIBRARY_PATH"] = library
     if any(any(c in v for c in "'\\\r\n\0") for v in env.values()):
         raise ValueError("Invalid character")
     with open(".env","x",opener=lambda path,flags:os.open(path,flags,0o600)) as f:

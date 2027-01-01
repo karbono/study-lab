@@ -19,6 +19,7 @@ from urllib import request, parse
 import ask
 import practice
 import office
+import transcripts
 import webpage
 import provider
 import difflib
@@ -26,7 +27,7 @@ import difflib
 _WHISPER_MODELS = {}
 
 TEXT = {".epub", ".md", ".txt", ".rst", ".html", ".htm", ".pdf", ".vtt", ".srt"} | office.FILES
-MEDIA = {".mp4", ".webm", ".mkv", ".mov", ".mp3", ".wav", ".m4a"}
+MEDIA = {".mp4", ".webm", ".mkv", ".mov", ".mp3", ".wav", ".m4a", ".m4b"}
 CUE = re.compile(r"(?m)^(?:(\d+):)?(\d{2}):(\d{2})[.,]\d+\s+-->[^\n]*\n(.+?(?:\n(?!\s*\n).+?)*)\n?(?=\n|$)")
 URL = re.compile(r"""https?://[^\s<>"']+""")
 SECRET = re.compile(r"""(?i)-----BEGIN [\w ]*PRIVATE KEY|\b[\w-]*(?:api[_-]?key|password|token|secret)[\w-]*["']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?\S+|\bauthorization["']?\s*[:=]\s*["']?(?:bearer|basic)\s+[^\s"'$<{]+|\bsk-[a-zA-Z0-9_-]{20,}|AKIA[A-Z0-9]{16}|ghp_\w{20,}""")
@@ -155,7 +156,7 @@ _LOCALE_SUFFIX_RE = re.compile(r"\.(?:es|en)(?:_[A-Z]{2})?$", re.I)
 
 
 def detect_meta(root):
-    """Auto-detect title and language from top-level tracker ficha or course_structure.json."""
+    """Auto-detect title and language from top-level metadata or course_structure.json."""
     root = Path(root)
     meta = {}
     if not root.is_dir() or root.is_symlink():
@@ -425,6 +426,14 @@ def _plain_name(name):
     return re.sub(r"(?:[^\w+#]|_)+"," ",name).strip().casefold()
 
 
+def _timed(path):
+    """A transcript with its time marks. One that cannot be read does not count."""
+    try:
+        return path.stat().st_size<=MAX_FILE and bool(transcripts.cues(path.read_text(encoding="utf-8-sig",errors="replace"),True))
+    except OSError:
+        return False
+
+
 def captioned(path, seen=None):
     """True when subtitles for this recording lie next to it or in a folder of subtitles."""
     seen = {} if seen is None else seen
@@ -432,6 +441,9 @@ def captioned(path, seen=None):
         near = [path.parent,*(d for d in path.parent.iterdir() if d.is_dir() and not d.is_symlink() and SUBS.fullmatch(d.name))]
         names = {x.name[:n] for d in near for x in d.iterdir() if x.suffix.lower() in (".srt",".vtt") and x.is_file() and not x.is_symlink()
                  for n,c in enumerate(x.name) if c=="." and n}
+        spoken = {transcripts.title(x.stem) for d in near for x in d.iterdir()
+                  if x.suffix.lower()==".txt" and transcripts.named(x.stem) and x.is_file() and not x.is_symlink() and _timed(x)}
+        names |= spoken
         # A loose match only counts when no other recording could claim the same subtitles.
         alike = Counter(_plain_name(x.stem) for x in path.parent.iterdir() if x.suffix.lower() in MEDIA)
         seen[path.parent] = names,{n for n in map(_plain_name,names) if n and alike[n]==1}
@@ -581,6 +593,10 @@ def _records(path, transcribe, lang):
         text = path.read_text(encoding="utf-8-sig")
     if ext in (".srt", ".vtt"):
         yield from _vtt_records(path.stem, text)
+    elif ext == ".txt" and (spoken := transcripts.cues(text, transcripts.named(path.stem))):
+        # Same passages as subtitles, without the time marks in the middle of every sentence.
+        for start, paragraph in transcripts.passages(spoken):
+            yield transcripts.title(path.stem), paragraph, start, ""
     elif path.stem.lower() == "links" or path.name.lower().endswith("- enlaces.txt") or ext == ".url":
         is_enlaces = path.name.lower().endswith("- enlaces.txt")
         label = ""
@@ -663,7 +679,7 @@ def _chunks(path, source, transcribe, lang, records=None, manual=False):
     """records collects (title, raw text, seconds, chunk IDs) with line breaks intact."""
     in_key = False
     # Published books and manuals show invented passwords. Somebody's own notes may hold a real one.
-    published = path.suffix.lower() in BOOKS or manual and path.suffix.lower()==".md"
+    published = path.suffix.lower() in BOOKS or manual and path.suffix.lower()==".md" or path.suffix.lower()==".txt" and transcripts.named(path.stem) and any((up/"course_structure.json").is_file() for up in list(path.parents)[:3])
     for title, text, sec, url in _records(path, transcribe, lang):
         if published:
             if in_key:
@@ -1149,6 +1165,9 @@ def build(folder, lang="es", title="", *, use_ai=False, transcribe=False, transc
                                 answer=ch_summary[:550], source=ch_group[0]["id"],
                             ))
                     continue
+            # The metadata card describes the material. detect_meta reads its title and language.
+            if ext == ".txt" and path.stat().st_size <= MAX_FILE and transcripts.ficha(path.read_text(encoding="utf-8-sig", errors="replace")):
+                continue
             group, found, decked = [], [], office.is_deck(path)
             items = _chunks(path,source,transcribe,transcribe_lang,found,relative.parts[0] in manuals)
             if ext in (".html",".htm",".txt",".pdf") and module_name and _ADVERT.search(" ".join(relative.parts[1:])):

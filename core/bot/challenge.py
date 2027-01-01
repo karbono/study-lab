@@ -458,17 +458,24 @@ def telegram(token, method, params, files=None, timeout=20):
         raise RuntimeError(U.redact(f"Telegram {method}: {type(e).__name__}: {e}", token)[:200]) from None
 
 
-def send_telegram(token, chat, text, markup=None, photo=None):
+def send_telegram(token, chat, text, markup=None, photo=None, thread_id=None):
+    tid = int(thread_id) if thread_id is not None and not isinstance(thread_id, bool) else None
     if photo:
         try:
-            telegram(token, "sendPhoto", {"chat_id": chat}, files={"photo": ("card.png", photo, "image/png")}, timeout=40)
+            params = {"chat_id": chat}
+            if tid is not None:
+                params["message_thread_id"] = tid
+            telegram(token, "sendPhoto", params, files={"photo": ("card.png", photo, "image/png")}, timeout=40)
         except RuntimeError:
             pass
-    r = telegram(token, "sendMessage", {
+    params = {
         "chat_id": chat,
         "text": text,
         "parse_mode": "HTML",
         "disable_web_page_preview": "true",
         "reply_markup": markup,
-    })
+    }
+    if tid is not None:
+        params["message_thread_id"] = tid
+    r = telegram(token, "sendMessage", params)
     return (r.get("result") or {}).get("message_id")

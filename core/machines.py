@@ -411,8 +411,8 @@ def add_inside(folder,ident,kind,name,run=subprocess.run,*,sudo=None,cluster=Non
     return _change(folder,edit)
 
 
-def remote(folder,m,script,timeout=60,root=False,run=subprocess.run):
-    """Run one of our scripts. Returns its output, also when it stops halfway."""
+def remote(folder,m,script,timeout=60,root=False,run=subprocess.run,*,with_status=False):
+    """Return even partial output. With status, return (output, exit code), None on timeout."""
     # HOME stays that of the learner, so the exercise folder is the same with and without root.
     command = """sh -c 'exec sudo -n env "HOME=$HOME" bash -s'""" if root and m["user"]!="root" else "bash -s"
     if m.get("inside"):
@@ -420,8 +420,11 @@ def remote(folder,m,script,timeout=60,root=False,run=subprocess.run):
     try:
         done = run(argv(folder,m,command),input=script,capture_output=True,text=True,errors="replace",timeout=timeout)
     except subprocess.TimeoutExpired as e:
+        if not e.stdout:
+            raise MachineError("timeout") from None
         out = e.stdout or ""
-        return out if isinstance(out,str) else out.decode(errors="replace")
+        text = out if isinstance(out,str) else out.decode(errors="replace")
+        return (text, None) if with_status else text
     except OSError:
         raise MachineError("unreachable") from None
     if m.get("inside") and done.returncode and not done.stdout:
@@ -433,7 +436,9 @@ def remote(folder,m,script,timeout=60,root=False,run=subprocess.run):
             raise MachineError("exec")
     if done.returncode==255 and not done.stdout:
         raise MachineError(_reason(done.stderr))
-    return done.stdout
+    if root and done.returncode and not done.stdout and "sudo:" in done.stderr:
+        raise MachineError("sudo")
+    return (done.stdout, done.returncode) if with_status else done.stdout
 
 
 @contextmanager
@@ -563,6 +568,44 @@ def add(folder,body,source="added",run=subprocess.run,vm=None):
         raise
 
 
+def edit_connection(folder,ident,body,run=subprocess.run):
+    """Test with the existing pinned host key before replacing the saved connection."""
+    old = find(folder,ident)
+    if not old:
+        raise MachineError("unknown")
+    previous = body.get("previous")
+    current = public(old)
+    fields = ("id","name","host","port","user","fingerprint","jump","inside","source","vm")
+    if not isinstance(previous,dict) or any(previous.get(k)!=current[k] for k in fields):
+        raise MachineError("selection")
+    name,host,port,user = (body.get(k) for k in ("name","host","port","user"))
+    if not isinstance(name,str) or not _NAME.fullmatch(name.strip()) or not user:
+        raise MachineError("host")
+    address(host,port,user)
+    trial = dict(old,name=name.strip(),host=host,port=port,user=user)
+    def validate(data):
+        if old not in data:
+            raise MachineError("selection")
+        if not old.get("inside") and any(x["id"]!=ident and not x.get("inside") and
+                (x["host"].lower(),x["port"],x.get("jump"))==(host.lower(),port,old.get("jump")) for x in data):
+            raise MachineError("duplicate")
+    validate(rows(folder))
+    if body.get("password") or "private" in body:
+        install_key(folder,trial,body.get("password"),run,body.get("private"),body.get("phrase",""))
+    trial.update(detect(folder,trial,run))
+    def save(data):
+        validate(data)
+        data[data.index(old)] = trial
+        if not old.get("inside"):
+            # Its containers are reached through it, with the same address and user.
+            way = lambda x:(x["host"],x["port"],x["user"],x.get("jump"))
+            for x in data:
+                if x.get("inside") and way(x)==way(old):
+                    x.update(host=host,port=port,user=user)
+        return trial
+    return _change(folder,save)
+
+
 def test(folder,ident,run=subprocess.run):
     m = find(folder,ident)
     if not m:
@@ -587,7 +630,12 @@ def remove(folder,ident):
             raise MachineError("unknown")
         if any(m.get("jump")==ident for m in data):
             raise MachineError("inuse")
-        data[:] = [m for m in data if m["id"]!=ident]
+        removed = next(m for m in data if m["id"]==ident)
+        if removed.get("source")=="lab":
+            ignored = Path(folder)/"ignored-lab"
+            keys = ignored.read_text().splitlines() if ignored.exists() else []
+            _write(ignored,"\n".join([*keys,removed["hostkey"]]))
+        data.remove(removed)
     _change(folder,edit)
 
 
@@ -620,7 +668,11 @@ def discover(folder,link):
     for path in found:
         try:
             data = json.loads(path.read_text()) if path.stat().st_size<4096 else {}
-            known = next((m for m in rows(folder) if (m["host"],m["port"])==(data["host"],data["port"])),None)
+            ignored = Path(folder)/"ignored-lab"
+            if ignored.exists() and data["hostkey"] in ignored.read_text().splitlines():
+                continue
+            known = next((m for m in rows(folder) if (m["host"],m["port"])==(data["host"],data["port"])
+                          or m.get("source")=="lab" and m["hostkey"]==data["hostkey"]),None)
             if not known or known["hostkey"]!=data["hostkey"] or not known["seen"]:
                 add(folder,{k:data[k] for k in ("name","host","port","user","hostkey")},"lab")
         except (OSError,ValueError,KeyError,TypeError):

@@ -49,7 +49,7 @@ window.StudyGuide = (() => {
   function codeBlock(text, t) {
     const status = el("span", "muted small");
     status.setAttribute("role", "status");
-    const copy = mkBtn(t("Copy command", "Copiar comando"), async () => {
+    const copy = mkBtn(t("Copy", "Copiar"), async () => {
       try {
         await navigator.clipboard.writeText(text);
         status.textContent = t("Copied", "Copiado");
@@ -73,14 +73,15 @@ window.StudyGuide = (() => {
 
   function downloadersCard(catalog, t, onUpload, onFolder) {
     const enabled = catalog?.downloaders || [];
-    const status = catalog?.downloaderStatus || {};
+    const status = {...catalog?.downloaderStatus};
+    if (document.documentElement?.dataset?.studyUdemy==="1") status.udemy = true;
     const rows = enabled.length
       ? enabled.map(name => {
-          const ready = !!status[name];
+          const ready = !!status[name], queued = catalog.queuedProviders?.includes(name);
           return el("li", "guide-dl-item",
-            el("strong", "", name.charAt(0).toUpperCase() + name.slice(1)),
+            el("strong", "", name === "oreilly" ? "O’Reilly" : name.charAt(0).toUpperCase() + name.slice(1)),
             el("span", "chip " + (ready ? "ok" : "warn"),
-              ready ? t("Ready", "Listo") : t("Connector not installed", "Sin conector")));
+              queued ? t("Queue enabled", "Cola activa") : ready ? t("Ready", "Preparado") : t("Connector not installed", "Sin conector")));
         })
       : [el("li", "guide-dl-item",
           el("span", "muted", t("No downloaders enabled right now.", "No hay descargadores activados ahora mismo.")))];
@@ -164,8 +165,8 @@ window.StudyGuide = (() => {
         catLabel: t("Getting started", "Primeros pasos"),
         q: t("What file formats and limits are supported?", "¿Qué formatos de archivo y límites admite?"),
         k: "pdf epub docx pptx odt anki mp4 mkv webm srt vtt 16mb",
-        a: t("Documents: PDF, EPUB, DOCX, PPTX, ODT, TXT, Markdown, HTML, CSV, JSON, and Anki decks (up to 12 files and 16 MB total per upload). Videos: MP4, WebM, MOV, and MKV with matching .srt or .vtt subtitles (video size only depends on free disk space; each subtitle file up to 16 MB).",
-          "Documentos: PDF, EPUB, DOCX, PPTX, ODT, TXT, Markdown, HTML, CSV, JSON y mazos Anki (hasta 12 archivos y 16 MB en total por subida). Vídeos: MP4, WebM, MOV y MKV con subtítulos .srt o .vtt a juego (el tamaño de vídeo solo depende del espacio libre en disco; cada subtítulo hasta 16 MB)."),
+        a: t("Documents: PDF, EPUB, DOCX, PPTX, ODT, ODP, TXT, Markdown, HTML, and Anki decks (400 MB per PDF, EPUB, office document or Anki deck, 16 MB per text file). Videos: MP4, WebM, MOV, and MKV with matching .srt or .vtt subtitles (video size only depends on free disk space; each subtitle file up to 16 MB).",
+          "Documentos: PDF, EPUB, DOCX, PPTX, ODT, ODP, TXT, Markdown, HTML y mazos Anki (400 MB por PDF, EPUB, documento ofimático o mazo Anki, 16 MB por archivo de texto). Vídeos: MP4, WebM, MOV y MKV con subtítulos .srt o .vtt a juego (el tamaño de vídeo solo depende del espacio libre en disco; cada subtítulo hasta 16 MB)."),
       },
       {
         id: "downloaders",
@@ -173,8 +174,8 @@ window.StudyGuide = (() => {
         catLabel: t("Folders & downloaders", "Carpetas y descargadores"),
         q: t("Why does it say “no connector installed” for Udemy or O'Reilly?", "¿Por qué sale «sin conector instalado» en Udemy u O'Reilly?"),
         k: "udemy oreilly learnworlds youtube github conector STUDY_DOWNLOADERS_DIR adapters",
-        a: t("Study Lab never bundles account cookies, tokens, or third-party downloaders inside its Docker image. When a provider is listed in STUDY_DOWNLOADERS without an executable adapter mounted in STUDY_DOWNLOADERS_DIR (default /app/adapters), requests cannot run until you mount your own adapter or use one of the two instant alternatives: upload the files directly or pick a server folder from your inbox.",
-          "Study Lab nunca incluye cookies de cuenta, tokens ni descargadores de terceros dentro de la imagen Docker. Cuando un proveedor está en STUDY_DOWNLOADERS sin un adaptador ejecutable montado en STUDY_DOWNLOADERS_DIR (por defecto /app/adapters), las solicitudes no pueden ejecutarse hasta que montes tu propio adaptador o uses una de las dos alternativas inmediatas: subir los archivos directamente o elegir una carpeta del servidor."),
+        a: t("Study Lab never bundles account cookies, tokens, or third-party downloaders inside its Docker image. On localhost you can load tools/udemy-extension in Chrome to use your own Udemy session. When a provider is listed in STUDY_DOWNLOADERS without an executable adapter mounted in STUDY_DOWNLOADERS_DIR (default /app/adapters), requests cannot run until you mount your own adapter or use one of the two instant alternatives: upload the files directly or pick a server folder from your inbox.",
+          "Study Lab nunca incluye cookies de cuenta, tokens ni descargadores de terceros dentro de la imagen Docker. En localhost puedes cargar tools/udemy-extension en Chrome para usar tu propia sesión de Udemy. Cuando un proveedor está en STUDY_DOWNLOADERS sin un adaptador ejecutable montado en STUDY_DOWNLOADERS_DIR (por defecto /app/adapters), las solicitudes no pueden ejecutarse hasta que montes tu propio adaptador o uses una de las dos alternativas inmediatas: subir los archivos directamente o elegir una carpeta del servidor."),
         cmd: COMPOSE_CMD,
         actions: [["index.html?view=create", t("Go to Create course", "Ir a Crear curso")]]
       },
@@ -373,12 +374,13 @@ window.StudyGuide = (() => {
     renderList();
 
     const dlEnabled = catalog?.downloaders || [];
-    const dlStatus = catalog?.downloaderStatus || {};
+    const dlStatus = {...catalog?.downloaderStatus};
+    if (document.documentElement?.dataset?.studyUdemy==="1") dlStatus.udemy = true;
     const statusBar = el("div", "pan faq-quick",
       el("div", "stack-sm",
         el("strong", "", t("Quick actions", "Accesos rápidos")),
         el("p", "muted small", dlEnabled.length
-          ? t("Configured downloaders: ", "Descargadores configurados: ") + dlEnabled.map(n => `${n} (${dlStatus[n] ? t("ready", "listo") : t("missing", "sin conector")})`).join(" · ")
+          ? t("Configured downloaders: ", "Descargadores configurados: ") + dlEnabled.map(n => `${n} (${catalog.queuedProviders?.includes(n) ? t("queue enabled", "cola activa") : dlStatus[n] ? t("ready", "listo") : t("missing", "sin conector")})`).join(" · ")
           : t("Want a short guided walkthrough of AI, folders, machines, and navigation?", "¿Quieres un repaso guiado breve de IA, carpetas, máquinas y navegación?"))),
       el("div", "row",
         openGuide ? mkBtn(t("Open welcome guide", "Abrir guía de bienvenida"), openGuide, true) : null,
@@ -439,9 +441,11 @@ window.StudyGuide = (() => {
         lead: t("Bring videos with subtitles, PDFs/EPUBs, notes, or mount your own folders in the server inbox.", "Trae vídeos con subtítulos, PDF/EPUB, apuntes o monta tus carpetas en el inbox del servidor."),
         body: () => el("div", "stack-sm",
           el("ul", "guide-points",
-            el("li", "", t("Upload documents (up to 16 MB) or videos (MP4, WebM, MOV, MKV) with .srt/.vtt subtitles.", "Sube documentos (hasta 16 MB) o vídeos (MP4, WebM, MOV, MKV) con subtítulos .srt/.vtt.")),
+            el("li", "", t("Upload documents or videos (MP4, WebM, MOV, MKV) with .srt/.vtt subtitles.", "Sube documentos o vídeos (MP4, WebM, MOV, MKV) con subtítulos .srt/.vtt.")),
             el("li", "", t("Put existing courses inside the server inbox/requests folder and pick them in Create course.", "Pon tus cursos en la carpeta inbox/requests del servidor y elígelos al crear un curso.")),
-            el("li", "", t("Want Udemy or O'Reilly link downloads? Mount an executable adapter in ./adapters and run the optional sidecar.", "¿Quieres descargar enlaces de Udemy u O'Reilly? Monta un adaptador ejecutable en ./adapters y levanta el sidecar opcional."))),
+            catalog.queuedProviders?.length
+              ? el("li", "", t("Paste the course link in Create course. Requests wait until the worker is online.", "Pega el enlace en Crear curso. La solicitud queda en cola hasta que el equipo que la procesa esté disponible."))
+              : el("li", "", t("Want Udemy or O'Reilly link downloads? Mount an executable adapter in ./adapters and run the optional sidecar.", "¿Quieres descargar enlaces de Udemy u O'Reilly? Monta un adaptador ejecutable en ./adapters y levanta el sidecar opcional."))),
           downloadersCard(catalog, t,
             () => { saveStep(); markSeen(); close(false); location.assign("index.html?view=create"); },
             null))

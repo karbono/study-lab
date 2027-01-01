@@ -439,3 +439,19 @@ body.recall-on { overflow: hidden; }
   .drill-term-pane [role=status] { scroll-margin-bottom:6.5rem; }
   .drill-term-pane { scroll-margin-bottom:6rem; }
 }
+
+.recall-context { display: contents; }
+.recall-card:has(.ai-help[open]) .recall-context {
+  display: grid;
+  gap: .3rem;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+  width: 100%;
+  max-height: 30dvh;
+  overflow: auto;
+  padding: .35rem;
+}
+.recall-card:has(.ai-help[open]) .recall-front { font-size: 1.05rem; max-width: none; }
+.recall-card:has(.ai-help[open]) .recall-yours { padding: .2rem .5rem; }

@@ -179,7 +179,7 @@ async function runViewport(vp) {
 
   // ---- 0. Early HTML background before CSS loads (dark & light) ----
   for (const th of ["dark", "light"]) {
-    const want = th === "dark" ? "rgb(8, 12, 15)" : "rgb(238, 240, 243)";
+    const want = th === "dark" ? "rgb(16, 21, 30)" : "rgb(238, 244, 252)";
     const ep = await ctx.newPage();
     await ep.addInitScript(t => localStorage.setItem("study-theme", t), th);
     // Fulfill CSS and JS with empty 200s so only the inline theme script and <style> run,
@@ -592,7 +592,7 @@ async function runViewport(vp) {
   );
   await p.unroute("**/api/backup");
 
-  // ---- 5. machines.js: Proxmox poll keeps same status node without #view repaint, tiles keep scroll ----
+  // ---- 5. machines.js: Proxmox poll keeps same status node without #view repaint, tiles reveal their panel ----
   let pvePoll = 0;
   const mockMachines = step => ({
     machines: [{ id: "m1", name: "vm1", host: "192.0.2.10", port: 22, user: "study", seen: true, caps: ["files", "root"], os: "Linux", fingerprint: "SHA256:abc", source: "own", vm: 100 }],
@@ -650,11 +650,14 @@ async function runViewport(vp) {
   const wayBefore = await p.evaluate(() => ({ y: Math.round(window.scrollY), top: Math.round(window.__wayBtn.getBoundingClientRect().top) }));
   await p.evaluate(() => { window.__quietProbe.start(); window.__wayBtn.click(); });
   const wayStats = await p.evaluate(() => window.__quietProbe.finish(150));
-  const wayAfter = await p.evaluate(() => ({ y: Math.round(window.scrollY), top: Math.round(document.querySelector('[data-way="lab"]').getBoundingClientRect().top) }));
+  const wayAfter = await p.evaluate(() => ({
+    top: document.querySelector("#machine-options").getBoundingClientRect().top,
+    atEnd: scrollY + innerHeight >= document.documentElement.scrollHeight - 1
+  }));
   record(
     `${tag} machines-way-tile`,
-    (Math.abs(wayAfter.y - wayBefore.y) <= 1 || Math.abs(wayAfter.top - wayBefore.top) <= 1) && wayStats.emptyFrames === 0 && wayStats.entranceAnims.length === 0,
-    `scrollY=${wayBefore.y}->${wayAfter.y} btnTop=${wayBefore.top}->${wayAfter.top} empty=${wayStats.emptyFrames} anims=${JSON.stringify(wayStats.entranceAnims)}`
+    wayAfter.top >= 0 && (wayAfter.top <= 100 || wayAfter.atEnd) && wayStats.emptyFrames === 0 && wayStats.entranceAnims.length === 0,
+    `btnTop=${wayBefore.top} panelTop=${wayAfter.top} empty=${wayStats.emptyFrames} anims=${JSON.stringify(wayStats.entranceAnims)}`
   );
   await p.unroute("**/api/labs*");
   await p.unroute("**/api/machines");

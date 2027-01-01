@@ -13,6 +13,7 @@ Settings go in a file called `.env` next to `compose.yml`. After changing it, ru
 | `STUDY_LISTEN` | Address it listens on | `127.0.0.1` (this computer only) |
 | `STUDY_HOSTS` | Other names or addresses you open it with, separated by commas | None |
 | `STUDY_INBOX_PATH` | Folder with your material | `./inbox` |
+| `STUDY_LIBRARY_PATH` | Course and book library, read-only. Empty, the button stays hidden | `./library` |
 | `STUDY_DEFAULT_LAB` | Suggested practice: `theory`, `ssh`, `docker`, `kubernetes`, `openshift` or `proxmox` | `theory` |
 | `COMPOSE_PROFILES` | `lab` adds the practice machine | None |
 | `STUDY_ENABLE_CHECKS` | `0` forbids running anything on machines. `1` also allows it with the profiles of [labs](../providers/README.md#for-administrators-profiles-and-command-line) | Only on connected machines |
@@ -67,6 +68,8 @@ For Kubernetes, OpenShift and other lab profiles, see [the profiles](../provider
 
 Each subfolder of `inbox/` appears as an option in **Create course**. For another place, set `STUDY_INBOX_PATH` to an absolute path. It is mounted read-only, and user 10001 of the container must be able to read it. Originals are never changed: only the extracted text is saved.
 
+`STUDY_LIBRARY_PATH` is the library. It is mounted read-only too. If the folder is missing or has no courses or books, **From my library** stays hidden. On a small disk, copy the text first with `python3 core/importer/corpus.py mirror` and pass only the folders you want (leave out `books/archive`, for example). The gathered syllabus is saved in the progress volume, not in the library or in `inbox/`.
+
 ## Transcribing video and audio
 
 Subtitles are used as they are. To transcribe what has none, build with Whisper and tick the option when you create the course. It needs memory and time, and downloads a model.
@@ -117,15 +120,11 @@ STUDY_GGUF=/models/model.gguf
 
 ## Connectors
 
-The app does not download from course platforms and brings no tools to do so. If you have a program of your own that you are allowed to use, you can connect it: name its sources in `STUDY_DOWNLOADERS` (accepted names: `github`, `youtube`, `udemy`, `oreilly`, `learnworlds`) and put one executable per name in a private folder, outside the app and the inbox.
+Open **Create course → Your material** or the [local library](http://127.0.0.1:8010/portable/index.html?view=create&mode=own&library=1). Adjust the port if needed.
 
-Each executable receives an HTTPS address and an empty folder. It must check the address and its redirects, save the files there and end with code 0 only if it worked. The web app only writes requests down. A separate process, without privileges, carries them out:
-
-```sh
-python3 core/importer/downloads.py --queue /path/to/queue --inbox /path/to/inbox --adapters /path/to/adapters
-```
-
-The queue is the folder `.queue` of the progress volume, which belongs to user 10001. With Docker, that process needs access to the volume and to a writable inbox.
+- **Udemy**. Load `tools/udemy-extension` unpacked in Chrome developer mode. Reload Study Lab on localhost or 127.0.0.1. Sign in at www.udemy.com, paste the course link, request a download and confirm the local address. Only downloadable files from your enrollment without DRM are imported. Temporary links stay in memory. Retry after a server interruption.
+- **Nextcloud 29 or later**. Share only an authorised read-only folder. Paste its HTTPS link and optional share password in **Shared folder** on a trusted local or HTTPS installation. Study Lab receives these for each request. Browse and add files or folders (100 folders, 2000 files, 4 GiB per file). For private networks or disabled public WebDAV, open the link, download and upload the files or sync locally.
+- **Library and requests**. Set `STUDY_LIBRARY_PATH` in .env to a read-only local or synced folder (default `./library`). Use a curated `_catalogo/catalogo.json.gz` and optional `oreilly.json` metadata. Searches refresh automatically. Requests stay on this server. See [formats and connectors](../adapters/README.md).
 
 ## Backup
 

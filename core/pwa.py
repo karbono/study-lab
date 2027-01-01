@@ -57,7 +57,8 @@ def serve(handler,ident):
         color = "#10151e"
     if handler.path in ICONS:
         size = ICONS[handler.path]
-        payload = (Path(__file__).parent/"web"/f"icon-{size}.png").read_bytes()
+        # A course with its own app keeps its icon; everything else is Study Lab.
+        payload = (Path(__file__).parent/"web"/("" if native else "portable")/f"icon-{size}.png").read_bytes()
         mime = "image/png"
     else:
         suffix = "?"+urlencode({"course":ident}) if ident else ""

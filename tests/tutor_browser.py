@@ -117,9 +117,12 @@ try {
     await fits();
     await shot("session-"+theme+width);
     assert.ok(await p.evaluate(()=>document.querySelector(".session-study .session-q").getBoundingClientRect().top>=document.querySelector(".session-study .session-top").getBoundingClientRect().bottom-1 && document.querySelector(".session-study .ai-reply").getBoundingClientRect().bottom<=innerHeight));
-    await p.getByText("Otra pista · 2 de 4").last().click();
-    await p.getByText("Otra pista · 3 de 4").last().click();
-    await p.getByText("Ver solución · 4 de 4").last().click();
+    await p.getByText("Otra pista · 2 de 3").last().click();
+    await p.getByText("Otra pista · 3 de 3").last().click();
+    await p.getByText("Has visto todas las pistas").last().waitFor();
+    assert.ok(!/oc get configmap study-ocp -n/.test(await p.innerText(".session-study .ai-reply")),"hints stop before the answer");
+    p.once("dialog",d=>d.accept());
+    await p.locator(".session-study .ai-help").getByRole("button",{name:"Explícamelo",exact:true}).click();
     assert.match(await p.innerText(".session-study .ai-reply"),/oc get configmap study-ocp/);
   }
   await p.goto(home+"?course=linux-demo&view=practice");

@@ -37,7 +37,7 @@ test("1. publish-bar and flow stay in normal layout without overlapping content;
   assert.match(app, /many\(count, t\("source chosen", "fuente elegida"\), t\("sources chosen", "fuentes elegidas"\)\)/);
   assert.match(app, /function openSourcePreview\(/);
   assert.match(app, /id: "seek-goal"/);
-  assert.match(app, /\["code", t\("Code editor \/ terminal \(local IDE\)"/);
+  assert.match(app, /\["theory", "code", "ssh", "docker", "kubernetes", "openshift", "proxmox"\]/);
 });
 
 test("2. Crear curso renders modesBar at top of all modes, hides topicCard in selectedPath/own/ready, and preserves state", () => {
@@ -263,6 +263,13 @@ test("5. problem() formats empty file messages with filename in ES and EN", () =
   assert.equal(makeProblem("es")("Empty file: vacio.md"), "El archivo está vacío o no tiene texto. (vacio.md)");
   assert.equal(makeProblem("en")("Empty file: empty.md"), "The file is empty or has no text. (empty.md)");
   assert.match(app, /stop\(problem\("Empty file: " \+ emptyNames\.join\(", "\)\)\)/);
+  const emptyRe = new RegExp(app.match(/const emptyErr = \/(.+)\/i/)[1], "i");
+  assert.equal(emptyRe.test("El archivo está vacío o no tiene texto. (vacio.md)"), true);
+  assert.equal(emptyRe.test("The file is empty or has no text. (empty.md)"), true);
+  assert.equal(emptyRe.test("No se ha encontrado texto legible."), true);
+  assert.equal(emptyRe.test("No readable text was found."), true);
+  assert.equal(emptyRe.test("Indica qué examen estás preparando. No puede quedar vacío ni con solo espacios."), false);
+  assert.equal(emptyRe.test("Specify which exam you are preparing for. It cannot be empty or spaces only."), false);
 });
 
 test("6. academy.js and updates.js skip /api/update when catalog.updates is false", () => {
@@ -471,3 +478,18 @@ test("9. mobile academy separates course title from + button and chapter tabs sh
 
 
 
+
+test("unfinished drafts keep their title and actions without a second subtitle", () => {
+  const app = read("core/web/portable/app.js");
+  const el = (tag, cls, ...children) => ({ tag, children: children.flat() });
+  const ctx = {
+    createState: { saved: [{ title: "Linux", id: "linux", pending: 2 }, { id: "other" }] },
+    el, box: (...children) => el("article", "", ...children), head: text => text,
+    info: text => text, btn: text => text, t: (en, es) => es,
+  };
+  vm.runInNewContext(app.slice(app.indexOf("function savedDrafts("), app.indexOf("function netError(")), ctx);
+  const text = node => typeof node === "string" ? [node] : node?.children?.flatMap(text) || [];
+  assert.deepEqual(text(ctx.savedDrafts(false)), [
+    "Borradores sin terminar", "Linux", "Continuar", "Borrar", "other", "Continuar", "Borrar"
+  ]);
+});
